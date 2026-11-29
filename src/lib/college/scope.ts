@@ -69,7 +69,8 @@ async function viewAsContext(session: SessionData): Promise<CollegeContext | nul
     password: "",
     isActive: true,
     lastLoginAt: null,
-    // Accepted by definition: the terms pop-up is for the real officer, never the admin viewing.
+    // Not accepted (null): the terms pop-up is for the real officer. It never shows for a View-as (the layout skips TermsGate,
+    // and requireMutation refuses every write before any terms check), so the null is never acted on.
     termsAcceptedVersion: null,
     termsAcceptedAt: null,
     createdAt: college.createdAt,
