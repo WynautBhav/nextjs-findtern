@@ -1,30 +1,23 @@
 import { and, eq } from "drizzle-orm";
-import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { allows, type Permission } from "@/lib/admin/permissions";
 import { getDb, schema } from "@/lib/db";
 import { runAccountAction } from "@/lib/moderation/standing-db";
 import { cleanEvidence, isStrikeReason } from "@/lib/moderation/strikes";
+import { reviewBody, warnRefusal, type ReviewBody } from "./review-body";
 import type { ReviewState } from "./review-types";
 
+export { reviewBody, type ReviewBody };
+
 /**
- * One admin click on a meeting review: Dismiss, Warn or Freeze. Warn and Freeze go through the SAME strike service the account
+ * One admin click on a meeting review: Dismiss or Freeze (Warn is switched off and refused with 400). Freeze goes through the SAME strike service the account
  * page uses (runAccountAction: strike row, freeze, audit, notices, on-hold offers); nothing here re-implements any of it. Nothing is
  * automatic: this runs only from the admin route below. Idempotent: a review that is no longer `open` answers `already` and changes
  * nothing, and the strike service itself refuses a stale click (expectedViolations) or a second freeze.
  */
 
 const t = schema.meetingTranscripts;
-
-export const reviewBody = z.object({
-  action: z.enum(["dismiss", "warn", "freeze"]),
-  party: z.enum(["employer", "intern"]).optional(),
-  reason: z.string().max(64).optional(),
-  note: z.string().max(2200),
-  expectedViolations: z.number().int().min(0).max(1000).optional(),
-}).strict();
-export type ReviewBody = z.infer<typeof reviewBody>;
 
 export type ReviewActionResult =
   | { ok: true; effect: "warn" | "freeze" | "none"; already: boolean; state: ReviewState; message?: string }
@@ -34,6 +27,8 @@ const WRITE: Record<"employer" | "intern", Permission[]> = { employer: ["compani
 
 export async function applyReviewAction(input: { transcriptId: string; adminId: string; permissions: readonly string[] | undefined; body: ReviewBody }): Promise<ReviewActionResult> {
   const { transcriptId, adminId, body } = input;
+  const refused = warnRefusal(body);
+  if (refused) return { ok: false, status: 400, error: refused };
   const db = getDb();
   const note = cleanEvidence(body.note);
   if (!note.ok) return { ok: false, status: 400, error: note.error };
@@ -72,7 +67,7 @@ export async function applyReviewAction(input: { transcriptId: string; adminId: 
   const out = await runAccountAction({
     subject,
     adminId,
-    action: body.action === "warn" ? "violation" : "freeze",
+    action: "freeze",
     reason: body.reason,
     evidenceNote: `Meeting review: ${note.note}`.slice(0, 2000),
     expectedViolations: body.expectedViolations,
@@ -93,7 +88,7 @@ export async function applyReviewAction(input: { transcriptId: string; adminId: 
     await tx.update(schema.accountStrikes).set({ flagId: transcriptId }).where(eq(schema.accountStrikes.id, out.strikeId));
     await recordAdminAudit(
       tx,
-      { adminId, action: body.action === "warn" ? "meeting.review_warn" : "meeting.review_freeze", targetType: "meeting_transcript", targetId: transcriptId, meta: { ...meta, party: body.party, partyId: subject.id, effect: out.effect, strikeId: out.strikeId } },
+      { adminId, action: "meeting.review_freeze", targetType: "meeting_transcript", targetId: transcriptId, meta: { ...meta, party: body.party, partyId: subject.id, effect: out.effect, strikeId: out.strikeId } },
       { strict: true },
     );
   });

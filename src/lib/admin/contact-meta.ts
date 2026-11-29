@@ -22,8 +22,39 @@
  * Pure functions only, so the parsing is unit tested.
  */
 
+import { CONTACT_TYPES, type ContactType } from "../contact-types.ts";
+
 export type ContactKind = "report" | "feedback" | "website";
-export type ContactRole = "intern" | "employer";
+export type ContactRole = "intern" | "employer" | "college";
+
+/**
+ * Who sent a message: ONE definition for the "From" filter (the page builds
+ * its SQL from these rules) and the inbox label (contactRoleOf below).
+ * `header` is the in-app "userType:" value; `queryTypes` are the website
+ * form's query types, used only when the message has no userType header.
+ */
+export const ROLE_RULES: Record<ContactRole, { header: string; queryTypes: string[] }> = {
+  intern: { header: "intern", queryTypes: ["intern"] },
+  employer: { header: "employer", queryTypes: ["hiring", "employer"] },
+  college: { header: "college", queryTypes: ["college"] },
+};
+
+/**
+ * The Contact-us form's own labels, keyed by CONTACT_TYPES. `employer` is the
+ * legacy name for hiring. Each type lists the stored values it matches.
+ */
+export const QUERY_TYPE_LABEL: Record<ContactType, string> = {
+  general: "General question",
+  hiring: "Hiring an intern",
+  intern: "Looking for an internship",
+  college: "College partnership",
+};
+export const QUERY_TYPE_VALUES: Record<ContactType, string[]> = {
+  general: ["general"],
+  hiring: ["hiring", "employer"],
+  intern: ["intern"],
+  college: ["college"],
+};
 
 export type ContactMeta = {
   /** Legacy kind: in-app "report" / "feedback"; null for the website form. */
@@ -91,12 +122,25 @@ export function filesInText(text: string): string[] {
   return matches.map(safeFileHref).filter((x): x is string => Boolean(x));
 }
 
-function roleOf(value: string | null | undefined): ContactRole | null {
-  const v = String(value ?? "").trim().toLowerCase();
-  if (!v) return null;
-  if (v.includes("employer") || v === "hiring" || v === "hiring partner") return "employer";
-  if (v.includes("intern")) return "intern";
-  return null;
+/**
+ * The sender role. A "userType:" header decides alone (an unknown one such as
+ * admin gives no role); without a header the website query type decides.
+ */
+export function contactRoleOf(userType: string | null | undefined, queryType: string | null | undefined): ContactRole | null {
+  const header = String(userType ?? "").trim().toLowerCase();
+  const query = String(queryType ?? "").trim().toLowerCase();
+  const rules = Object.entries(ROLE_RULES) as [ContactRole, (typeof ROLE_RULES)[ContactRole]][];
+  if (userType != null) return rules.find(([, r]) => header.startsWith(r.header))?.[0] ?? null;
+  return rules.find(([, r]) => r.queryTypes.includes(query))?.[0] ?? null;
+}
+
+/** "Query type" shown for website Contact-us messages only; in-app reports and feedback have none. */
+export function contactQueryTypeLabel(queryType: string | null | undefined, kind: ContactMeta["kind"]): string | null {
+  if (kind === "report" || kind === "feedback") return null;
+  const raw = String(queryType ?? "").trim();
+  if (!raw) return null;
+  const type = CONTACT_TYPES.find((t) => QUERY_TYPE_VALUES[t].includes(raw.toLowerCase()));
+  return type ? QUERY_TYPE_LABEL[type] : raw;
 }
 
 export function parseContactMessage(message: string, queryType?: string | null): ContactMeta {
@@ -161,7 +205,7 @@ export function parseContactMessage(message: string, queryType?: string | null):
 
   return {
     kind,
-    role: roleOf(meta.usertype) ?? roleOf(queryType),
+    role: contactRoleOf(meta.usertype, queryType),
     userId: meta.userid?.trim() || null,
     pageUrl: meta.pageurl?.trim() || null,
     topic: meta.topic?.trim() || null,

@@ -21,7 +21,7 @@ export type StandingRow = {
   createdAt: string;
 };
 
-type Action = "violation" | "freeze" | "unfreeze";
+type Action = "freeze" | "unfreeze";
 
 /** The running-hire decision for a frozen intern (server: lib/moderation/work-exempt.ts workPanelState). Dates arrive as ISO strings. */
 export type WorkState =
@@ -33,14 +33,14 @@ export type WorkState =
 
 type WorkChoice = "grant" | "revoke" | "keep_frozen";
 
-const KIND_LABEL: Record<string, string> = { warning: "Warning", freeze: "Frozen", unfreeze: "Unfrozen", revoked: "Revoked" };
+const KIND_LABEL: Record<string, string> = { freeze: "Frozen", unfreeze: "Unfrozen" };
 const fmt = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 const reasonLabel = (code: string) => (STRIKE_REASONS as Record<string, string>)[code] ?? (UNFREEZE_REASONS as Record<string, string>)[code] ?? code;
 
 /**
- * Admin: an account's standing at a glance, its strike history (evidence notes are admin-only and never shown to the person),
- * and Warn / Freeze / Unfreeze behind a confirm dialog that needs a reason and an evidence note. The server decides
- * (lib/moderation/strikes.ts): the first confirmed violation warns, the next freezes; nothing here deletes anything.
+ * Admin: an account's standing at a glance, its freeze history (evidence notes are admin-only and never shown to the person),
+ * and Freeze / Unfreeze behind a confirm dialog that needs a reason and an evidence note. Warnings are switched off
+ * (the server refuses them); nothing here deletes anything. `violations` is only the stale-click guard the server checks.
  */
 export function AccountStandingPanel({
   subjectType,
@@ -48,7 +48,7 @@ export function AccountStandingPanel({
   violations,
   frozen,
   frozenAt,
-  pendingWarning,
+  pendingWarning = false,
   history,
   canWrite,
   work = { kind: "none" },
@@ -58,7 +58,8 @@ export function AccountStandingPanel({
   violations: number;
   frozen: boolean;
   frozenAt: string | null;
-  pendingWarning: boolean;
+  /** An old warning (from before warnings were switched off) they have not acknowledged: they see a notice until they do. */
+  pendingWarning?: boolean;
   history: StandingRow[];
   canWrite: boolean;
   work?: WorkState;
@@ -75,7 +76,7 @@ export function AccountStandingPanel({
   const reasonId = useId();
   const noteId = useId();
 
-  const nextFreezes = violations >= 1;
+  const freezes = history.filter((h) => h.kind === "freeze" || h.kind === "unfreeze");
   const reasons = action === "unfreeze" ? UNFREEZE_REASONS : STRIKE_REASONS;
   const valid = reason !== "" && note.trim().length >= EVIDENCE_MIN && note.trim().length <= EVIDENCE_MAX;
   const base = subjectType === "intern" ? "interns" : "companies";
@@ -141,17 +142,14 @@ export function AccountStandingPanel({
 
   const chip = frozen
     ? { icon: PauseCircle, text: `Frozen${frozenAt ? ` since ${fmt(frozenAt)}` : ""}`, tone: "border-danger/30 bg-danger-soft text-danger" }
-    : violations > 0
-      ? { icon: ShieldAlert, text: pendingWarning ? "Warned, not yet acknowledged" : "Warned and acknowledged", tone: "border-amber-300 bg-amber-50 text-amber-900" }
+    : pendingWarning
+      ? { icon: ShieldAlert, text: "Old notice not yet acknowledged", tone: "border-amber-300 bg-amber-50 text-amber-900" }
       : { icon: ShieldCheck, text: "Good standing", tone: "border-brand-200 bg-brand-50 text-brand-800" };
   const Icon = chip.icon;
 
   const copy: Record<Action, { title: string; body: string; cta: string }> = {
-    violation: nextFreezes
-      ? { title: "Freeze this account (confirmed second violation)", body: "They can still sign in, but they only see the on-hold page and can do nothing else; offers and proposals are paused (not withdrawn), and they are emailed. Nothing is deleted and you can unfreeze later.", cta: "Freeze account" }
-      : { title: "Send a warning (first confirmed violation)", body: "They are emailed and must acknowledge a notice the next time they use Findtern. Nothing else changes. A second confirmed violation freezes the account.", cta: "Send warning" },
-    freeze: { title: "Freeze now (severe case)", body: "Skips the warning. Same effect as a second violation: they can sign in but do nothing else, offers and proposals are paused, they are emailed. Nothing is deleted and you can unfreeze later.", cta: "Freeze account" },
-    unfreeze: { title: "Unfreeze this account", body: "Access is restored, paused offers and proposals continue unless they already ran out, and they are emailed. The strike history stays.", cta: "Unfreeze" },
+    freeze: { title: "Freeze this account", body: "They can still sign in, but they only see the on-hold page and can do nothing else; offers and proposals are paused (not withdrawn), and they are emailed. Nothing is deleted and you can unfreeze later.", cta: "Freeze account" },
+    unfreeze: { title: "Unfreeze this account", body: "Access is restored, paused offers and proposals continue unless they already ran out, and they are emailed. The freeze history stays.", cta: "Unfreeze" },
   };
 
   return (
@@ -169,12 +167,7 @@ export function AccountStandingPanel({
             {frozen ? (
               <button type="button" onClick={() => open("unfreeze")} className={cn(buttonClass({ variant: "outline", size: "sm" }), ADMIN_PILL_SECONDARY, "min-h-11")}>Unfreeze</button>
             ) : (
-              <>
-                <button type="button" onClick={() => open("violation")} className={cn(buttonClass({ variant: "outline", size: "sm" }), ADMIN_PILL_SECONDARY, "min-h-11")}>{nextFreezes ? "Freeze (2nd violation)" : "Warn"}</button>
-                {!nextFreezes ? (
-                  <button type="button" onClick={() => open("freeze")} className={cn(buttonClass({ variant: "outline", size: "sm" }), ADMIN_PILL_SECONDARY, "min-h-11 text-danger")}>Freeze now</button>
-                ) : null}
-              </>
+              <button type="button" onClick={() => open("freeze")} className={cn(buttonClass({ variant: "outline", size: "sm" }), ADMIN_PILL_SECONDARY, "min-h-11 text-danger")}>Freeze account</button>
             )}
           </div>
         ) : null}
@@ -213,17 +206,17 @@ export function AccountStandingPanel({
       ) : null}
 
       <div className="mt-4">
-        {history.length === 0 ? (
-          <p className="text-sm text-text-subtle">No strikes on record. The first confirmed violation sends a warning; the second freezes the account. Strikes never expire.</p>
+        <h3 className="mb-2 text-sm font-semibold text-ink-900">Freeze history</h3>
+        {freezes.length === 0 ? (
+          <p className="text-sm text-text-subtle">No freezes on record.</p>
         ) : (
           <ol className="divide-y divide-ink-200 rounded-xl border border-ink-200">
-            {history.map((h) => (
+            {freezes.map((h) => (
               <li key={h.id} className="px-3.5 py-3 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                   <span className="font-semibold text-ink-900">{KIND_LABEL[h.kind] ?? h.kind}<span className="font-normal text-ink-700"> · {reasonLabel(h.reason)}</span></span>
                   <span className="text-text-subtle">{fmt(h.createdAt)}{h.adminName ? ` · by ${h.adminName}` : ""}</span>
                 </div>
-                {h.kind === "warning" ? <p className="mt-0.5 text-text-subtle">{h.acknowledgedAt ? `Acknowledged ${fmt(h.acknowledgedAt)}` : "Not acknowledged yet"}</p> : null}
                 {h.evidenceNote ? <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-ink-50 px-3 py-2 text-ink-800"><span className="mr-1.5 text-xs font-semibold uppercase tracking-wide text-text-subtle">Admin only</span>{h.evidenceNote}</p> : null}
               </li>
             ))}

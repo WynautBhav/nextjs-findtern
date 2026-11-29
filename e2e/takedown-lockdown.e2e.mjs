@@ -144,7 +144,7 @@ test("03 every employer API action on the taken-down project answers 409 project
     ["close", "POST", `/api/employer/projects/${pid}/transition`, { to: "closed" }],
     ["send proposal", "POST", `/api/employer/${E.id}/proposals`, offerBody],
     ["edit proposal", "PATCH", `/api/proposals/${sentId}`, {}],
-    ["withdraw proposal", "PATCH", `/api/proposals/${sentId}/status`, { status: "withdrawn" }],
+    ["withdraw proposal", "PATCH", `/api/proposals/${sentId}/status`, { status: "withdrawn", reason: "E2E: role filled elsewhere" }],
     ["shortlist add", "POST", `/api/employer/cart`, { action: "add", projectId: pid, internId: I4.id }],
     ["shortlist remove", "POST", `/api/employer/cart`, { action: "remove", projectId: pid, internId: I2.id }],
     ["book interview", "POST", `/api/employer/${E.id}/interviews`, { internId: I4.id, projectId: pid, slot1: slot(3), slot2: slot(4), slot3: slot(5) }],

@@ -6,7 +6,8 @@ import { AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel
 import { Pagination } from "@/components/admin/pagination";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import { MessagesInbox, type InboxMessage } from "@/components/admin/messages-inbox";
-import { parseContactMessage } from "@/lib/admin/contact-meta";
+import { parseContactMessage, QUERY_TYPE_LABEL, QUERY_TYPE_VALUES, ROLE_RULES, type ContactRole } from "@/lib/admin/contact-meta";
+import { CONTACT_TYPES } from "@/lib/contact-types";
 import { formatNumber } from "@/lib/format";
 import { getSession } from "@/lib/auth";
 import { allows } from "@/lib/admin/permissions";
@@ -25,13 +26,24 @@ const KIND_SQL: Record<string, SQL> = {
   website: sql`${t.message} !~* '^\\s*kind:\\s*(report|feedback)'`,
 };
 
-/** Sender role: the "userType:" header wins, else the legacy query type. */
+/**
+ * Sender role: the "userType:" header wins, else the website query type.
+ * Built from ROLE_RULES, the same rules contactRoleOf() gives the inbox label,
+ * so the filter and the label cannot disagree. Keep the two in step.
+ */
 const noUserType = sql`${t.message} !~* '(^|\\n)usertype:'`;
 const queryType = sql`lower(trim(coalesce(${t.queryType}, '')))`;
-const ROLE_SQL: Record<string, SQL> = {
-  intern: sql`(${t.message} ~* '(^|\\n)usertype:\\s*intern' or (${noUserType} and ${queryType} = 'intern'))`,
-  employer: sql`(${t.message} ~* '(^|\\n)usertype:\\s*employer' or (${noUserType} and ${queryType} in ('hiring', 'employer')))`,
+const inList = (values: string[]) => sql.join(values.map((v) => sql`${v}`), sql`, `);
+const roleSql = (role: ContactRole): SQL => {
+  const { header, queryTypes } = ROLE_RULES[role];
+  return sql`(${t.message} ~* ${`(^|\\n)usertype:\\s*${header}`} or (${noUserType} and ${queryType} in (${inList(queryTypes)})))`;
 };
+const ROLE_SQL = new Map<string, SQL>((Object.keys(ROLE_RULES) as ContactRole[]).map((r) => [r, roleSql(r)]));
+
+/** Query type: website Contact-us messages only (no report/feedback header), matching the stored values the label maps. */
+const QTYPE_SQL = new Map<string, SQL>(
+  CONTACT_TYPES.map((type) => [type, sql`(${KIND_SQL.website} and ${queryType} in (${inList(QUERY_TYPE_VALUES[type])}))`]),
+);
 
 export default async function AdminMessagesPage({
   searchParams,
@@ -55,7 +67,8 @@ export default async function AdminMessagesPage({
     params.status === "unread" ? eq(t.isRead, false) : undefined,
     params.status === "read" ? eq(t.isRead, true) : undefined,
     KIND_SQL[params.kind ?? ""],
-    ROLE_SQL[params.role ?? ""],
+    ROLE_SQL.get(params.role ?? ""),
+    QTYPE_SQL.get(params.qtype ?? ""),
   ].filter((c): c is SQL => Boolean(c));
   const where = conditions.length ? sql.join(conditions, sql` and `) : undefined;
 
@@ -89,7 +102,14 @@ export default async function AdminMessagesPage({
           options: [
             { value: "intern", label: "Candidates" },
             { value: "employer", label: "Employers" },
+            { value: "college", label: "Colleges" },
           ],
+        },
+        {
+          key: "qtype",
+          label: "Query type",
+          allLabel: "Any query type",
+          options: CONTACT_TYPES.map((value) => ({ value, label: QUERY_TYPE_LABEL[value] })),
         },
       ]}
     />
@@ -178,7 +198,7 @@ export default async function AdminMessagesPage({
   }
 
   const page = loaded ? toPage(loaded.rows, loaded.total, req.page, req.perPage) : null;
-  const filtering = Boolean(req.search || params.status || params.kind || params.role);
+  const filtering = Boolean(req.search || params.status || params.kind || params.role || params.qtype);
 
   return (
     <div className="space-y-6">

@@ -158,31 +158,34 @@ test("meeting transcripts, real SQL", { skip: !enabled && "set MEETINGS_TEST_DAT
       assert.equal(await loadReviewDetail("not-a-uuid", "a"), null);
     });
 
-    await t.test("Warn: needs a party, reason, note and the right write permission; then one warning strike, review 'warned', audited, idempotent", async () => {
+    await t.test("Warn is switched off: refused with 400 and nothing written. Freeze (intern) needs a party, reason, note and the right write permission; then one freeze strike, review 'frozen', audited, idempotent", async () => {
       as(["interns:write"]);
-      assert.equal((await act(tid, { action: "warn", note: "ok" })).status, 400, "note too short");
-      assert.equal((await act(tid, { action: "warn", note: "Shared a number on the call", reason: "off_platform_contact", expectedViolations: 0 })).status, 400, "no party");
-      assert.equal((await act(tid, { action: "warn", party: "employer", note: "Shared a number on the call", reason: "off_platform_contact", expectedViolations: 0 })).status, 403, "employer needs companies:write");
-      assert.equal((await act(tid, { action: "warn", party: "intern", note: "Shared a number on the call", reason: "nope", expectedViolations: 0 })).status, 400, "bad reason");
-      const ok = await act(tid, { action: "warn", party: "intern", note: "Shared a number on the call", reason: "off_platform_contact", expectedViolations: 0 });
+      const full = { party: "intern", note: "Shared a number on the call", reason: "off_platform_contact", expectedViolations: 0 };
+      const warn = await act(tid, { action: "warn", ...full });
+      assert.equal(warn.status, 400);
+      assert.equal(warn.body.error, "Warnings are switched off. Freeze the account instead.");
+      assert.equal((await db.select().from(schema.accountStrikes).where(eq(schema.accountStrikes.userId, intern.id))).length, 0, "a refused warning writes nothing");
+      assert.equal((await act(tid, { action: "freeze", note: "ok" })).status, 400, "note too short");
+      assert.equal((await act(tid, { action: "freeze", note: full.note, reason: full.reason, expectedViolations: 0 })).status, 400, "no party");
+      assert.equal((await act(tid, { action: "freeze", ...full, party: "employer" })).status, 403, "employer needs companies:write");
+      assert.equal((await act(tid, { action: "freeze", ...full, reason: "nope" })).status, 400, "bad reason");
+      const ok = await act(tid, { action: "freeze", ...full });
       assert.equal(ok.status, 200);
-      assert.equal(ok.body.effect, "warn");
-      assert.equal(ok.body.state, "warned");
-      const again = await act(tid, { action: "warn", party: "intern", note: "Shared a number on the call", reason: "off_platform_contact", expectedViolations: 0 });
+      assert.equal(ok.body.effect, "freeze");
+      assert.equal(ok.body.state, "frozen");
+      const again = await act(tid, { action: "freeze", ...full });
       assert.equal(again.status, 200);
       assert.equal(again.body.already, true);
       const strikes = await db.select().from(schema.accountStrikes).where(eq(schema.accountStrikes.userId, intern.id));
       assert.equal(strikes.length, 1);
-      assert.equal(strikes[0].kind, "warning");
+      assert.equal(strikes[0].kind, "freeze");
       assert.equal(strikes[0].flagId, tid);
       const r = (await db.select().from(schema.meetingTranscripts).where(eq(schema.meetingTranscripts.id, tid)))[0];
-      assert.equal(r.reviewState, "warned");
+      assert.equal(r.reviewState, "frozen");
       assert.equal(r.reviewParty, "intern");
       assert.equal(r.strikeId, strikes[0].id);
       const names = (await db.select({ a: schema.adminAuditLog.action }).from(schema.adminAuditLog).where(eq(schema.adminAuditLog.targetId, tid))).map((x) => x.a);
-      assert.ok(names.includes("meeting.review_warn"));
-      const own = (await db.select({ a: schema.adminAuditLog.action }).from(schema.adminAuditLog).where(eq(schema.adminAuditLog.targetId, intern.id))).map((x) => x.a);
-      assert.ok(own.includes("account.warn"), "the strike service's own audit");
+      assert.ok(names.includes("meeting.review_freeze"));
     });
 
     await t.test("Freeze (employer, with companies:write) goes through the strike service and holds the account; a second click changes nothing", async () => {
@@ -215,7 +218,7 @@ test("meeting transcripts, real SQL", { skip: !enabled && "set MEETINGS_TEST_DAT
       const ok = await act(r.id, { action: "dismiss", note: "Fine, her own portfolio mail" });
       assert.equal(ok.body.state, "dismissed");
       assert.equal((await act(r.id, { action: "dismiss", note: "Fine, her own portfolio mail" })).body.already, true);
-      assert.equal((await act(r.id, { action: "warn", party: "intern", note: "after the fact", reason: "off_platform_contact", expectedViolations: 0 })).body.already, true, "closed reviews cannot be actioned");
+      assert.equal((await act(r.id, { action: "freeze", party: "intern", note: "after the fact", reason: "off_platform_contact", expectedViolations: 0 })).body.already, true, "closed reviews cannot be actioned");
       assert.equal((await db.select().from(schema.accountStrikes).where(eq(schema.accountStrikes.userId, intern2.id))).length, 0);
       assert.equal((await db.select().from(schema.adminAuditLog).where(and(eq(schema.adminAuditLog.action, "meeting.review_dismiss"), eq(schema.adminAuditLog.targetId, r.id)))).length, 1);
     });
@@ -239,7 +242,7 @@ test("meeting transcripts, real SQL", { skip: !enabled && "set MEETINGS_TEST_DAT
       r = await rowOf(`ff${tag}b`);
       assert.equal(r.flags, null);
       assert.ok(r.evidencePurgedAt);
-      assert.equal(r.reviewState, "warned", "outcome stays");
+      assert.equal(r.reviewState, "frozen", "outcome stays");
       assert.ok(r.flagsCount >= 3, "count stays as metadata");
     });
   } finally {

@@ -8,24 +8,26 @@ import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/app/use-confirm";
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { csrfFetch } from "@/lib/client-fetch";
-import { FOLLOW_UP_NOTE_MAX, historyText, type CallNo } from "@/lib/admin/follow-ups";
-import { TAB_TARGET, nudgeBreakdown, type AnyRow, type ColumnDef, type TabKey } from "@/lib/admin/master-data-pure";
+import { historyText, type CallNo, type FollowUpTarget } from "@/lib/admin/follow-ups";
+import { TAB_TARGET, nudgeOutcome, nudgeTotal, type AnyRow, type ColumnDef, type TabKey } from "@/lib/admin/master-data-pure";
 import { istStamp } from "@/lib/college/master-row";
 import { cn } from "@/lib/utils";
 
+import { CallDialog } from "./call-dialog";
 import { FollowUpMarks } from "./follow-up-marks";
 
-type History = { status: string; note: string | null; at: string; by: string | null }[];
+type History = { status: string; note: string | null; at: string; calledAt: string | null; by: string | null }[];
 
 const FIELD = "w-full rounded-xl border border-ink-200 bg-background px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring";
 const BTN = "inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 touch:h-11";
-const HIDE = new Set(["name", "company", "followUp", "followUpNote", "followUpAt"]);
+const HIDE = new Set(["name", "company", "followUp", "followUpNote", "followUpAt", "nudges", "lastNudgedAt"]);
 
 export type DrawerRecord = { row: AnyRow; title: string; sub: string; href: string | null };
 
 /**
- * One record, every field: its follow-up marks (Nudge automatic; Call 1 and Call 2 ticked here with an
- * optional note, each a new log row), its nudges (TPO and Findtern) and the call history. Side sheet with the dashboard drawer's deep green head.
+ * One record, every field: its calls (Call 1 and Call 2; a chip opens the call's date and note), its nudges (the Nudge
+ * number and the last nudge, with the Nudge button) and the call history. Colleges show their fields only. Side sheet
+ * with the dashboard drawer's deep green head.
  */
 export function RecordDrawer({ tab, record, columns, canWrite, canNudge, onClose }: { tab: TabKey; record: DrawerRecord | null; columns: ColumnDef<AnyRow>[]; canWrite: boolean; canNudge: boolean; onClose: () => void }) {
   return (
@@ -38,17 +40,21 @@ export function RecordDrawer({ tab, record, columns, canWrite, canNudge, onClose
 }
 
 function Body({ tab, record, columns, canWrite, canNudge }: { tab: TabKey; record: DrawerRecord; columns: ColumnDef<AnyRow>[]; canWrite: boolean; canNudge: boolean }) {
+  const target = TAB_TARGET[tab];
+  return target ? <PersonBody target={target} record={record} columns={columns} canWrite={canWrite} canNudge={canNudge} /> : <Shell record={record} columns={columns} />;
+}
+
+function PersonBody({ target, record, columns, canWrite, canNudge }: { target: FollowUpTarget; record: DrawerRecord; columns: ColumnDef<AnyRow>[]; canWrite: boolean; canNudge: boolean }) {
   const router = useRouter();
   const { ask, dialog } = useConfirm();
   const { row } = record;
-  const target = TAB_TARGET[tab];
-  const fu = row.followUp;
-  const [note, setNote] = useState("");
+  const fu = "followUp" in row ? row.followUp : { call1: null, call2: null };
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [history, setHistory] = useState<History | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [nudge, setNudge] = useState<{ title: string; message: string } | null>(null);
+  const [calling, setCalling] = useState<CallNo | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -64,47 +70,23 @@ function Body({ tab, record, columns, canWrite, canNudge }: { tab: TabKey; recor
     return () => { live = false; };
   }, [target, row.id, reload]);
 
-  async function setCall(call: CallNo, done: boolean) {
-    if (!done && !(await ask({ title: `Undo Call ${call}?`, body: "The tick is removed. The history keeps both steps.", confirmLabel: `Undo Call ${call}`, destructive: false }))) return;
-    setBusy(true);
-    setMsg(null);
-    try {
-      const res = await csrfFetch("/api/admin/follow-ups", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ targetType: target, targetId: row.id, call, done, note: note.trim() || undefined }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) return setMsg({ text: j.error ?? "Not saved. Try again.", bad: true });
-      setMsg({ text: `Call ${call} ${done ? "marked done" : "undone"}.`, bad: false });
-      setNote("");
-      setReload((n) => n + 1);
-      router.refresh();
-    } catch {
-      setMsg({ text: "Network problem. Nothing was saved.", bad: true });
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function sendNudge(e: React.FormEvent) {
     e.preventDefault();
     if (!nudge) return;
-    const ok = await ask({ title: `Nudge ${record.title}?`, body: "They get an in-app notification and its email now.", confirmLabel: "Send nudge", destructive: false });
+    const ok = await ask({ title: `Nudge ${record.title}?`, body: "They get an in-app notification and an email now.", confirmLabel: "Send nudge", destructive: false });
     if (!ok) return;
     setBusy(true);
     setMsg(null);
     try {
-      const side = { all: false, ids: [row.id] };
-      const res = await csrfFetch("/api/admin/notifications", {
+      const res = await csrfFetch("/api/admin/nudge", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...(tab === "students" ? { interns: side } : { employers: side }), title: nudge.title, message: nudge.message, type: "nudge", data: {} }),
+        body: JSON.stringify({ target, id: row.id, title: nudge.title, message: nudge.message }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) return setMsg({ text: j.error ?? `Not sent (${res.status}).`, bad: true });
-      setMsg({ text: Number(j.count) > 0 ? "Nudge sent." : "Not sent: this account is switched off.", bad: Number(j.count) === 0 });
-      setNudge(null);
+      setMsg({ text: nudgeOutcome(j), bad: !j.inApp || j.emailFailed });
+      if (j.inApp) setNudge(null);
       router.refresh();
     } catch {
       setMsg({ text: "Network problem. Nothing was sent.", bad: true });
@@ -113,11 +95,104 @@ function Body({ tab, record, columns, canWrite, canNudge }: { tab: TabKey; recor
     }
   }
 
-  const facts = columns.filter((c) => !HIDE.has(c.key));
   const nudges = "nudges" in row ? row.nudges : null;
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <Shell record={record} columns={columns}>
       {dialog}
+      <CallDialog target={target} id={row.id} name={record.title} f={fu} call={calling} onClose={() => setCalling(null)} onSaved={(text) => { setMsg({ text, bad: false }); setReload((n) => n + 1); router.refresh(); }} />
+      {msg ? <p role={msg.bad ? "alert" : "status"} className={cn("rounded-xl px-3 py-2 text-sm", msg.bad ? "bg-[color:var(--color-danger)]/10 text-[color:var(--color-danger)]" : "bg-brand-50 text-brand-800")}>{msg.text}</p> : null}
+
+      <section aria-labelledby="fu-head">
+        <h3 id="fu-head" className="text-base font-semibold text-foreground">Follow-up</h3>
+        <div className="mt-3"><FollowUpMarks f={fu} canWrite={canWrite} busy={busy} onOpen={(n) => { setMsg(null); setCalling(n); }} name={record.title} /></div>
+        {canWrite ? <p className="mt-2 text-sm text-text-subtle">Pick a call to set its date and note.</p> : null}
+      </section>
+
+      {nudges ? (
+        <section aria-labelledby="nudge-head">
+          <div className="flex items-center justify-between gap-3">
+            <h3 id="nudge-head" className="text-base font-semibold text-foreground">Nudges</h3>
+            {canNudge && !nudge ? (
+              <button type="button" onClick={() => setNudge({ title: "A quick nudge from Findtern", message: "" })} className={cn(BTN, "h-9 border border-ink-200 px-3 text-foreground hover:bg-[color:var(--admin-panel-2)]")}>
+                <Bell className="size-4" aria-hidden /> Nudge
+              </button>
+            ) : null}
+          </div>
+          <dl className="mt-2 divide-y divide-[color:var(--admin-rule)] text-sm">
+            <div className="grid grid-cols-[7rem_1fr] gap-3 py-2 sm:grid-cols-[9.5rem_1fr]">
+              <dt className="text-text-subtle">Nudge number</dt>
+              <dd className="nums text-foreground">{nudgeTotal(nudges)}</dd>
+            </div>
+            <div className="grid grid-cols-[7rem_1fr] gap-3 py-2 sm:grid-cols-[9.5rem_1fr]">
+              <dt className="text-text-subtle">Last nudge</dt>
+              <dd className={cn("nums", nudges.last ? "text-foreground" : "text-text-subtle")}>{nudges.last ? istStamp(nudges.last) : "-"}</dd>
+            </div>
+          </dl>
+          {nudge ? (
+            <form onSubmit={sendNudge} className="mt-3 space-y-3">
+              <label className="block text-sm text-text-subtle">Title<input required maxLength={200} value={nudge.title} onChange={(e) => setNudge({ ...nudge, title: e.target.value })} className={cn(FIELD, "mt-1 h-10")} /></label>
+              <label className="block text-sm text-text-subtle">Message<textarea required maxLength={4000} rows={3} value={nudge.message} onChange={(e) => setNudge({ ...nudge, message: e.target.value })} className={cn(FIELD, "mt-1 py-2")} /></label>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setNudge(null)} className={cn(BTN, "text-foreground hover:bg-[color:var(--admin-panel-2)]")}>Cancel</button>
+                <button type="submit" disabled={busy} className={cn(BTN, "bg-primary text-white hover:bg-primary-hover")}>{busy ? "Sending…" : "Send nudge"}</button>
+              </div>
+            </form>
+          ) : null}
+        </section>
+      ) : null}
+
+      <Details row={row} columns={columns} />
+
+      <section aria-labelledby="hist-head">
+        <h3 id="hist-head" className="text-base font-semibold text-foreground">History</h3>
+        {historyError ? (
+          <p role="alert" className="mt-2 text-sm text-[color:var(--color-danger)]">
+            {historyError}{" "}
+            <button type="button" onClick={() => { setHistoryError(null); setReload((n) => n + 1); }} className="font-medium text-brand-700 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring">Try again</button>
+          </p>
+        ) : history === null ? (
+          <p className="mt-2 text-sm text-text-subtle">Loading…</p>
+        ) : history.length === 0 ? (
+          <p className="mt-2 text-sm text-text-subtle">No calls yet.</p>
+        ) : (
+          <ol className="mt-2 space-y-3">
+            {history.map((h, i) => (
+              <li key={`${h.at}-${i}`} className="rounded-xl bg-[color:var(--admin-panel-2)] px-3 py-2.5 text-sm">
+                <p className="nums font-medium text-foreground">{historyText(h)}</p>
+                {h.note ? <p className="mt-1 whitespace-pre-line break-words text-foreground">{h.note}</p> : null}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </Shell>
+  );
+}
+
+function Details({ row, columns }: { row: AnyRow; columns: ColumnDef<AnyRow>[] }) {
+  const facts = columns.filter((c) => !HIDE.has(c.key));
+  return (
+    <section aria-labelledby="facts-head">
+      <h3 id="facts-head" className="text-base font-semibold text-foreground">Details</h3>
+      <dl className="mt-2 divide-y divide-[color:var(--admin-rule)] text-sm">
+        {facts.map((c) => {
+          const v = c.text(row);
+          return (
+            <div key={c.key} className="grid grid-cols-[7rem_1fr] gap-3 py-2 sm:grid-cols-[9.5rem_1fr]">
+              <dt className="text-text-subtle">{c.label}</dt>
+              <dd className={cn("nums min-w-0 break-words", v ? "text-foreground" : "text-text-subtle")}>{v || "-"}</dd>
+            </div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+/** The head (name, sub line, link to the full record) and the scrolling body; without children it shows the fields. */
+function Shell({ record, columns, children }: { record: DrawerRecord; columns: ColumnDef<AnyRow>[]; children?: React.ReactNode }) {
+  return (
+    <div className="flex h-full min-h-0 flex-col">
       <header className="bg-[#0a3a2c] px-5 pb-5 pt-5 text-[#f2faf6] sm:px-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -137,95 +212,8 @@ function Body({ tab, record, columns, canWrite, canNudge }: { tab: TabKey; recor
       </header>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
-        {msg ? <p role={msg.bad ? "alert" : "status"} className={cn("rounded-xl px-3 py-2 text-sm", msg.bad ? "bg-[color:var(--color-danger)]/10 text-[color:var(--color-danger)]" : "bg-brand-50 text-brand-800")}>{msg.text}</p> : null}
-
-        <section aria-labelledby="fu-head">
-          <h3 id="fu-head" className="text-base font-semibold text-foreground">Follow-up</h3>
-          <div className="mt-3"><FollowUpMarks f={fu} canWrite={false} busy={false} onToggle={() => undefined} name={record.title} /></div>
-          {canWrite ? (
-            <form onSubmit={(e) => { e.preventDefault(); const n: CallNo | null = !fu.call1 ? 1 : !fu.call2 ? 2 : null; if (n) void setCall(n, true); }} className="mt-4 space-y-3">
-              <label className="block text-sm text-text-subtle">
-                Call note (optional)
-                <textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={FOLLOW_UP_NOTE_MAX} rows={3} aria-describedby="fu-count" placeholder="What was said, what happens next" className={cn(FIELD, "mt-1 py-2")} />
-              </label>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span id="fu-count" className="nums text-xs text-text-subtle">{note.length} of {FOLLOW_UP_NOTE_MAX}</span>
-                <span className="flex flex-wrap gap-2">
-                  {fu.call1 ? (
-                    <button type="button" disabled={busy} onClick={() => void setCall(fu.call2 ? 2 : 1, false)} className={cn(BTN, "border border-ink-200 text-foreground hover:bg-[color:var(--admin-panel-2)]")}>Undo Call {fu.call2 ? 2 : 1}</button>
-                  ) : null}
-                  {!fu.call2 ? (
-                    <button type="submit" disabled={busy} className={cn(BTN, "bg-primary text-white hover:bg-primary-hover")}>{busy ? "Saving…" : `Mark Call ${fu.call1 ? 2 : 1} done`}</button>
-                  ) : null}
-                </span>
-              </div>
-            </form>
-          ) : null}
-        </section>
-
-        {nudges ? (
-          <section aria-labelledby="nudge-head">
-            <div className="flex items-center justify-between gap-3">
-              <h3 id="nudge-head" className="text-base font-semibold text-foreground">Nudges</h3>
-              {canNudge && !nudge ? (
-                <button type="button" onClick={() => setNudge({ title: "A quick nudge from Findtern", message: "" })} className={cn(BTN, "h-9 border border-ink-200 px-3 text-foreground hover:bg-[color:var(--admin-panel-2)]")}>
-                  <Bell className="size-4" aria-hidden /> Nudge
-                </button>
-              ) : null}
-            </div>
-            <p className="nums mt-1.5 text-sm text-foreground">{nudgeBreakdown(nudges)}{nudges.last ? <span className="text-text-subtle"> · last {istStamp(nudges.last)}</span> : null}</p>
-            {nudge ? (
-              <form onSubmit={sendNudge} className="mt-3 space-y-3">
-                <label className="block text-sm text-text-subtle">Title<input required maxLength={200} value={nudge.title} onChange={(e) => setNudge({ ...nudge, title: e.target.value })} className={cn(FIELD, "mt-1 h-10")} /></label>
-                <label className="block text-sm text-text-subtle">Message<textarea required maxLength={4000} rows={3} value={nudge.message} onChange={(e) => setNudge({ ...nudge, message: e.target.value })} className={cn(FIELD, "mt-1 py-2")} /></label>
-                <div className="flex justify-end gap-2">
-                  <button type="button" onClick={() => setNudge(null)} className={cn(BTN, "text-foreground hover:bg-[color:var(--admin-panel-2)]")}>Cancel</button>
-                  <button type="submit" disabled={busy} className={cn(BTN, "bg-primary text-white hover:bg-primary-hover")}>Send nudge</button>
-                </div>
-              </form>
-            ) : null}
-          </section>
-        ) : null}
-
-        <section aria-labelledby="facts-head">
-          <h3 id="facts-head" className="text-base font-semibold text-foreground">Details</h3>
-          <dl className="mt-2 divide-y divide-[color:var(--admin-rule)] text-sm">
-            {facts.map((c) => {
-              const v = c.text(row);
-              return (
-                <div key={c.key} className="grid grid-cols-[7rem_1fr] gap-3 py-2 sm:grid-cols-[9.5rem_1fr]">
-                  <dt className="text-text-subtle">{c.label}</dt>
-                  <dd className={cn("nums min-w-0 break-words", v ? "text-foreground" : "text-text-subtle")}>{v || "-"}</dd>
-                </div>
-              );
-            })}
-          </dl>
-        </section>
-
-        <section aria-labelledby="hist-head">
-          <h3 id="hist-head" className="text-base font-semibold text-foreground">History</h3>
-          {historyError ? (
-            <p role="alert" className="mt-2 text-sm text-[color:var(--color-danger)]">
-              {historyError}{" "}
-              <button type="button" onClick={() => { setHistoryError(null); setReload((n) => n + 1); }} className="font-medium text-brand-700 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring">Try again</button>
-            </p>
-          ) : history === null ? (
-            <p className="mt-2 text-sm text-text-subtle">Loading…</p>
-          ) : history.length === 0 ? (
-            <p className="mt-2 text-sm text-text-subtle">No calls yet.</p>
-          ) : (
-            <ol className="mt-2 space-y-3">
-              {history.map((h, i) => (
-                <li key={`${h.at}-${i}`} className="rounded-xl bg-[color:var(--admin-panel-2)] px-3 py-2.5 text-sm">
-                  <p className="nums font-medium text-foreground">{historyText(h)}</p>
-                  {h.note ? <p className="mt-1 whitespace-pre-line break-words text-foreground">{h.note}</p> : null}
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
+        {children ?? <Details row={record.row} columns={columns} />}
       </div>
     </div>
   );
 }
-

@@ -77,8 +77,8 @@ test("proposals CSV: headers, the row, BOM, download name, no-store", async () =
   assert.deepEqual([...new Uint8Array(await res.clone().arrayBuffer()).slice(0, 3)], [0xef, 0xbb, 0xbf], "UTF-8 BOM so Excel reads non-ASCII");
   const text = await res.text();
   const [head, row] = lines(text);
-  assert.equal(head, "Reason,Company,Project,Candidate,Candidate email,Start date,Expired at,Expired at is approximate,Days since expiry,Offer type,Offer amount,Offer amount basis,Months,Currency,Status written,Proposal id");
-  assert.equal(row, "Expired · no reply before start,Acme,Landing page,Asha Rao,asha@example.com,2026-11-23,2026-11-22T18:30:00.000Z,no,3,internship,12000.00,per month,3,INR,\"no, computed on read\",p1");
+  assert.equal(head, "Reason,Withdrawal reason,Company,Project,Candidate,Candidate email,Start date,Expired at,Expired at is approximate,Days since expiry,Offer type,Offer amount,Offer amount basis,Months,Currency,Status written,Proposal id");
+  assert.equal(row, "Expired · no reply before start,,Acme,Landing page,Asha Rao,asha@example.com,2026-11-23,2026-11-22T18:30:00.000Z,no,3,internship,12000.00,per month,3,INR,\"no, computed on read\",p1");
 });
 
 test("CSV escaping: commas, quotes, newlines, unicode, and formula starts", async () => {
@@ -165,4 +165,14 @@ test("more than 10,000 matches asks for narrower filters instead of building the
   const res = await get("type=proposals", deps({}, many));
   assert.equal(res.status, 400);
   assert.match(await res.text(), /10,000/);
+});
+
+test("withdrawn offers carry the employer's reason in the CSV; one with none reads No reason given", async () => {
+  const rows = [
+    prop({ id: "w1", status: "withdrawn", withdrawalReason: "Role filled by a referral" }),
+    prop({ id: "w2", status: "withdrawn", withdrawalReason: null }),
+  ];
+  const text = await (await get("type=proposals", deps({}, rows))).text();
+  assert.ok(text.includes("Role filled by a referral"));
+  assert.ok(text.includes("No reason given"));
 });

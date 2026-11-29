@@ -151,7 +151,7 @@ async function offerScenario(name, steps, want) {
 }
 const accept = async ({ id, intern }) => { const r = await intern.call("PATCH", `/api/proposals/${id}/status`, { status: "accepted", agreedToTerms: true }); if (!r.ok) throw new Error(`accept ${r.status} ${JSON.stringify(r.body)}`); };
 const reject = async ({ id, intern }) => { const r = await intern.call("PATCH", `/api/proposals/${id}/status`, { status: "rejected", acknowledgeGuaranteeEnd: true }); if (!r.ok) throw new Error(`reject ${r.status} ${JSON.stringify(r.body)}`); };
-const withdraw = async ({ id }) => { const r = await emp.a.call("PATCH", `/api/proposals/${id}/status`, { status: "withdrawn" }); if (!r.ok) throw new Error(`withdraw ${r.status} ${JSON.stringify(r.body)}`); };
+const withdraw = async ({ id }) => { const r = await emp.a.call("PATCH", `/api/proposals/${id}/status`, { status: "withdrawn", reason: "E2E: role filled elsewhere" }); if (!r.ok) throw new Error(`withdraw ${r.status} ${JSON.stringify(r.body)}`); };
 const pay = (e) => async ({ id }) => { const r = await emp[e].call("POST", `/api/employer/${EMP[e].id}/payment/razorpay/order`, { currency: "INR", proposalIds: [id], mode: "upfront", paymentIndex: 0 }); if (!r.ok) throw new Error(`pay ${r.status} ${JSON.stringify(r.body)}`); };
 const timePasses = async ({ id }) => startPassed(id);
 const runSweep = async () => sweep();

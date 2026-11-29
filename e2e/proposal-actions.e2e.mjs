@@ -37,7 +37,7 @@ const call = async (s, method, path, body, headers = {}, raw = false) => {
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
-const withdraw = (s, id) => call(s, "PATCH", `/api/proposals/${id}/status`, { status: "withdrawn" });
+const withdraw = (s, id) => call(s, "PATCH", `/api/proposals/${id}/status`, { status: "withdrawn", reason: "E2E: role filled elsewhere" });
 const edit = (s, id, offer) => call(s, "PATCH", `/api/proposals/${id}`, offer);
 
 async function clean() {

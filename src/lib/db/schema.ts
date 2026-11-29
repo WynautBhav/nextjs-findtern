@@ -320,11 +320,25 @@ export const adminFollowUps = pgTable("admin_follow_ups", {
   note: text("note"),
   adminId: varchar("admin_id").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  /** The day the call happened, as the admin set it (migration 0059). NULL = createdAt. */
+  calledAt: timestamp("called_at"),
 }, (t) => ({
   adminFollowUpsTargetIdx: index("admin_follow_ups_target_idx").on(t.targetType, t.targetId, t.createdAt),
 }));
 
 export type AdminFollowUp = typeof adminFollowUps.$inferSelect;
+
+/**
+ * Why an offer was withdrawn (migration 0059): required from the employer, optional for staff. Admin-only: its own table so
+ * no candidate-facing read of a proposal row carries it. One row per proposal.
+ */
+export const proposalWithdrawals = pgTable("proposal_withdrawals", {
+  proposalId: varchar("proposal_id").primaryKey(),
+  reason: text("reason").notNull(),
+  byRole: text("by_role").notNull(),
+  byId: varchar("by_id").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
 
 /** Sessions ended by logout. The cookie is self-contained, so a copied one is refused by sid until it would have expired. */
 export const revokedSessions = pgTable("revoked_sessions", {

@@ -1,6 +1,7 @@
 import { Download } from "lucide-react";
 import Link from "next/link";
 
+import { RatingsImport } from "@/components/admin/ratings-import";
 import { AiExpiredRows, AiLinkRows } from "@/components/admin/ai-link-rows";
 import { DateRangeForm } from "@/components/admin/date-range-form";
 import { Pagination } from "@/components/admin/pagination";
@@ -8,8 +9,8 @@ import { TableToolbar } from "@/components/admin/table-toolbar";
 import { AdminEmpty, AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel";
 import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { ButtonAnchor, buttonClass } from "@/components/ui/button";
-import { AI_EXPIRY_REASONS, aiExpiryLabel, aiTabOf, expiredAiCounts, expiredAiRows, filterExpiredAi, parseExpiredAiFilters, type AiExpiryReason, type AiTab } from "@/lib/admin/ai-interview-expiry";
-import { filterAiLinkRows, pickQueue } from "@/lib/admin/ai-link-queue";
+import { AI_EXPIRY_REASONS, aiExpiryLabel, expiredAiCounts, filterExpiredAi, parseExpiredAiFilters, type AiExpiryReason, type AiTab } from "@/lib/admin/ai-interview-expiry";
+import { aiTabRows } from "@/lib/admin/ai-link-tabs";
 import { loadAiLinkRows } from "@/lib/admin/ai-link-queue-load";
 import { flattenParams, parsePageRequest, toQueryString, type RawSearchParams } from "@/lib/admin/params";
 import { canWrite as mayWrite } from "@/lib/admin/permissions";
@@ -54,13 +55,7 @@ export default async function AiInterviewsPage({ searchParams }: { searchParams?
     );
   }
 
-  const matching = filterAiLinkRows(all, q);
-  const newestFirst = (a: { createdAt: Date | string | null }, b: { createdAt: Date | string | null }) => +new Date(b.createdAt ?? 0) - +new Date(a.createdAt ?? 0);
-  const byTab = (t: AiTab) => matching.filter((r) => aiTabOf(r, now, days) === t).sort(newestFirst);
-  const { waiting, unpaid } = pickQueue(matching);
-  const expiredAll = expiredAiRows(matching, now, days);
-  const sent = byTab("sent");
-  const completed = byTab("completed");
+  const { waiting, unpaid, sent, completed, expired: expiredAll } = aiTabRows(all, q, now, days);
   const counts: Record<AiTab, number> = { waiting: waiting.length, sent: sent.length, completed: completed.length, expired: expiredAll.length };
 
   const reasonCounts = expiredAiCounts(expiredAll);
@@ -75,15 +70,24 @@ export default async function AiInterviewsPage({ searchParams }: { searchParams?
   return (
     <div>
       <AdminPageHeader
-        title="AI interviews"
+        title="AI interview & reports"
         subtitle={`${waiting.length} paid applicant${waiting.length === 1 ? "" : "s"} waiting for a link${unpaid ? `, ${unpaid} unpaid not counted` : ""}.`}
         action={
-          tab === "expired" ? (
-            <ButtonAnchor href={`/api/admin/expired${toQueryString({ q, reason: params.reason ?? "", from: params.from ?? "", to: params.to ?? "", type: "ai" })}`} variant="outline" size="sm" className={ADMIN_PILL_SECONDARY}>
+          <div className="flex flex-wrap items-center gap-2">
+            {canWrite ? <RatingsImport /> : null}
+            <Link href="/admin/interns/ai-reports" className={buttonClass({ variant: "outline", size: "sm", className: ADMIN_PILL_SECONDARY })}>
+              AI reports
+            </Link>
+            <ButtonAnchor
+              href={tab === "expired" ? `/api/admin/expired${toQueryString({ q, reason: params.reason ?? "", from: params.from ?? "", to: params.to ?? "", type: "ai" })}` : `/api/admin/ai-interviews/export${toQueryString({ filter: tab, q })}`}
+              variant="outline"
+              size="sm"
+              className={ADMIN_PILL_SECONDARY}
+            >
               <Download className="size-4" aria-hidden />
-              Export expired
+              {tab === "expired" ? "Export expired" : "Export CSV"}
             </ButtonAnchor>
-          ) : undefined
+          </div>
         }
       />
       <TableToolbar searchPlaceholder="Name, phone or email" />

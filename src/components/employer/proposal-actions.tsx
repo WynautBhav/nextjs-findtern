@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, CreditCard, Loader2 } from "lucide-react";
 
-import { useConfirm } from "@/components/app/use-confirm";
+import { WithdrawOfferDialog } from "@/components/employer/withdraw-offer-dialog";
 import { buttonClass } from "@/components/ui/button";
 import { csrfFetch } from "@/lib/client-fetch";
 
@@ -76,28 +76,23 @@ export function ProposalActions({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { ask, dialog } = useConfirm();
+  const [asking, setAsking] = useState(false);
 
-  async function withdraw() {
-    const ok = await ask({
-      title: "Withdraw this offer?",
-      body: "The candidate can no longer accept it, and they are told. This can't be undone.",
-      confirmLabel: "Yes, withdraw the offer",
-    });
-    if (!ok) return;
+  async function withdraw(reason: string) {
     setBusy(true);
     setError("");
     try {
       const res = await csrfFetch(`/api/proposals/${encodeURIComponent(proposalId)}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "withdrawn" }),
+        body: JSON.stringify({ status: "withdrawn", reason }),
       });
       const json = (await res.json().catch(() => null)) as { error?: string } | null;
       if (!res.ok) {
         setError(json?.error ?? "The offer wasn't withdrawn. Try again.");
         return;
       }
+      setAsking(false);
       router.refresh();
     } catch {
       setError("You appear to be offline. Nothing changed.");
@@ -121,7 +116,10 @@ export function ProposalActions({
       {canWithdraw ? (
         <button
           type="button"
-          onClick={() => void withdraw()}
+          onClick={() => {
+            setError("");
+            setAsking(true);
+          }}
           disabled={busy}
           className={buttonClass({ variant: "ghost", block: true, className: "min-h-11 text-ink-700 hover:bg-danger-soft hover:text-danger" })}
         >
@@ -129,12 +127,12 @@ export function ProposalActions({
           Withdraw offer
         </button>
       ) : null}
-      {error ? (
+      {error && !asking ? (
         <p role="alert" className="text-sm font-medium text-danger">
           {error}
         </p>
       ) : null}
-      {dialog}
+      <WithdrawOfferDialog open={asking} busy={busy} error={error} onCancel={() => setAsking(false)} onConfirm={(reason) => void withdraw(reason)} />
     </>
   );
 }

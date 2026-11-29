@@ -4,8 +4,10 @@ import { test } from "node:test";
 import { NO_FOLLOW_UP, historyText, callChangeError, callsByTarget, callsOf, followUpOf, followUpText, statusOf, type CallMark, type FollowUp } from "./follow-ups.ts";
 import {
   EMPLOYER_FILTERS,
+  COLLEGE_COLUMNS,
   COLLEGE_KPIS,
   COLLEGE_FILTERS,
+  EMPLOYER_COLUMNS,
   KPIS,
   NO_MEETS,
   NO_NUDGES,
@@ -15,9 +17,12 @@ import {
   STUDENT_FILTERS,
   applyFilters,
   countWhere,
+  collegePlacement,
   meetTally,
-  nudgeBreakdown,
+  nudgeEmail,
+  nudgeOutcome,
   nudgeTallies,
+  nudgeTotal,
   offerTally,
   rowsCsv,
   searchText,
@@ -32,26 +37,45 @@ const daysAgo = (d: number) => new Date(NOW - d * 86_400_000).toISOString();
 const mark = (d: number, note: string | null = null): CallMark => ({ at: daysAgo(d), by: "Priya", note });
 const fu = (p: Partial<FollowUp> = {}): FollowUp => ({ ...NO_FOLLOW_UP, ...p });
 
-test("nudges: TPO and Findtern add up per target, latest wins", () => {
+test("nudges: TPO and Findtern add up to one Nudge number per target, latest date wins", () => {
   const m = nudgeTallies([
     { targetId: "a", source: "tpo", n: 3, last: "2026-11-20T00:00:00Z" },
     { targetId: "a", source: "findtern", n: 1, last: "2026-11-25T00:00:00Z" },
     { targetId: "b", source: "findtern", n: 2, last: null },
   ]);
-  assert.deepEqual(m.get("a"), { tpo: 3, findtern: 1, last: "2026-11-25T00:00:00.000Z", lastFindtern: "2026-11-25T00:00:00.000Z" });
-  // A TPO nudge alone never sets the admin-nudge date (the Nudge mark).
-  assert.equal(nudgeTallies([{ targetId: "t", source: "tpo", n: 2, last: "2026-11-27T00:00:00Z" }]).get("t")?.lastFindtern, null);
-  assert.equal(nudgeBreakdown(m.get("a")!), "TPO 3 · Findtern 1");
-  assert.equal(nudgeBreakdown(m.get("b")!), "Findtern 2");
-  assert.equal(nudgeBreakdown(NO_NUDGES), "None");
+  assert.deepEqual(m.get("a"), { tpo: 3, findtern: 1, last: "2026-11-25T00:00:00.000Z" });
+  assert.equal(nudgeTotal(m.get("a")!), 4);
+  assert.equal(nudgeTotal(NO_NUDGES), 0);
+  for (const cols of [STUDENT_COLUMNS, EMPLOYER_COLUMNS] as const) {
+    const labels = (cols as { key: string; label: string }[]).map((c) => c.label);
+    assert.ok(labels.includes("Nudge number") && labels.includes("Last nudge"));
+  }
+  const colLabels = COLLEGE_COLUMNS.map((c) => c.label);
+  assert.ok(colLabels.includes("TPO nudges") && colLabels.includes("Last TPO nudge"));
+});
+
+test("nudge result says truthfully what happened", () => {
+  assert.equal(nudgeOutcome({ inApp: true, emailed: true, emailFailed: false }), "Nudge sent: in-app and email.");
+  assert.equal(nudgeOutcome({ inApp: true, emailed: false, emailFailed: true }), "In-app sent; the email failed.");
+  assert.equal(nudgeOutcome({ inApp: true, emailed: false, emailFailed: false }), "In-app sent; no email went out (mail is off or there is no address).");
+  assert.equal(nudgeOutcome({ inApp: false, emailed: false, emailFailed: false }), "Not sent. Try again.");
+});
+
+test("nudge email: the admin's title and message, a greeting, and the dashboard button only with a link", () => {
+  const e = nudgeEmail({ name: "Asha", title: "Finish your profile", message: "Two steps left.\n\nIt takes 5 minutes.", url: "https://findtern.vercel.app/intern/dashboard" });
+  assert.deepEqual(e, { subject: "Finish your profile | Findtern", heading: "Finish your profile", greeting: "Hi Asha,", lines: ["Two steps left.", "It takes 5 minutes."], cta: { label: "Open your dashboard", url: "https://findtern.vercel.app/intern/dashboard" } });
+  const bare = nudgeEmail({ name: "", title: "Hello", message: "One line", url: null });
+  assert.equal(bare.greeting, "Hi there,");
+  assert.equal(bare.cta, undefined);
 });
 
 test("offer and meeting tallies add up to their totals", () => {
   const o = offerTally([
-    { bucket: "pending", pay: null }, { bucket: "accepted", pay: "unpaid" }, { bucket: "accepted", pay: "processing" },
-    { bucket: "hired", pay: null }, { bucket: "rejected", pay: null }, { bucket: "expired", pay: null }, { bucket: "withdrawn", pay: null },
+    { bucket: "pending", pay: null, type: "internship" }, { bucket: "accepted", pay: "unpaid", type: "internship" }, { bucket: "accepted", pay: "processing", type: "fulltime" },
+    { bucket: "hired", pay: null, type: "fulltime" }, { bucket: "rejected", pay: null, type: "internship" }, { bucket: "expired", pay: null, type: "internship" }, { bucket: "withdrawn", pay: null, type: "fulltime" },
   ]);
-  assert.deepEqual(o, { sent: 7, pending: 1, accepted: 2, unpaid: 1, processing: 1, hired: 1, rejected: 1, withdrawn: 1, expired: 1 });
+  assert.deepEqual(o, { sent: 7, pending: 1, accepted: 2, unpaid: 1, processing: 1, hired: 1, rejected: 1, withdrawn: 1, expired: 1, internship: 4, fullTime: 3 });
+  assert.equal(o.internship + o.fullTime, o.sent); // offers by type add up to offers sent
   assert.equal(o.pending + o.accepted + o.hired + o.rejected + o.expired + o.withdrawn, o.sent);
   assert.equal(o.unpaid + o.processing, o.accepted); // payment under way is not unpaid
   const m = meetTally(["sent", "accepted", "completed", "completed", "expired", "withdrawn"]);
@@ -76,14 +100,15 @@ const student = (id: string, p: Partial<StudentRow> = {}): StudentRow => ({
 });
 const rows = [
   student("a"),
-  student("b", { followUp: fu({ nudge: { at: daysAgo(1) } }) }),
+  student("b", { nudges: { tpo: 0, findtern: 1, last: daysAgo(1) } }),
   student("c", { followUp: fu({ call1: mark(3), call2: mark(1) }) }),
   student("d", { followUp: fu({ call1: mark(2) }), accountType: "college", college: "JKLU", hired: { internship: true, fullTime: false, ppo: true }, track: "tech" }),
   student("e", { accountType: "individual", city: "Jaipur", track: "non_tech" }),
 ];
 
 test("every KPI equals the length of the list its filters open (not 1 of 1)", () => {
-  const expect: Record<string, number> = { all: 5, open: 2, call1: 2, call2: 1 };
+  const expect: Record<string, number> = { all: 5, open: 3, call1: 2, call2: 1 };
+  assert.equal(KPIS[1].label, "Not called yet");
   for (const k of KPIS) {
     const list = applyFilters(rows, STUDENT_FILTERS, k.filters);
     assert.equal(countWhere(rows, STUDENT_FILTERS, k.filters), list.length, k.key);
@@ -102,12 +127,12 @@ test("student filters: account type, college, hired kinds, tech, city, search", 
   assert.equal(n({ hired: "none" }), "abce");
   assert.equal(n({ track: "unknown" }), "abc");
   assert.equal(n({ city: "Jaipur" }), "e");
-  assert.equal(n({ followUp: "nothing" }), "ae");
-  assert.equal(n({ followUp: "nudged" }), "b");
-  assert.equal(n({ followUp: "not-nudged" }), "acde");
+  // A nudge is not a follow-up: "Not called yet" is no call, whatever the nudges.
+  assert.equal(n({ followUp: "nothing" }), "abe");
   assert.equal(n({ followUp: "call1" }), "cd");
   assert.equal(n({ followUp: "call2" }), "c");
-  assert.equal(n({ followUp: "not-called" }), "abe");
+  const fuOpts = STUDENT_FILTERS.find((d) => d.key === "followUp")!.options([]).map((o) => o.label);
+  assert.deepEqual(fuOpts, ["Not called yet", "Call 1 done", "Call 2 done"]);
   assert.equal(n({}, "student d@x"), "d");
   assert.equal(n({}, "jaipur"), "e");
   assert.equal(n({ unknownKey: "x", college: "" }), "abcde");
@@ -115,17 +140,20 @@ test("student filters: account type, college, hired kinds, tech, city, search", 
 
 test("employer filters: unpaid and open project with no offers", () => {
   const emp = (id: string, p: Partial<EmployerRow>): EmployerRow => ({
-    id, company: id, contact: null, email: null, phone: null, city: null, emailVerified: true, fte: "none", active: true, frozen: false, strikes: 0,
+    id, company: id, contact: null, email: null, phone: null, city: null, emailVerified: true, fte: "none", active: true, frozen: false,
     pro: "none", viaDrive: false, inDriveNow: false, projectsTotal: 0, projectsOpen: 0, offers: NO_OFFERS, meetings: NO_MEETS,
     lastActiveAt: null, activityHidden: false, createdAt: null, nudges: NO_NUDGES, followUp: NO_FOLLOW_UP, ...p,
   });
-  const es = [emp("x", { offers: { ...NO_OFFERS, sent: 2, accepted: 2, unpaid: 1, processing: 1 } }), emp("y", { projectsTotal: 2, projectsOpen: 1 }), emp("z", { frozen: true, strikes: 2 })];
+  const es = [emp("x", { offers: { ...NO_OFFERS, sent: 2, accepted: 2, unpaid: 1, processing: 1 } }), emp("y", { projectsTotal: 2, projectsOpen: 1 }), emp("z", { frozen: true })];
   const ids = (f: Record<string, string>) => applyFilters(es, EMPLOYER_FILTERS, f).map((r) => r.id).join("");
   assert.equal(ids({ offers: "unpaid" }), "x");
   assert.equal(countWhere(es, EMPLOYER_FILTERS, { offers: "waiting" }), 0);
   assert.equal(ids({ projects: "open-no-offer" }), "y");
   assert.equal(ids({ standing: "frozen" }), "z");
-  assert.equal(ids({ standing: "strikes" }), "z");
+  // Strikes are not part of Master data (owner, 29 Nov).
+  assert.ok(!EMPLOYER_FILTERS.find((d) => d.key === "standing")!.options([]).some((o) => /strike/i.test(o.label)));
+  assert.ok(!EMPLOYER_COLUMNS.some((c) => c.key === "strikes"));
+  assert.ok(!VIEWS.employers.some((v) => v.columns.includes("strikes")));
   assert.equal(ids({ standing: "active" }), "xy");
 });
 
@@ -133,7 +161,10 @@ test("CSV has exactly the shown columns, in order, formula-safe", () => {
   const cols = ["name", "email", "followUpNote"].map((k) => STUDENT_COLUMNS.find((c) => c.key === k)!);
   const csv = rowsCsv([student("a", { followUp: fu({ call1: mark(0, "=CALL()") }) })], cols);
   const fuCol = STUDENT_COLUMNS.find((c) => c.key === "followUp")!;
-  assert.match(fuCol.text(student("a", { followUp: fu({ call1: mark(0) }) })), /^Nudge – · Call 1 ✓ \d+ \w+ · Call 2 –$/);
+  assert.match(fuCol.text(student("a", { followUp: fu({ call1: mark(0) }) })), /^Call 1 ✓ \d+ \w+ · Call 2 –$/);
+  // Offers by type are columns, so they reach the CSV through the same column defs.
+  const typed = ["internshipOffers", "fullTimeOffers"].map((k) => STUDENT_COLUMNS.find((c) => c.key === k)!);
+  assert.equal(rowsCsv([student("a", { offers: { ...NO_OFFERS, sent: 3, internship: 2, fullTime: 1 } })], typed), '\uFEFF"Internship offers","Full-time offers"\r\n"2","1"\r\n');
   assert.equal(csv, '﻿"Name","Email","Call note"\r\n"Student a","a@x.edu","\'=CALL()"\r\n');
 });
 
@@ -178,13 +209,11 @@ test("call order: Call 2 only after Call 1; undo only what is set; Call 1 stays 
   assert.equal(callChangeError(one, { call: 1, done: false }), null);
 });
 
-test("the nudge mark is derived from the admin-nudge date only, and never for colleges", () => {
+test("follow-up is Call 1 and Call 2 only", () => {
   const calls = { call1: mark(1), call2: null };
-  assert.deepEqual(followUpOf(calls, "2026-11-27T05:00:00.000Z", true).nudge, { at: "2026-11-27T05:00:00.000Z" });
-  assert.equal(followUpOf(calls, null, true).nudge, null);
-  assert.equal(followUpOf(undefined, "2026-11-27T05:00:00.000Z", false).nudge, null);
-  assert.equal(followUpText(followUpOf({ call1: { at: "2026-11-28T10:40:00.000Z", by: null, note: null }, call2: null }, "2026-11-27T05:00:00.000Z", true)), "Nudge ✓ 27 Nov · Call 1 ✓ 28 Nov · Call 2 –");
-  assert.equal(followUpText(followUpOf(undefined, null, false)), "Nudge n/a · Call 1 – · Call 2 –");
+  assert.deepEqual(followUpOf(calls), { call1: calls.call1, call2: null });
+  assert.deepEqual(followUpOf(undefined), NO_FOLLOW_UP);
+  assert.equal(followUpText(followUpOf({ call1: { at: "2026-11-28T10:40:00.000Z", by: null, note: null }, call2: null })), "Call 1 ✓ 28 Nov · Call 2 –");
 });
 
 test("history line names the call, the step, the admin and the India time", () => {
@@ -192,12 +221,48 @@ test("history line names the call, the step, the admin and the India time", () =
   assert.equal(historyText({ status: "call_2_undone", at: "2026-11-28T10:40:00.000Z", by: null }), "Call 2 undone 28 Nov, 4:10 PM");
 });
 
-test("college cards: Not called replaces Not nudged or called (admins cannot nudge a college); card == rows", () => {
-  const c = (id: string, f: Partial<FollowUp>) => ({ id, followUp: fu({ nudgeable: false, ...f }) }) as unknown as import("./master-data-pure.ts").CollegeRow;
-  const rows = [c("x", {}), c("y", { call1: mark(1) }), c("z", { call1: mark(2), call2: mark(1) })];
-  const expect: Record<string, number> = { all: 3, open: 1, call1: 2, call2: 1 };
-  for (const k of COLLEGE_KPIS) assert.equal(countWhere(rows, COLLEGE_FILTERS, k.filters), expect[k.key], k.key);
-  assert.equal(COLLEGE_KPIS[1].label, "Not called");
+test("colleges have no follow-ups: no column, card, filter or view uses them", () => {
+  assert.ok(!COLLEGE_COLUMNS.some((c) => c.group === "Follow-up" || c.key.startsWith("followUp")));
+  assert.ok(!COLLEGE_FILTERS.some((d) => d.key === "followUp"));
+  assert.ok(!COLLEGE_KPIS.some((k) => "followUp" in k.filters));
+  assert.ok(!VIEWS.colleges.some((v) => v.columns.some((c) => c.startsWith("followUp"))));
+  const keys = COLLEGE_COLUMNS.map((c) => c.key);
+  for (const k of ["tpoName", "tpoEmail", "tpoCount", "activeDrives", "pastDrives", "internshipOffers", "fullTimeOffers", "placedInternship", "placedFullTime", "placed"]) assert.ok(keys.includes(k), k);
+  assert.ok(!keys.includes("drives") && !keys.includes("tpo"));
+});
+
+test("college placement: offers by type sum to offers; placed counts distinct students, PPO as full-time", () => {
+  const members = [
+    { collegeId: "C1", internId: "s1" }, { collegeId: "C1", internId: "s2" }, { collegeId: "C1", internId: "s3" },
+    { collegeId: "C2", internId: "s4" },
+  ];
+  const facts = [
+    { internId: "s1", type: "internship" as const, hired: true },
+    { internId: "s1", type: "internship" as const, hired: true }, // two hires, one student
+    { internId: "s1", type: "fulltime" as const, hired: true }, // a PPO is a full-time offer
+    { internId: "s2", type: "fulltime" as const, hired: false },
+    { internId: "s2", type: "internship" as const, hired: false },
+    { internId: "s4", type: "internship" as const, hired: true },
+    { internId: "outsider", type: "internship" as const, hired: true },
+  ];
+  const m = collegePlacement(members, facts);
+  assert.deepEqual(m.get("C1"), { offers: 5, internshipOffers: 3, fullTimeOffers: 2, placed: 1, placedInternship: 1, placedFullTime: 1 });
+  assert.deepEqual(m.get("C2"), { offers: 1, internshipOffers: 1, fullTimeOffers: 0, placed: 1, placedInternship: 1, placedFullTime: 0 });
+  assert.equal(m.get("C3"), undefined);
+  for (const v of m.values()) {
+    assert.equal(v.internshipOffers + v.fullTimeOffers, v.offers);
+    assert.ok(v.placedInternship <= v.placed && v.placedFullTime <= v.placed);
+  }
+});
+
+test("college drive filter: active (live or upcoming) vs past", () => {
+  const c = (id: string, activeDrives: number, pastDrives: number) => ({ id, activeDrives, pastDrives }) as unknown as import("./master-data-pure.ts").CollegeRow;
+  const rs = [c("x", 1, 0), c("y", 0, 2), c("z", 0, 0)];
+  const ids = (v: string) => applyFilters(rs, COLLEGE_FILTERS, { drive: v }).map((r) => r.id).join("");
+  assert.equal(ids("active"), "x");
+  assert.equal(ids("any"), "xy");
+  assert.equal(ids("none"), "z");
+  assert.equal(countWhere(rs, COLLEGE_FILTERS, COLLEGE_KPIS[1].filters), 1);
 });
 
 test("every view opens newest first, and no column is called heat", () => {

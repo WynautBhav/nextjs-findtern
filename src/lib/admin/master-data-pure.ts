@@ -1,6 +1,6 @@
 /**
- * Admin Master data (/admin/master-data): one row per student, employer and college, with the follow-up marks (Nudge
- * automatic, Call 1 / Call 2 manual) and nudge counts. Pure (relative imports only), so the page, the table, the CSV and
+ * Admin Master data (/admin/master-data): one row per student, employer and college, with the follow-up calls (Call 1 /
+ * Call 2, students and employers only) and nudge counts. Pure (relative imports only), so the page, the table, the CSV and
  * the tests share one definition: every card is `countWhere(rows, filters)`, the same predicate the table filters with.
  * Default order: newest first by signup / created date. (Heat lives on the pipelines, lib/admin/heat.ts.)
  */
@@ -9,13 +9,15 @@ import { csvCell, istStamp } from "../college/master-row.ts";
 import { aiStatusLabel } from "./intern-columns.ts";
 import { MEETING_STAGES, type MeetingStage } from "./meeting-stage.ts";
 import { followUpText, latestCall, type FollowUp, type FollowUpTarget } from "./follow-ups.ts";
+import type { PipelineType } from "./proposal-pipeline.ts";
+import type { EmailContent } from "../emails.ts";
 
 // ── Nudges ───────────────────────────────────────────────────────────────
 
 /** TPO = college_nudges rows (a placement officer's chase); Findtern = notifications of type 'nudge' sent from the admin. */
-/** `lastFindtern` is the last admin nudge: the one source of the automatic Nudge follow-up mark. */
-export type NudgeTally = { tpo: number; findtern: number; last: string | null; lastFindtern: string | null };
-export const NO_NUDGES: NudgeTally = { tpo: 0, findtern: 0, last: null, lastFindtern: null };
+/** Master data shows only their sum ("Nudge number") and the last one ("Last nudge"). */
+export type NudgeTally = { tpo: number; findtern: number; last: string | null };
+export const NO_NUDGES: NudgeTally = { tpo: 0, findtern: 0, last: null };
 export type NudgeSourceRow = { targetId: string; source: "tpo" | "findtern"; n: number; last: Date | string | null };
 
 /** One tally per target from the grouped SQL rows (master-data.ts loadNudgeRows). */
@@ -26,16 +28,30 @@ export function nudgeTallies(rows: NudgeSourceRow[]): Map<string, NudgeTally> {
     cur[r.source] += Number(r.n) || 0;
     const last = r.last ? new Date(r.last).toISOString() : null;
     if (last && (!cur.last || last > cur.last)) cur.last = last;
-    if (r.source === "findtern" && last && (!cur.lastFindtern || last > cur.lastFindtern)) cur.lastFindtern = last;
     out.set(r.targetId, cur);
   }
   return out;
 }
 export const nudgeTotal = (n: NudgeTally) => n.tpo + n.findtern;
-/** "TPO 3 · Findtern 1"; "None" with none. */
-export function nudgeBreakdown(n: NudgeTally): string {
-  if (!nudgeTotal(n)) return "None";
-  return [n.tpo ? `TPO ${n.tpo}` : "", n.findtern ? `Findtern ${n.findtern}` : ""].filter(Boolean).join(" · ");
+
+/** The email half of a Master data nudge: the admin's own title and message, and a button to the dashboard when the
+ * site has a public origin (`url` null = no button). */
+export function nudgeEmail(o: { name: string; title: string; message: string; url: string | null }): EmailContent {
+  return {
+    subject: `${o.title} | Findtern`,
+    heading: o.title,
+    greeting: `Hi ${o.name || "there"},`,
+    lines: o.message.split(/\n\s*\n/).map((l) => l.trim()).filter(Boolean),
+    ...(o.url ? { cta: { label: "Open your dashboard", url: o.url } } : {}),
+  };
+}
+
+/** What the drawer says after a nudge (/api/admin/nudge's result), never more than happened. */
+export function nudgeOutcome(r: { inApp: boolean; emailed: boolean; emailFailed: boolean }): string {
+  if (!r.inApp) return "Not sent. Try again.";
+  if (r.emailed) return "Nudge sent: in-app and email.";
+  if (r.emailFailed) return "In-app sent; the email failed.";
+  return "In-app sent; no email went out (mail is off or there is no address).";
 }
 
 // ── Rows ─────────────────────────────────────────────────────────────────
@@ -43,23 +59,48 @@ export function nudgeBreakdown(n: NudgeTally): string {
 /**
  * Offers by the Proposal pipeline's buckets (proposal-pipeline.ts proposalPipelineStatus) and, for Accepted, its pay split
  * (acceptedPayOf: unpaid = waiting on payment, the sidebar badge's set; processing = payment under way, not unpaid). The
- * buckets add up to `sent`; accepted = unpaid + processing.
+ * buckets add up to `sent`; accepted = unpaid + processing. By type (proposalTypeOf): internship + fullTime = sent.
  */
-export type OfferTally = { sent: number; pending: number; accepted: number; unpaid: number; processing: number; hired: number; rejected: number; withdrawn: number; expired: number };
+export type OfferTally = { sent: number; pending: number; accepted: number; unpaid: number; processing: number; hired: number; rejected: number; withdrawn: number; expired: number; internship: number; fullTime: number };
 /** Meetings by the Meeting pipeline's stages (meeting-stage.ts meetingStage): sent = waiting for a reply, accepted = upcoming. */
 export type MeetTally = { total: number } & Record<MeetingStage, number>;
-export const NO_OFFERS: OfferTally = { sent: 0, pending: 0, accepted: 0, unpaid: 0, processing: 0, hired: 0, rejected: 0, withdrawn: 0, expired: 0 };
+export const NO_OFFERS: OfferTally = { sent: 0, pending: 0, accepted: 0, unpaid: 0, processing: 0, hired: 0, rejected: 0, withdrawn: 0, expired: 0, internship: 0, fullTime: 0 };
 export const NO_MEETS: MeetTally = { total: 0, sent: 0, accepted: 0, completed: 0, expired: 0, withdrawn: 0 };
 
-export type OfferBucketIn = { bucket: "pending" | "accepted" | "hired" | "rejected" | "withdrawn" | "expired"; pay: "unpaid" | "processing" | null };
+export type OfferBucketIn = { bucket: "pending" | "accepted" | "hired" | "rejected" | "withdrawn" | "expired"; pay: "unpaid" | "processing" | null; type: PipelineType };
 export function offerTally(offers: OfferBucketIn[]): OfferTally {
   const t = { ...NO_OFFERS };
   for (const o of offers) {
     t.sent += 1;
     t[o.bucket] += 1;
     if (o.pay) t[o.pay] += 1;
+    t[o.type === "fulltime" ? "fullTime" : "internship"] += 1;
   }
   return t;
+}
+
+export type CollegePlacement = { offers: number; internshipOffers: number; fullTimeOffers: number; placed: number; placedInternship: number; placedFullTime: number };
+/**
+ * Per college, from the Students tab's own offer facts (loadOfferFacts) joined to its intern members: offers by type, and
+ * distinct students with a hired offer of that type (a PPO is a full-time offer). A student hired both ways counts once
+ * in `placed` and once in each type, so each type is at most `placed`.
+ */
+export function collegePlacement(members: { collegeId: string; internId: string }[], facts: { internId: string; type: PipelineType; hired: boolean }[]): Map<string, CollegePlacement> {
+  const factsBy = Map.groupBy(facts, (f) => f.internId);
+  const out = new Map<string, CollegePlacement>();
+  for (const m of members) {
+    const t = out.get(m.collegeId) ?? { offers: 0, internshipOffers: 0, fullTimeOffers: 0, placed: 0, placedInternship: 0, placedFullTime: 0 };
+    const mine = factsBy.get(m.internId) ?? [];
+    t.offers += mine.length;
+    t.internshipOffers += mine.filter((f) => f.type === "internship").length;
+    t.fullTimeOffers += mine.filter((f) => f.type === "fulltime").length;
+    const hiredAs = (type: PipelineType) => mine.some((f) => f.hired && f.type === type);
+    if (mine.some((f) => f.hired)) t.placed += 1;
+    if (hiredAs("internship")) t.placedInternship += 1;
+    if (hiredAs("fulltime")) t.placedFullTime += 1;
+    out.set(m.collegeId, t);
+  }
+  return out;
 }
 export function meetTally(stages: string[]): MeetTally {
   const t = { ...NO_MEETS };
@@ -91,20 +132,22 @@ export type StudentRow = {
 
 export type EmployerRow = {
   id: string; company: string; contact: string | null; email: string | null; phone: string | null; city: string | null;
-  emailVerified: boolean; fte: string; active: boolean; frozen: boolean; strikes: number;
+  emailVerified: boolean; fte: string; active: boolean; frozen: boolean;
   pro: string; viaDrive: boolean; inDriveNow: boolean;
   projectsTotal: number; projectsOpen: number; offers: OfferTally; meetings: MeetTally;
   /** Presence as the dashboard reads it (user_presence, hidden when show_activity is off). */
   lastActiveAt: string | null; activityHidden: boolean; createdAt: string | null; nudges: NudgeTally; followUp: FollowUp;
 };
 
+/** TPO = the college's most recent active login (college_admins has no phone). Drives as the TPO portal splits them
+ * (driveWindow): active = live or upcoming, past = ended or turned off. */
 export type CollegeRow = {
   id: string; name: string; city: string | null; partner: boolean;
   tpoName: string | null; tpoEmail: string | null; tpoCount: number;
-  students: number; seatsBought: number; seatsUsed: number; drives: number; liveDrive: boolean;
-  placed: number; offers: number; notInterviewed: number; lastTpoAt: string | null;
-  nudgesSent: number; lastNudgeAt: string | null; createdAt: string | null; followUp: FollowUp;
-};
+  students: number; seatsBought: number; seatsUsed: number; activeDrives: number; pastDrives: number;
+  notInterviewed: number; lastTpoAt: string | null;
+  nudgesSent: number; lastNudgeAt: string | null; createdAt: string | null;
+} & CollegePlacement;
 
 export type AnyRow = StudentRow | EmployerRow | CollegeRow;
 
@@ -122,20 +165,14 @@ const distinct = (vals: (string | null)[], none: string): Option[] => {
 const eqOrNone = (val: string | null, v: string) => (v === "__none" ? !val : val === v);
 const yesNo = (b: boolean, v: string) => (v === "yes" ? b : !b);
 const FU_OPTIONS: Option[] = [
-  { value: "nothing", label: "Nothing yet" },
-  { value: "not-nudged", label: "Not nudged" },
-  { value: "nudged", label: "Nudged" },
-  { value: "not-called", label: "Not called yet" },
+  { value: "nothing", label: "Not called yet" },
   { value: "call1", label: "Call 1 done" },
   { value: "call2", label: "Call 2 done" },
 ];
-/** The Follow-up filter. "Nothing yet" = no admin nudge and no call; "Not called yet" = no Call 1. */
+/** The Follow-up filter. "Not called yet" = no call (Call 2 needs Call 1, so: no Call 1). Nudges are not follow-ups. */
 export function followUpMatches(f: FollowUp, v: string): boolean {
   switch (v) {
-    case "nothing": return !f.nudge && !f.call1 && !f.call2;
-    case "not-nudged": return !f.nudge;
-    case "nudged": return f.nudge !== null;
-    case "not-called": return !f.call1;
+    case "nothing": return !f.call1 && !f.call2;
     case "call1": return f.call1 !== null;
     case "call2": return f.call2 !== null;
     default: return true;
@@ -165,7 +202,7 @@ export const FTE_LABEL: Record<string, string> = { none: "Not applied", applied:
 
 export const EMPLOYER_FILTERS: FilterDef<EmployerRow>[] = [
   FU_FILTER as FilterDef<EmployerRow>,
-  { key: "standing", label: "Standing", options: opts([["active", "Active"], ["frozen", "Frozen"], ["off", "Switched off"], ["strikes", "Has strikes"]]), test: (r, v) => (v === "active" ? r.active && !r.frozen : v === "frozen" ? r.frozen : v === "off" ? !r.active : r.strikes > 0) },
+  { key: "standing", label: "Standing", options: opts([["active", "Active"], ["frozen", "Frozen"], ["off", "Switched off"]]), test: (r, v) => (v === "active" ? r.active && !r.frozen : v === "frozen" ? r.frozen : !r.active) },
   { key: "pro", label: "Findtern Pro", options: opts(Object.entries(PRO_LABEL).map(([k, l]) => [k, `Pro: ${l.toLowerCase()}`])), test: (r, v) => r.pro === v },
   { key: "fte", label: "International FTE", options: opts(Object.entries(FTE_LABEL).map(([k, l]) => [k, `FTE: ${l.toLowerCase()}`])), test: (r, v) => r.fte === v },
   { key: "drive", label: "Via drive", options: opts([["yes", "Joined a drive"], ["now", "In a drive now"], ["no", "Never in a drive"]]), test: (r, v) => (v === "now" ? r.inDriveNow : yesNo(r.viaDrive, v)) },
@@ -175,10 +212,9 @@ export const EMPLOYER_FILTERS: FilterDef<EmployerRow>[] = [
 ];
 
 export const COLLEGE_FILTERS: FilterDef<CollegeRow>[] = [
-  FU_FILTER as FilterDef<CollegeRow>,
   { key: "partner", label: "Partner", options: opts([["yes", "Partner"], ["no", "Not a partner"]]), test: (r, v) => yesNo(r.partner, v) },
   { key: "seats", label: "Seats", options: opts([["bought", "Seats bought"], ["unused", "Half or more unused"], ["none", "No seats bought"]]), test: (r, v) => (v === "bought" ? r.seatsBought > 0 : v === "none" ? r.seatsBought === 0 : r.seatsBought > 0 && (r.seatsBought - r.seatsUsed) * 2 >= r.seatsBought) },
-  { key: "drive", label: "Drives", options: opts([["live", "Drive running now"], ["any", "Has run a drive"], ["none", "No drives"]]), test: (r, v) => (v === "live" ? r.liveDrive : v === "any" ? r.drives > 0 : r.drives === 0) },
+  { key: "drive", label: "Drives", options: opts([["active", "Has an active drive"], ["any", "Has any drive"], ["none", "No drives"]]), test: (r, v) => (v === "active" ? r.activeDrives > 0 : v === "any" ? r.activeDrives + r.pastDrives > 0 : r.activeDrives + r.pastDrives === 0) },
   { key: "tpo", label: "TPO login", options: opts([["yes", "Has a TPO login"], ["no", "No TPO login"]]), test: (r, v) => yesNo(r.tpoCount > 0, v) },
 ];
 
@@ -204,15 +240,20 @@ export const countWhere = <R,>(rows: R[], defs: FilterDef<R>[], f: Filters) => a
 
 /** The KPI cards: each one a filter set, counted with applyFilters. */
 export type Kpi = { key: string; label: string; hint: string; filters: Filters };
-/** Students and employers: admin nudges count as follow-up. */
+/** Students and employers: the follow-up calls. */
 export const KPIS: Kpi[] = [
   { key: "all", label: "Total", hint: "Every record on this tab", filters: {} },
-  { key: "open", label: "Not nudged or called", hint: "No admin nudge and no call yet", filters: { followUp: "nothing" } },
+  { key: "open", label: "Not called yet", hint: "No Call 1 yet", filters: { followUp: "nothing" } },
   { key: "call1", label: "Call 1 done", hint: "First call marked", filters: { followUp: "call1" } },
   { key: "call2", label: "Call 2 done", hint: "Second call marked", filters: { followUp: "call2" } },
 ];
-/** Colleges cannot be nudged by an admin, so their first card is "Not called". */
-export const COLLEGE_KPIS: Kpi[] = [KPIS[0], { key: "open", label: "Not called", hint: "No Call 1 yet", filters: { followUp: "not-called" } }, KPIS[2], KPIS[3]];
+/** Colleges have no follow-ups: their cards are drives, seats and TPO logins. */
+export const COLLEGE_KPIS: Kpi[] = [
+  KPIS[0],
+  { key: "active", label: "With an active drive", hint: "A drive live now or upcoming", filters: { drive: "active" } },
+  { key: "unused", label: "Seats half unused", hint: "Half or more bought seats unused", filters: { seats: "unused" } },
+  { key: "noTpo", label: "No TPO login", hint: "Nobody from the college can sign in", filters: { tpo: "no" } },
+];
 export const kpisFor = (tab: TabKey): Kpi[] => (tab === "colleges" ? COLLEGE_KPIS : KPIS);
 
 // ── Columns ──────────────────────────────────────────────────────────────
@@ -247,7 +288,7 @@ export function hiredText(h: HiredKinds): string {
 const ACCOUNT_LABEL = { college: "College", individual: "Individual" } as const;
 const TRACK_LABEL = { tech: "Tech", non_tech: "Non-tech" } as const;
 
-const fuStatusCol = <R extends { followUp: FollowUp }>(): ColumnDef<R> => ({ key: "followUp", label: "Follow-up", group: "Follow-up", kind: "special", text: (r) => followUpText(r.followUp), sort: (r) => (r.followUp.nudge ? 1 : 0) + (r.followUp.call1 ? 2 : 0) + (r.followUp.call2 ? 4 : 0) });
+const fuStatusCol = <R extends { followUp: FollowUp }>(): ColumnDef<R> => ({ key: "followUp", label: "Follow-up", group: "Follow-up", kind: "special", text: (r) => followUpText(r.followUp), sort: (r) => (r.followUp.call1 ? 1 : 0) + (r.followUp.call2 ? 2 : 0) });
 const fuNoteCol = <R extends { followUp: FollowUp }>(): ColumnDef<R> => txt<R>("followUpNote", "Call note", "Follow-up", (r) => latestCall(r.followUp)?.note ?? null);
 const fuAtCol = <R extends { followUp: FollowUp }>(): ColumnDef<R> => date<R>("followUpAt", "Last call", "Follow-up", (r) => latestCall(r.followUp)?.at ?? null);
 
@@ -265,12 +306,14 @@ export const STUDENT_COLUMNS: ColumnDef<StudentRow>[] = [
   txt("track", "Tech or non-tech", "Journey", (r) => (r.track ? TRACK_LABEL[r.track] : "")),
   txt("openToWork", "Open to work", "Journey", (r) => yes(r.openToWork)),
   { key: "offers", label: "Offers", group: "Placement", kind: "text", text: (r) => offerText(r.offers), sort: (r) => (r.offers.sent ? r.offers.sent : null) },
+  num("internshipOffers", "Internship offers", "Placement", (r) => r.offers.internship),
+  num("fullTimeOffers", "Full-time offers", "Placement", (r) => r.offers.fullTime),
   { key: "meetings", label: "Meetings", group: "Placement", kind: "text", text: (r) => meetText(r.meetings), sort: (r) => (r.meetings.total ? r.meetings.total : null) },
   { key: "hired", label: "Hired", group: "Placement", kind: "text", text: (r) => hiredText(r.hired), sort: (r) => (anyHired(r.hired) ? hiredText(r.hired).toLowerCase() : null) },
   { key: "lastSeenAt", label: "Last seen", group: "Activity", kind: "date", text: (r) => (r.activityHidden ? "Hidden" : r.lastSeenAt ? dateText(r.lastSeenAt) : "Never"), sort: (r) => dateSort(r.lastSeenAt) },
   date("createdAt", "Signed up", "Activity", (r) => r.createdAt),
-  num("nudges", "Nudges", "Activity", (r) => nudgeTotal(r.nudges)),
-  date("lastNudgedAt", "Last nudged", "Activity", (r) => r.nudges.last),
+  num("nudges", "Nudge number", "Activity", (r) => nudgeTotal(r.nudges)),
+  date("lastNudgedAt", "Last nudge", "Activity", (r) => r.nudges.last),
   fuStatusCol(), fuNoteCol(), fuAtCol(),
 ];
 
@@ -283,11 +326,12 @@ export const EMPLOYER_COLUMNS: ColumnDef<EmployerRow>[] = [
   txt("emailVerified", "Email verified", "Account", (r) => yes(r.emailVerified)),
   txt("fte", "International FTE", "Account", (r) => FTE_LABEL[r.fte] ?? r.fte),
   { key: "standing", label: "Standing", group: "Account", kind: "text", text: (r) => (r.frozen ? "Frozen" : r.active ? "Active" : "Switched off"), sort: (r) => (r.frozen ? 2 : r.active ? 0 : 1) },
-  num("strikes", "Strikes", "Account", (r) => r.strikes),
   txt("pro", "Findtern Pro", "Account", (r) => PRO_LABEL[r.pro] ?? r.pro),
   txt("viaDrive", "Via drive", "Account", (r) => (r.inDriveNow ? "In a drive now" : r.viaDrive ? "Yes" : "No")),
   { key: "projects", label: "Projects", group: "Hiring", kind: "text", text: (r) => (r.projectsTotal ? `${r.projectsTotal} total · ${r.projectsOpen} open` : ""), sort: (r) => (r.projectsTotal ? r.projectsOpen * 1000 + r.projectsTotal : null) },
   num("offersSent", "Offers sent", "Hiring", (r) => r.offers.sent),
+  num("internshipOffers", "Internship offers", "Hiring", (r) => r.offers.internship),
+  num("fullTimeOffers", "Full-time offers", "Hiring", (r) => r.offers.fullTime),
   num("offersWaiting", "Pending", "Hiring", (r) => r.offers.pending),
   num("offersAccepted", "Accepted", "Hiring", (r) => r.offers.accepted),
   num("unpaid", "Waiting on payment", "Hiring", (r) => r.offers.unpaid),
@@ -295,8 +339,8 @@ export const EMPLOYER_COLUMNS: ColumnDef<EmployerRow>[] = [
   { key: "meetings", label: "Meetings", group: "Hiring", kind: "text", text: (r) => meetText(r.meetings), sort: (r) => (r.meetings.total ? r.meetings.total : null) },
   { key: "lastActiveAt", label: "Last active", group: "Activity", kind: "date", text: (r) => (r.activityHidden ? "Hidden" : r.lastActiveAt ? dateText(r.lastActiveAt) : "Never"), sort: (r) => dateSort(r.lastActiveAt) },
   date("createdAt", "Signed up", "Activity", (r) => r.createdAt),
-  num("nudges", "Nudges", "Activity", (r) => nudgeTotal(r.nudges)),
-  date("lastNudgedAt", "Last nudged", "Activity", (r) => r.nudges.last),
+  num("nudges", "Nudge number", "Activity", (r) => nudgeTotal(r.nudges)),
+  date("lastNudgedAt", "Last nudge", "Activity", (r) => r.nudges.last),
   fuStatusCol(), fuNoteCol(), fuAtCol(),
 ];
 
@@ -304,18 +348,24 @@ export const COLLEGE_COLUMNS: ColumnDef<CollegeRow>[] = [
   { key: "name", label: "College", group: "College", kind: "special", text: (r) => r.name, sort: (r) => r.name.toLowerCase() },
   txt("city", "City", "College", (r) => r.city),
   txt("partner", "Partner", "College", (r) => yes(r.partner)),
-  { key: "tpo", label: "TPO contact", group: "College", kind: "text", text: (r) => (r.tpoName ? [r.tpoName, r.tpoEmail].filter(Boolean).join(", ") + (r.tpoCount > 1 ? ` (+${r.tpoCount - 1})` : "") : ""), sort: (r) => lc(r.tpoName) },
+  txt("tpoName", "TPO name", "TPO", (r) => r.tpoName),
+  txt("tpoEmail", "TPO email", "TPO", (r) => r.tpoEmail),
+  num("tpoCount", "TPO logins", "TPO", (r) => r.tpoCount),
   num("students", "Students joined", "Placement", (r) => r.students),
   { key: "seats", label: "Seats used", group: "Placement", kind: "text", text: (r) => (r.seatsBought ? `${r.seatsUsed} of ${r.seatsBought}` : ""), sort: (r) => (r.seatsBought ? r.seatsUsed / r.seatsBought : null) },
-  num("drives", "Drives", "Placement", (r) => r.drives),
+  num("activeDrives", "Active drives", "Placement", (r) => r.activeDrives),
+  num("pastDrives", "Past drives", "Placement", (r) => r.pastDrives),
   num("notInterviewed", "Not interviewed", "Placement", (r) => r.notInterviewed),
+  num("internshipOffers", "Internship offers", "Placement", (r) => r.internshipOffers),
+  num("fullTimeOffers", "Full-time offers", "Placement", (r) => r.fullTimeOffers),
   num("offers", "Offers", "Placement", (r) => r.offers),
+  num("placedInternship", "Placed (internship)", "Placement", (r) => r.placedInternship),
+  num("placedFullTime", "Placed (full-time)", "Placement", (r) => r.placedFullTime),
   num("placed", "Students placed", "Placement", (r) => r.placed),
   date("lastTpoAt", "Last TPO activity", "Activity", (r) => r.lastTpoAt),
   date("createdAt", "Added", "Activity", (r) => r.createdAt),
-  num("nudgesSent", "Nudges by TPO", "Activity", (r) => r.nudgesSent),
+  num("nudgesSent", "TPO nudges", "Activity", (r) => r.nudgesSent),
   date("lastNudgeAt", "Last TPO nudge", "Activity", (r) => r.lastNudgeAt),
-  fuStatusCol(), fuNoteCol(), fuAtCol(),
 ];
 
 /** Sort by one column; missing values sink to the bottom either way; ties by the first column's text. */
@@ -341,7 +391,8 @@ export function rowsCsv<R>(rows: R[], cols: ColumnDef<R>[]): string {
 // ── Tabs ─────────────────────────────────────────────────────────────────
 
 export type TabKey = "students" | "employers" | "colleges";
-export const TAB_TARGET: Record<TabKey, FollowUpTarget> = { students: "student", employers: "employer", colleges: "college" };
+/** The follow-up target of a tab; colleges have none. */
+export const TAB_TARGET: Record<TabKey, FollowUpTarget | null> = { students: "student", employers: "employer", colleges: null };
 
 export type View = { id: string; name: string; columns: string[]; filters: Filters; sort: { key: string; dir: "asc" | "desc" } };
 const NEWEST = { key: "createdAt", dir: "desc" } as const;
@@ -351,21 +402,22 @@ export const VIEWS: Record<TabKey, View[]> = {
     { id: "work", name: "Work list", columns: ["name", "college", "stage", "offers", "lastSeenAt", "nudges", "lastNudgedAt", "followUp", "followUpNote"], filters: {}, sort: NEWEST },
     { id: "money", name: "Waiting on payment", columns: ["name", "phone", "college", "offers", "lastSeenAt", "followUp", "followUpNote"], filters: { offers: "unpaid" }, sort: NEWEST },
     { id: "stuck", name: "Ready, not interviewed", columns: ["name", "phone", "college", "profile", "aiStatus", "lastSeenAt", "nudges", "followUp"], filters: { stage: "profile" }, sort: NEWEST },
-    { id: "placement", name: "Offers and meetings", columns: ["name", "college", "aiStatus", "score", "offers", "meetings", "hired"], filters: {}, sort: NEWEST },
+    { id: "placement", name: "Offers and meetings", columns: ["name", "college", "aiStatus", "score", "offers", "internshipOffers", "fullTimeOffers", "meetings", "hired"], filters: {}, sort: NEWEST },
     { id: "contacts", name: "Contact sheet", columns: ["name", "email", "phone", "college", "city", "accountType"], filters: {}, sort: { key: "name", dir: "asc" } },
     { id: "follow", name: "Follow-ups", columns: ["name", "phone", "followUp", "followUpNote", "followUpAt", "nudges", "lastNudgedAt"], filters: {}, sort: { key: "followUpAt", dir: "desc" } },
   ],
   employers: [
-    { id: "work", name: "Work list", columns: ["company", "contact", "projects", "offersWaiting", "unpaid", "lastActiveAt", "nudges", "lastNudgedAt", "followUp", "followUpNote"], filters: {}, sort: NEWEST },
+    { id: "work", name: "Work list", columns: ["company", "contact", "projects", "internshipOffers", "fullTimeOffers", "offersWaiting", "unpaid", "lastActiveAt", "nudges", "lastNudgedAt", "followUp", "followUpNote"], filters: {}, sort: NEWEST },
     { id: "money", name: "Waiting on payment", columns: ["company", "contact", "phone", "unpaid", "offersAccepted", "lastActiveAt", "followUp"], filters: { offers: "unpaid" }, sort: NEWEST },
     { id: "idle", name: "Open project, no offers", columns: ["company", "contact", "phone", "projects", "offersSent", "lastActiveAt", "followUp"], filters: { projects: "open-no-offer" }, sort: NEWEST },
-    { id: "account", name: "Account standing", columns: ["company", "standing", "strikes", "pro", "fte", "emailVerified", "viaDrive"], filters: {}, sort: { key: "company", dir: "asc" } },
+    { id: "account", name: "Account standing", columns: ["company", "standing", "pro", "fte", "emailVerified", "viaDrive"], filters: {}, sort: { key: "company", dir: "asc" } },
     { id: "contacts", name: "Contact sheet", columns: ["company", "contact", "email", "phone", "city"], filters: {}, sort: { key: "company", dir: "asc" } },
   ],
   colleges: [
-    { id: "work", name: "Work list", columns: ["name", "tpo", "students", "seats", "drives", "placed", "lastTpoAt", "nudgesSent", "lastNudgeAt", "followUp", "followUpNote"], filters: {}, sort: NEWEST },
-    { id: "seats", name: "Seats unused", columns: ["name", "tpo", "seats", "students", "notInterviewed", "lastTpoAt", "followUp"], filters: { seats: "unused" }, sort: NEWEST },
-    { id: "activity", name: "TPO activity", columns: ["name", "tpo", "lastTpoAt", "nudgesSent", "lastNudgeAt", "drives"], filters: {}, sort: { key: "lastTpoAt", dir: "desc" } },
+    { id: "work", name: "Work list", columns: ["name", "tpoName", "students", "seats", "activeDrives", "offers", "placed", "lastTpoAt", "nudgesSent", "lastNudgeAt"], filters: {}, sort: NEWEST },
+    { id: "placement", name: "Offers and placed", columns: ["name", "students", "internshipOffers", "fullTimeOffers", "offers", "placedInternship", "placedFullTime", "placed"], filters: {}, sort: NEWEST },
+    { id: "seats", name: "Seats unused", columns: ["name", "tpoName", "tpoEmail", "seats", "students", "notInterviewed", "lastTpoAt"], filters: { seats: "unused" }, sort: NEWEST },
+    { id: "activity", name: "TPO activity", columns: ["name", "tpoName", "tpoEmail", "tpoCount", "lastTpoAt", "nudgesSent", "lastNudgeAt", "activeDrives", "pastDrives"], filters: {}, sort: { key: "lastTpoAt", dir: "desc" } },
   ],
 };
 

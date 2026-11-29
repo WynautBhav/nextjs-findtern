@@ -62,7 +62,8 @@ export function TableToolbar({
   const [term, setTerm] = useState(searchParams.get(searchKey) ?? "");
   const filtersId = useId();
   const searchId = useId();
-  const foldable = filters.length > 3;
+  // A lone fourth filter stays in the bar; "More filters" appears only when it would hold two or more.
+  const foldable = filters.length > 4;
   const shown = foldable ? filters.slice(0, 3) : filters;
   const folded = foldable ? filters.slice(3) : [];
   const foldedActive = folded.filter((f) => searchParams.get(f.key)).length;

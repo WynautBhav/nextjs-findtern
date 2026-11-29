@@ -8,6 +8,9 @@ import { StatusBadge } from "@/components/admin/status-badge";
 import type { ToolbarFilter } from "@/components/admin/table-toolbar";
 import { toQueryString } from "@/lib/admin/params";
 import { daysSince } from "@/lib/admin/ai-interview-expiry";
+import { NO_WITHDRAW_REASON } from "@/lib/proposal-withdrawal";
+import { candidateRollup } from "@/lib/admin/candidate-rollup";
+import { PIPELINE_TYPES, PIPELINE_TYPE_LABEL, parsePipelineType } from "@/lib/admin/proposal-pipeline";
 import { EXPIRED_REASONS, HEADLINE_REASONS, expiredCounts, filterExpired, headlineCount, matchesSearch, offerFacts, paginate, sortBy, type ExpiredRow } from "@/lib/admin/tracker";
 import { EXPIRY_LABEL, type ExpiryReason } from "@/lib/proposal-expiry";
 import { formatDate, formatIstStamp, formatMoney, formatNumber } from "@/lib/format";
@@ -192,18 +195,13 @@ function CompaniesTab({
 }
 
 function CandidatesTab({ params, page, perPage, search, pickers: basePickers, proposals, noGuarantee }: TabProps & { proposals: ProposalItem[]; noGuarantee: Set<string> }) {
-  const pickers: ToolbarFilter[] = [...basePickers, { key: "guarantee", label: "Guarantee", allLabel: "Any guarantee", options: [{ value: "ended", label: "Not eligible" }] }];
-  const byIntern = new Map<string, { internId: string; name: string; email: string | null; phone: string | null; received: number; won: number; lost: number; open: number; companies: string[]; last: Date | null }>();
-  for (const p of proposals) {
-    const row = byIntern.get(p.internId) ?? { internId: p.internId, name: nameOf(p), email: p.internEmail, phone: p.internPhone, received: 0, won: 0, lost: 0, open: 0, companies: [], last: null };
-    row.received += 1;
-    row[proposalOutcome(p.status)] += 1;
-    const company = p.companyName ?? "Company";
-    if (!row.companies.includes(company)) row.companies.push(company);
-    if (p.createdAt && (!row.last || p.createdAt > row.last)) row.last = p.createdAt;
-    byIntern.set(p.internId, row);
-  }
-  const rows = [...byIntern.values()].filter((c) => matchesSearch([c.name, c.email, c.phone, ...c.companies], search) && (params.guarantee !== "ended" || noGuarantee.has(c.internId)));
+  const type = parsePipelineType(params.type);
+  const pickers: ToolbarFilter[] = [
+    ...basePickers,
+    { key: "type", label: "Type", allLabel: "All types", options: PIPELINE_TYPES.map((t) => ({ value: t, label: PIPELINE_TYPE_LABEL[t] })) },
+    { key: "guarantee", label: "Guarantee", allLabel: "Any guarantee", options: [{ value: "ended", label: "Not eligible" }] },
+  ];
+  const rows = candidateRollup(proposals, type).filter((c) => matchesSearch([c.name, c.email, c.phone, ...c.companies], search) && (params.guarantee !== "ended" || noGuarantee.has(c.internId)));
   const sort = parseSort(params, ["name", "received", "won", "last"] as const, { key: "received", dir: "desc" });
   const sorted = sortBy(rows, (r) => (sort.key === "name" ? r.name.toLowerCase() : sort.key === "last" ? time(r.last) : r[sort.key]), sort.dir);
   const pg = paginate(sorted, page, perPage);
@@ -221,7 +219,7 @@ function CandidatesTab({ params, page, perPage, search, pickers: basePickers, pr
       caption="Candidates who received proposals"
       searchPlaceholder="Search candidate, email, phone, company…"
       filters={pickers}
-      empty={search || params.company || params.intern || params.tz || params.guarantee ? filteredEmpty(params, "candidates") : { title: "No candidates yet", body: "Candidates appear here once a company sends them an offer." }}
+      empty={search || params.company || params.intern || params.tz || params.guarantee || params.type ? filteredEmpty(params, "candidates") : { title: "No candidates yet", body: "Candidates appear here once a company sends them an offer." }}
       columns={[
         {
           header: "Candidate",
@@ -344,7 +342,16 @@ function ExpiredTab({ params, page, perPage, search, pickers, rows }: TabProps &
         columns={[
           {
             header: "Reason",
-            cell: (r) => <StatusBadge tone={REASON_TONE[r.reason]} label={EXPIRY_LABEL[r.reason]} className="h-auto min-h-6 max-w-44 whitespace-normal py-1 leading-snug" />,
+            cell: (r) => (
+              <div className="min-w-0 max-w-44">
+                <StatusBadge tone={REASON_TONE[r.reason]} label={EXPIRY_LABEL[r.reason]} className="h-auto min-h-6 max-w-44 whitespace-normal py-1 leading-snug" />
+                {r.withdrawReason ? (
+                  <p className={cn("mt-1 line-clamp-4 break-words text-xs", r.withdrawReason === NO_WITHDRAW_REASON ? "text-text-subtle" : "text-foreground")} title={r.withdrawReason} data-testid="withdraw-reason">
+                    {r.withdrawReason}
+                  </p>
+                ) : null}
+              </div>
+            ),
           },
           {
             header: "Candidate",

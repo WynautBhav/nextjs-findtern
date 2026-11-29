@@ -7,8 +7,6 @@ import { useMemo, useState } from "react";
 import { AdminAvatar } from "@/components/admin/avatar";
 import { buttonClass } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { csrfFetch } from "@/lib/client-fetch";
-import { useConfirm } from "@/components/app/use-confirm";
 import type { CallNo } from "@/lib/admin/follow-ups";
 import {
   COLLEGE_COLUMNS,
@@ -37,13 +35,14 @@ import { ago } from "@/lib/college/labels";
 import { istStamp } from "@/lib/college/master-row";
 import { cn } from "@/lib/utils";
 
+import { CallDialog } from "./call-dialog";
 import { FollowUpMarks } from "./follow-up-marks";
 import { RecordDrawer, type DrawerRecord } from "./record-drawer";
 
 /**
  * Master data: one tab of records as a table the admin shapes (preset views, column picker, filters, sort, search) and
- * downloads exactly as shown. The KPI cards are filter sets counted by the same applyFilters the table uses. Follow-up
- * status changes inline; the drawer holds the note, nudges and history.
+ * downloads exactly as shown. The KPI cards are filter sets counted by the same applyFilters the table uses. A Call chip
+ * opens the call's dialog (date and note); the drawer holds nudges and the call history. Colleges have no follow-ups.
  */
 
 type Def = { cols: ColumnDef<AnyRow>[]; filters: FilterDef<AnyRow>[]; hay: (r: AnyRow) => (string | null)[]; one: string; many: string };
@@ -83,8 +82,8 @@ export function MasterDataView({
   hrefBase: string | null;
 }) {
   const router = useRouter();
-  const { ask, dialog } = useConfirm();
   const def = DEFS[tab];
+  const target = TAB_TARGET[tab];
   const views = VIEWS[tab];
   const colOf = (k: string) => def.cols.find((c) => c.key === k);
   const [viewId, setViewId] = useState(views[0].id);
@@ -95,7 +94,7 @@ export function MasterDataView({
   const [limit, setLimit] = useState(PAGE);
   const [open, setOpen] = useState<DrawerRecord | null>(null);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
-  const [saving, setSaving] = useState<string | null>(null);
+  const [calling, setCalling] = useState<{ row: AnyRow; call: CallNo } | null>(null);
 
   const shownCols = useMemo(() => columns.map((k) => def.cols.find((c) => c.key === k)).filter((c): c is ColumnDef<AnyRow> => !!c), [columns, def]);
   const visible = useMemo(() => {
@@ -134,28 +133,6 @@ export function MasterDataView({
     setMsg({ text: `Downloaded ${fmt(visible.length)} ${visible.length === 1 ? def.one : def.many}, ${shownCols.length} columns.`, bad: false });
   }
 
-  async function setCall(r: AnyRow, call: CallNo, done: boolean) {
-    const who = titleOf(tab, r).title;
-    if (!done && !(await ask({ title: `Undo Call ${call} for ${who}?`, body: "The tick is removed. The history keeps both steps.", confirmLabel: `Undo Call ${call}`, destructive: false }))) return;
-    setSaving(r.id);
-    setMsg(null);
-    try {
-      const res = await csrfFetch("/api/admin/follow-ups", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ targetType: TAB_TARGET[tab], targetId: r.id, call, done }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) return setMsg({ text: j.error ?? "Not saved. Try again.", bad: true });
-      setMsg({ text: `${who}: Call ${call} ${done ? "marked done" : "undone"}.`, bad: false });
-      router.refresh();
-    } catch {
-      setMsg({ text: "Network problem. Nothing was saved.", bad: true });
-    } finally {
-      setSaving(null);
-    }
-  }
-
   function cell(r: AnyRow, c: ColumnDef<AnyRow>) {
     if (c.key === "name" || c.key === "company") {
       const t = titleOf(tab, r);
@@ -169,7 +146,7 @@ export function MasterDataView({
         </div>
       );
     }
-    if (c.key === "followUp") return <FollowUpMarks f={r.followUp} canWrite={canWrite} busy={saving === r.id} onToggle={(n, d) => void setCall(r, n, d)} name={titleOf(tab, r).title} />;
+    if (c.key === "followUp" && "followUp" in r) return <FollowUpMarks f={r.followUp} canWrite={canWrite} busy={false} onOpen={(n) => { setMsg(null); setCalling({ row: r, call: n }); }} name={titleOf(tab, r).title} />;
     if (c.key === "lastSeenAt" && tab === "students") {
       const s = r as StudentRow;
       if (s.activityHidden) return <span className="text-text-subtle">Hidden</span>;
@@ -189,7 +166,17 @@ export function MasterDataView({
   const shown = visible.slice(0, limit);
   return (
     <div className="space-y-5">
-      {dialog}
+      {target && calling && "followUp" in calling.row ? (
+        <CallDialog
+          target={target}
+          id={calling.row.id}
+          name={titleOf(tab, calling.row).title}
+          f={calling.row.followUp}
+          call={calling.call}
+          onClose={() => setCalling(null)}
+          onSaved={(text) => { setMsg({ text, bad: false }); router.refresh(); }}
+        />
+      ) : null}
       {/* KPI cards: each is a filter; its number is that filter's row count. */}
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {kpis.map((k) => {
@@ -339,7 +326,7 @@ export function MasterDataView({
         ) : null}
       </section>
 
-      <RecordDrawer tab={tab} record={open ? { ...open, row: rows.find((r) => r.id === open.row.id) ?? open.row } : null} columns={def.cols} canWrite={canWrite} canNudge={canNudge && tab !== "colleges"} onClose={() => setOpen(null)} />
+      <RecordDrawer tab={tab} record={open ? { ...open, row: rows.find((r) => r.id === open.row.id) ?? open.row } : null} columns={def.cols} canWrite={canWrite && target !== null} canNudge={canNudge && target !== null} onClose={() => setOpen(null)} />
     </div>
   );
 }

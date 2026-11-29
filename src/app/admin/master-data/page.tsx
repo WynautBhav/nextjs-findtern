@@ -25,7 +25,8 @@ function requestTime(): Date {
 }
 
 /**
- * Every student, employer and college in one place, newest first, with the follow-up marks (Nudge, Call 1, Call 2). A tab shows only when this admin may open that kind of record's own page.
+ * Every student, employer and college in one place, newest first, with the follow-up calls (Call 1, Call 2) for students
+ * and employers. A tab shows only when this admin may open that kind of record's own page.
  */
 export default async function MasterDataPage({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
@@ -60,7 +61,7 @@ export default async function MasterDataPage({ searchParams }: { searchParams?: 
   }
 
   const rows = (data[tab.key] ?? []) as AnyRow[];
-  // The finding: how many have had no follow-up yet (the first follow-up card's own filter, so the line equals the card).
+  // The finding: the second card's own filter (Not called yet; colleges: with an active drive), so the line equals the card.
   const open = kpisFor(tab.key)[1];
   const waiting = countWhere(rows, FILTERS[tab.key], open.filters);
   const finding = rows.length === 0
@@ -68,7 +69,7 @@ export default async function MasterDataPage({ searchParams }: { searchParams?: 
     : `${rows.length.toLocaleString("en-IN")} ${rows.length === 1 ? tab.one : tab.many}, ${waiting.toLocaleString("en-IN")} ${open.label.toLowerCase()}. Newest first.`;
 
   const items: AdminTabItem[] = allowed.map((t) => ({ key: t.key, label: t.label, href: `/admin/master-data?tab=${t.key}` }));
-  const write = canWrite(perms, "/api/admin/follow-ups") && canWrite(perms, tab.page);
+  const write = tab.key !== "colleges" && canWrite(perms, "/api/admin/follow-ups") && canWrite(perms, tab.page);
 
   return (
     <div className="space-y-5">
@@ -80,7 +81,7 @@ export default async function MasterDataPage({ searchParams }: { searchParams?: 
         rows={rows}
         now={now.getTime()}
         canWrite={write}
-        canNudge={canWrite(perms, "/admin/notifications")}
+        canNudge={tab.key !== "colleges" && canWrite(perms, "/api/admin/nudge")}
         hrefBase={tab.page}
       />
     </div>

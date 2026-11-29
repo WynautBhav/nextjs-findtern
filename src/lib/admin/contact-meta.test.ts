@@ -1,7 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cleanPageUrl, filesInText, formatSupportMessage, parseContactMessage, safeFileHref } from "./contact-meta.ts";
+import { CONTACT_TYPES } from "../contact-types.ts";
+import {
+  cleanPageUrl,
+  contactQueryTypeLabel,
+  contactRoleOf,
+  filesInText,
+  formatSupportMessage,
+  parseContactMessage,
+  QUERY_TYPE_LABEL,
+  QUERY_TYPE_VALUES,
+  ROLE_RULES,
+  safeFileHref,
+} from "./contact-meta.ts";
 
 test("legacy support report: header, body, video and attachments", () => {
   const text = [
@@ -90,4 +102,55 @@ test("page URL: http(s) or site path only", () => {
   assert.equal(cleanPageUrl("/intern/home?x=1"), "/intern/home?x=1");
   assert.equal(cleanPageUrl("https://findtern.in/a"), "https://findtern.in/a");
   assert.equal(cleanPageUrl(""), null);
+});
+
+test("role: intern, employer, college and none, from the query type", () => {
+  assert.equal(contactRoleOf(null, "intern"), "intern");
+  assert.equal(contactRoleOf(null, "hiring"), "employer");
+  assert.equal(contactRoleOf(null, "employer"), "employer");
+  assert.equal(contactRoleOf(null, "college"), "college");
+  assert.equal(contactRoleOf(null, " College "), "college");
+  assert.equal(contactRoleOf(null, "general"), null);
+  assert.equal(contactRoleOf(null, null), null);
+  assert.equal(parseContactMessage("We run a placement cell", "college").role, "college");
+});
+
+test("role: the userType header wins and blocks the query type", () => {
+  assert.equal(contactRoleOf("college", "general"), "college");
+  assert.equal(contactRoleOf("Intern", "hiring"), "intern");
+  // A header we do not know (admin) must not fall back to the query type, as the SQL filter requires no header for that.
+  assert.equal(contactRoleOf("admin", "hiring"), null);
+  const m = parseContactMessage("kind: feedback\nuserType: college\nmessage:\nHello", "general");
+  assert.equal(m.role, "college");
+  assert.equal(parseContactMessage("kind: report\nuserType: admin\nmessage:\nHi", "hiring").role, null);
+});
+
+test("role rules: every rule resolves back to its own role (the page SQL is built from the same rules)", () => {
+  for (const [role, rule] of Object.entries(ROLE_RULES)) {
+    assert.equal(contactRoleOf(rule.header, null), role);
+    for (const q of rule.queryTypes) assert.equal(contactRoleOf(null, q), role);
+  }
+  const all = Object.values(ROLE_RULES).flatMap((r) => r.queryTypes);
+  assert.equal(new Set(all).size, all.length, "a query type belongs to one role");
+  assert.ok(!ROLE_RULES.intern.queryTypes.includes("college"), "college messages are not candidate messages");
+});
+
+test("query type label: the form's own labels, raw when unknown, none for in-app kinds", () => {
+  assert.deepEqual(Object.keys(QUERY_TYPE_LABEL), [...CONTACT_TYPES]);
+  assert.equal(contactQueryTypeLabel("general", null), "General question");
+  assert.equal(contactQueryTypeLabel("hiring", null), "Hiring an intern");
+  assert.equal(contactQueryTypeLabel("intern", "website"), "Looking for an internship");
+  assert.equal(contactQueryTypeLabel("college", null), "College partnership");
+  assert.equal(contactQueryTypeLabel("employer", null), "Hiring an intern");
+  assert.equal(contactQueryTypeLabel("frozen_hire", null), "frozen_hire");
+  assert.equal(contactQueryTypeLabel("hiring", "report"), null);
+  assert.equal(contactQueryTypeLabel("intern", "feedback"), null);
+  assert.equal(contactQueryTypeLabel("  ", null), null);
+  assert.equal(contactQueryTypeLabel(null, null), null);
+});
+
+test("query type filter values: each type matches itself, hiring also the legacy employer", () => {
+  assert.deepEqual(QUERY_TYPE_VALUES.hiring, ["hiring", "employer"]);
+  assert.deepEqual(QUERY_TYPE_VALUES.college, ["college"]);
+  for (const type of CONTACT_TYPES) for (const v of QUERY_TYPE_VALUES[type]) assert.equal(contactQueryTypeLabel(v, null), QUERY_TYPE_LABEL[type]);
 });

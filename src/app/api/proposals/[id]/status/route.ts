@@ -24,6 +24,7 @@ import { openOrderProposalIds } from "@/lib/employer-payable";
 import { TAKEDOWN_BLOCKS, takedownBlock } from "@/lib/projects/takedown";
 import { internLockResponse } from "@/lib/intern-unlock";
 import { expiredStamp, withdrawRefusal } from "@/lib/proposal-expiry";
+import { WITHDRAW_REASON_MAX, normalizeWithdrawReason, withdrawReasonError } from "@/lib/proposal-withdrawal";
 import { proposalActionRefusal } from "@/lib/proposal-permissions";
 import { isHiredProposal } from "@/lib/hire-status";
 import { ALREADY_LINED_UP, rowHoldsIntern } from "@/lib/candidate-hold";
@@ -68,6 +69,8 @@ const bodySchema = z.object({
   agreedToFullTimeTerms: z.boolean().optional(),
   /** Intern declining past the free allowance: has seen the guarantee end. */
   acknowledgeGuaranteeEnd: z.boolean().optional(),
+  /** Withdrawing: why. Required from an employer; stored for Findtern only, never sent to the candidate. */
+  reason: z.string().trim().max(WITHDRAW_REASON_MAX).optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -92,6 +95,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       { status: 403 },
     );
   }
+
+  // Before any read or write: an employer's withdraw needs its reason.
+  const reasonError = status === "withdrawn" ? withdrawReasonError(session.role, parsed.data.reason) : null;
+  if (reasonError) return NextResponse.json({ error: reasonError }, { status: 400 });
 
   if (!limiters.generic.take(bucketKey(clientIp(req.headers), session.uid))) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
@@ -300,6 +307,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       .where(and(eq(schema.proposals.id, id), eq(schema.proposals.status, proposal.status)))
       .returning();
     if (!row) return null;
+
+    // The reason lands with the status flip or not at all. Admin-only reading: nothing below sends it to the candidate.
+    const withdrawReason = status === "withdrawn" ? normalizeWithdrawReason(parsed.data.reason) : null;
+    if (withdrawReason && (session.role === "employer" || session.role === "admin")) {
+      await tx.insert(schema.proposalWithdrawals).values({ proposalId: id, reason: withdrawReason, byRole: session.role, byId: session.uid }).onConflictDoNothing();
+    }
 
     // Accepting closes the intern's other open offers from every company (one
     // internship at a time) and takes them off this employer's shortlist.

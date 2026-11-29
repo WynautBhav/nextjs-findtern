@@ -1723,7 +1723,7 @@ step("free-band intern 4: the composer offers remote only, edits and withdrawals
   const page = pages.employer2;
   // A resumed run may have left an open offer between these two accounts from the attempt that failed: close it first.
   for (const left of await rows(`SELECT id FROM proposals WHERE employer_id = $1 AND intern_id = $2 AND status IN ('sent', 'accepted')`, [state.employer2Id, state.intern4Id])) {
-    expectOk("withdraw leftover offer", await api(page, "PATCH", `/api/proposals/${left.id}/status`, { status: "withdrawn" }));
+    expectOk("withdraw leftover offer", await api(page, "PATCH", `/api/proposals/${left.id}/status`, { status: "withdrawn", reason: "E2E: role filled elsewhere" }));
   }
   const composer = `/employer/send-proposal?intern=${state.intern4Id}&project=${state.project2Id}`;
   await visit(page, composer);
@@ -1765,8 +1765,8 @@ step("free-band intern 4: the composer offers remote only, edits and withdrawals
   await visit(page, `/employer/proposal/${state.usFreeOfferId}`);
   await page.getByRole("button", { name: "Withdraw offer" }).first().click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByText(/accepted this offer/i).waitFor();
-  expectOk("withdraw after acceptance (UI)", await clickFor(page, dialog.getByRole("button", { name: "Yes, withdraw the offer" }), { path: `/api/proposals/${state.usFreeOfferId}/status`, method: "PATCH" }));
+  await dialog.getByLabel("Why are you withdrawing it?").fill("E2E: role filled elsewhere");
+  expectOk("withdraw after acceptance (UI)", await clickFor(page, dialog.getByRole("button", { name: "Withdraw offer" }), { path: `/api/proposals/${state.usFreeOfferId}/status`, method: "PATCH" }));
   assert.equal((await one(`SELECT status FROM proposals WHERE id = $1`, [state.usFreeOfferId])).status, "withdrawn");
   await visit(pages.intern4, `/intern/proposals/${state.usFreeOfferId}`);
   assert.equal(await pages.intern4.getByRole("button", { name: /Accept this offer/ }).count(), 0, "a withdrawn offer cannot be answered any more");

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Clock, CreditCard, Eye, Hourglass, Loader2, Pencil, RotateCcw, Search, Send, X, GraduationCap } from "lucide-react";
+import { Clock, CreditCard, Eye, Hourglass, Pencil, RotateCcw, Search, Send, X, GraduationCap } from "lucide-react";
 
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
@@ -15,7 +15,6 @@ import { ProposalAvatar } from "@/components/employer/proposal-avatar";
 import type { PresenceLabel } from "@/lib/presence";
 import { buttonClass } from "@/components/ui/button";
 import type { EmployerProposal } from "@/lib/employer-proposal-view";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { parseOffer } from "@/lib/offer";
 import { counterRow, EXPIRED_CARD_NOTE, offerState } from "@/components/employer/proposal-state";
 import { closedBreakdown, proposalCounts } from "@/components/employer/proposal-bucket";
@@ -25,6 +24,8 @@ import { cn } from "@/lib/utils";
 import { TakedownBadge } from "@/components/employer/takedown-badge";
 import { TakedownBanner } from "@/components/employer/takedown-banner";
 import { TAKEN_DOWN_SHORT } from "@/components/employer/takedown-ui";
+import { WITHDRAW_REASON_MIN } from "@/lib/proposal-withdrawal";
+import { WithdrawOfferDialog } from "@/components/employer/withdraw-offer-dialog";
 import { fieldClass } from "@/components/employer/ui-tokens";
 
 export type ProposalItem = {
@@ -147,15 +148,15 @@ export function ProposalsManager({ initialProposals }: { initialProposals: Propo
   const narrowing = Boolean(needle) || projectFilter !== "all";
   const filtering = narrowing || statusFilter !== "all";
 
-  async function handleWithdraw() {
-    if (!withdrawTarget) return;
+  async function handleWithdraw(reason: string) {
+    if (!withdrawTarget || reason.length < WITHDRAW_REASON_MIN) return;
     setBusy(true);
     setErrorMsg("");
     try {
       const res = await csrfFetch(`/api/proposals/${withdrawTarget.proposal.id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: "withdrawn" }),
+        body: JSON.stringify({ status: "withdrawn", reason }),
       });
       if (res.ok) {
         const id = withdrawTarget.proposal.id;
@@ -180,7 +181,7 @@ export function ProposalsManager({ initialProposals }: { initialProposals: Propo
       { label: "View offer", href, icon: <Eye /> },
       ...(state.canEdit ? [{ label: "Edit offer", href: `${href}?edit=1`, icon: <Pencil /> }] : []),
       ...(item.proposal.status === "hired" ? [{ label: "Timesheets", href: "/employer/timesheets", icon: <Clock /> }] : []),
-      ...(state.canWithdraw ? [{ label: "Withdraw offer", onSelect: () => setWithdrawTarget(item), icon: <X />, destructive: true }] : []),
+      ...(state.canWithdraw ? [{ label: "Withdraw offer", onSelect: () => { setErrorMsg(""); setWithdrawTarget(item); }, icon: <X />, destructive: true }] : []),
     ];
   }
 
@@ -293,7 +294,7 @@ export function ProposalsManager({ initialProposals }: { initialProposals: Propo
         {closedLine ? <span className="nums block text-ink-600">{closedLine}</span> : null}
       </p>
 
-      {errorMsg ? (
+      {errorMsg && !withdrawTarget ? (
         <p role="alert" className="mt-4 rounded-apple-md border border-danger/25 bg-danger-soft px-4 py-3 text-sm text-ink-800">
           {errorMsg}
         </p>
@@ -477,32 +478,23 @@ export function ProposalsManager({ initialProposals }: { initialProposals: Propo
         </p>
       ) : null}
 
-      <Dialog open={Boolean(withdrawTarget)} onOpenChange={(open) => !open && !busy && setWithdrawTarget(null)}>
-        <DialogContent className="rounded-apple-xl sm:max-w-md">
-          <DialogHeader className="text-left">
-            <DialogTitle className="text-lg font-semibold text-ink-900">Withdraw this offer?</DialogTitle>
-            <DialogDescription className="text-sm leading-relaxed text-ink-600">
-              The candidate can no longer accept it, and they are told. This can&apos;t be undone.
-            </DialogDescription>
-          </DialogHeader>
-          {withdrawTarget ? (
-            <p className="rounded-apple-md bg-ink-50 px-4 py-3 text-sm text-ink-800">
+      <WithdrawOfferDialog
+        key={withdrawTarget?.proposal.id ?? "none"}
+        open={Boolean(withdrawTarget)}
+        busy={busy}
+        error={withdrawTarget ? errorMsg : ""}
+        summary={
+          withdrawTarget ? (
+            <>
               <span className="font-semibold">{parseOffer(withdrawTarget.proposal.offerDetails).roleTitle || "Internship"}</span>
               {" · "}
               {nameOf(withdrawTarget)}
-            </p>
-          ) : null}
-          <DialogFooter className="gap-2">
-            <button type="button" onClick={() => setWithdrawTarget(null)} disabled={busy} className={buttonClass({ variant: "outline", size: "sm" })}>
-              Keep it
-            </button>
-            <button type="button" onClick={handleWithdraw} disabled={busy} className={buttonClass({ variant: "dark", size: "sm" })}>
-              {busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
-              Withdraw offer
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            </>
+          ) : null
+        }
+        onCancel={() => setWithdrawTarget(null)}
+        onConfirm={(reason) => void handleWithdraw(reason)}
+      />
     </div>
   );
 }

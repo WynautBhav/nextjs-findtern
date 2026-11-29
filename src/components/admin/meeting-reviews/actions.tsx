@@ -39,20 +39,21 @@ export function ClampedSummary({ text }: { text: string }) {
   );
 }
 
-const COPY: Record<ReviewAction, { title: string; cta: string }> = {
+// Warnings are switched off (the server refuses "warn"), so the panel offers Dismiss and Freeze only.
+type Choice = Exclude<ReviewAction, "warn">;
+
+const COPY: Record<Choice, { title: string; cta: string }> = {
   dismiss: { title: "Dismiss these flags", cta: "Dismiss" },
-  warn: { title: "Warn", cta: "Confirm" },
   freeze: { title: "Freeze an account", cta: "Freeze account" },
 };
 
-const EFFECT_DONE = { warn: "Warning sent.", freeze: "Account frozen.", none: "Marked as reviewed." } as const;
+const EFFECT_DONE = { freeze: "Account frozen.", none: "Marked as reviewed." } as const;
 
 const fieldClass = "mt-1.5 w-full border border-ink-300 bg-[color:var(--admin-panel)] px-3 text-base sm:text-sm";
 
 /**
- * Dismiss / Warn / Freeze on one reviewed meeting. Nothing here is automatic: each button opens a confirm dialog that
- * needs an evidence note (and, for Warn and Freeze, who it is about and why). The server decides what Warn does: the
- * strike service warns a first violation and freezes a second, using `expectedViolations` to catch a stale page.
+ * Dismiss / Freeze on one reviewed meeting. Nothing here is automatic: each button opens a confirm dialog that
+ * needs an evidence note (and, for Freeze, who it is about and why). `expectedViolations` lets the server catch a stale page.
  */
 export function MeetingReviewActions({
   transcriptId,
@@ -66,7 +67,7 @@ export function MeetingReviewActions({
   intern: ReviewParty | null;
 }) {
   const router = useRouter();
-  const [action, setAction] = useState<ReviewAction | null>(null);
+  const [action, setAction] = useState<Choice | null>(null);
   const [partyType, setPartyType] = useState<ReviewPartyType | "">("");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
@@ -79,7 +80,7 @@ export function MeetingReviewActions({
 
   const parties = [employer, intern].filter((p): p is ReviewParty => p !== null);
   const party = parties.find((p) => p.type === partyType) ?? null;
-  const needsParty = action === "warn" || action === "freeze";
+  const needsParty = action === "freeze";
   const trimmed = note.trim();
   const noteProblem =
     trimmed.length < EVIDENCE_MIN
@@ -87,10 +88,10 @@ export function MeetingReviewActions({
       : trimmed.length > EVIDENCE_MAX
         ? `The note can be at most ${EVIDENCE_MAX} characters.`
         : null;
-  const partyProblem = needsParty && !party ? "Choose who this is about." : needsParty && action === "freeze" && party?.frozen ? "That account is already frozen." : null;
+  const partyProblem = needsParty && !party ? "Choose who this is about." : needsParty && party?.frozen ? "That account is already frozen." : null;
   const reasonProblem = needsParty && reason === "" ? "Choose a reason." : null;
 
-  function open(a: ReviewAction) {
+  function open(a: Choice) {
     setAction(a);
     setPartyType("");
     setReason("");
@@ -145,14 +146,8 @@ export function MeetingReviewActions({
     }
   }
 
-  const warnBody = !party
-    ? "Choose who this is about. A first violation sends a warning the person must acknowledge; a second freezes the account."
-    : party.violations >= 1
-      ? "This person already has a violation on record, so this will freeze the account."
-      : "This sends a warning the person must acknowledge.";
-  const body: Record<ReviewAction, string> = {
+  const body: Record<Choice, string> = {
     dismiss: "Marks the flags as reviewed. Nobody is told.",
-    warn: warnBody,
     freeze: "Freezes the account now: login blocked, data kept.",
   };
   const actionable = state === "open";
@@ -161,9 +156,8 @@ export function MeetingReviewActions({
   return (
     <div>
       {actionable ? (
-        <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-3">
+        <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2">
           <button type="button" onClick={() => open("dismiss")} className={btn}>Dismiss</button>
-          <button type="button" onClick={() => open("warn")} className={btn}>Warn</button>
           <button type="button" onClick={() => open("freeze")} className={cn(btn, "text-danger")}>Freeze</button>
         </div>
       ) : null}
@@ -213,7 +207,7 @@ export function MeetingReviewActions({
                                   {p.name} <span className="font-normal text-text-subtle">({p.type === "employer" ? "employer" : "intern"})</span>
                                 </span>
                                 <span className="block text-text-subtle">
-                                  {blocked ? "Already frozen" : p.violations > 0 ? `${p.violations} violation${p.violations === 1 ? "" : "s"} on record` : "No violations on record"}
+                                  {blocked ? "Already frozen" : "Not frozen"}
                                 </span>
                               </span>
                             </label>

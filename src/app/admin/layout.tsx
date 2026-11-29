@@ -67,7 +67,7 @@ const NAV: AdminNavGroup[] = [
       { href: "/admin/dashboard", label: "Dashboard", icon: <LayoutDashboard /> },
       // One item, two views (Proposals | Meetings); /admin/meetings redirects to the Meetings view.
       { href: "/admin/proposal-tracker", label: "Pipeline", icon: <Send /> },
-      { href: "/admin/ai-interviews", label: "AI interviews", icon: <Video /> },
+      { href: "/admin/ai-interviews", label: "AI interview & reports", icon: <Video />, also: ["/admin/interns/ai-reports"] },
       { href: "/admin/messages", label: "Messages", icon: <MessageSquare /> },
       // A daily queue (stipends due), so it sits with the daily work rather
       // than below the fold under Finance.

@@ -76,7 +76,7 @@ export function Company360View({
   ledger: CompanyLedger;
   /** Pill buttons beside the title (Edit contact). */
   actions?: React.ReactNode;
-  /** The Account standing panel (strikes, freeze); omitted when it could not be loaded. */
+  /** The Account standing panel (freeze and unfreeze); omitted when it could not be loaded. */
   standing?: React.ReactNode;
   /** Without it the account switches and Delete are shown as plain text or left out. */
   canWrite: boolean;

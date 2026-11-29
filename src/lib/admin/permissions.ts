@@ -96,6 +96,8 @@ const RULES: Rule[] = [
   // admin APIs
   ["/api/admin/reports", ["reports:read"]],
   ["/api/admin/notifications", ["notifications:read"], ["notifications:write"]],
+  // One nudge to one student or employer from Master data: the in-app notice and its email (same right as sending notifications).
+  ["/api/admin/nudge", ["notifications:read"], ["notifications:write"]],
   ["/api/admin/messages", CONTACT_R, CONTACT_W],
   ["/api/admin/support-file", CONTACT_R],
   ["/api/admin/interns/", ["interns:read"], ["interns:write"]],
@@ -127,6 +129,8 @@ const RULES: Rule[] = [
   // (its own prefix, not under /api/admin/projects, which companies:read opens). Read only; no write rule.
   ["/api/admin/project-offers", ["interns:read"]],
   ["/api/admin/follow-ups", ["interns:read", "companies:read"], ["interns:write", "companies:write"]],
+  // AI interviews and reports: the tab CSV export (read) next to the ratings import (write, /api/admin/interns/ratings-import).
+  ["/api/admin/ai-interviews", ["interns:read"], ["interns:write"]],
   ["/api/admin/users", ["users:read"], ["interns:write"]],
   ["/api/admin/contact", ["users:read"], ["interns:write", "companies:write"]],
   // /api/admin/impersonate has no rule on purpose: no rule = super admin only.

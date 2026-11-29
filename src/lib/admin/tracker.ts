@@ -1,6 +1,7 @@
 import { guaranteeMisses, guaranteeState } from "../guarantee.ts";
 import { interviewLifecycle, type InterviewLifecycle } from "../interview-lifecycle.ts";
 import { parseOffer } from "../offer.ts";
+import { NO_WITHDRAW_REASON, TAKEDOWN_WITHDRAW_REASON, normalizeWithdrawReason } from "../proposal-withdrawal.ts";
 import { effectiveProposalStatus, expiryOf, type ExpiryReason } from "../proposal-expiry.ts";
 
 /**
@@ -191,6 +192,8 @@ export type ExpiredSource = {
   projectId: string;
   projectName: string | null;
   projectTimezone: string | null;
+  /** The employer's (or admin's) reason when status is withdrawn; null when none was stored. */
+  withdrawalReason?: string | null;
 };
 
 export type ExpiredRow<S extends ExpiredSource = ExpiredSource> = S & {
@@ -201,21 +204,27 @@ export type ExpiredRow<S extends ExpiredSource = ExpiredSource> = S & {
   atApprox: boolean;
   /** The sweeper (or an admin) already wrote status `expired`; false = computed on read. */
   persisted: boolean;
+  /** Withdrawn rows only: the stored reason, else "No reason given". Admin-only; never shown to the candidate. */
+  withdrawReason: string | null;
 };
 
 export function expiredProposals<S extends ExpiredSource>(rows: S[], now: Date, openOrderIds: ReadonlySet<string> = new Set()): ExpiredRow<S>[] {
   const out: ExpiredRow<S>[] = [];
+  // A project takedown withdraws its offers with no typed reason; its offer details carry closedByTakedownAt (takedown-withdraw.ts).
+  const takenDown = (p: S) => typeof (p.offerDetails as Record<string, unknown> | null)?.closedByTakedownAt === "string";
+  const withdrawReason = (p: S, reason: ExpiryReason) =>
+    reason === "withdrawn" ? normalizeWithdrawReason(p.withdrawalReason) ?? (takenDown(p) ? TAKEDOWN_WITHDRAW_REASON : NO_WITHDRAW_REASON) : null;
   for (const p of rows) {
     if (p.hiredAt) continue;
     if (p.status === "withdrawn") {
-      out.push({ ...p, reason: "withdrawn", at: p.updatedAt, atApprox: true, persisted: true });
+      out.push({ ...p, reason: "withdrawn", at: p.updatedAt, atApprox: true, persisted: true, withdrawReason: withdrawReason(p, "withdrawn") });
       continue;
     }
     const e = expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, hasOpenOrder: p.status === "accepted" && openOrderIds.has(p.id) }, now);
     if (!e.expired || !e.reason) continue;
     const stored = e.at ? new Date(e.at) : null;
     const approx = p.status === "expired" && !stored;
-    out.push({ ...p, reason: e.reason, at: stored ?? (approx ? p.updatedAt : null), atApprox: approx && p.updatedAt !== null, persisted: p.status === "expired" });
+    out.push({ ...p, reason: e.reason, at: stored ?? (approx ? p.updatedAt : null), atApprox: approx && p.updatedAt !== null, persisted: p.status === "expired", withdrawReason: withdrawReason(p, e.reason) });
   }
   return out;
 }

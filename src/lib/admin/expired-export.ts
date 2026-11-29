@@ -29,6 +29,8 @@ const major = (minor: number | null) => (minor === null ? "" : (minor / 100).toF
 export function proposalColumns(now: Date): CsvColumn<ExpiredRow>[] {
   return [
     { header: "Reason", value: (r) => EXPIRY_LABEL[r.reason] },
+    // Withdrawn rows: why, as the employer typed it (proposal_withdrawals); other rows leave it empty.
+    { header: "Withdrawal reason", value: (r) => (r.reason === "withdrawn" ? r.withdrawReason : null) },
     { header: "Company", value: (r) => r.companyName },
     { header: "Project", value: (r) => r.projectName },
     { header: "Candidate", value: (r) => `${r.internFirstName ?? ""} ${r.internLastName ?? ""}`.trim() },

@@ -126,7 +126,7 @@ await step("4b-responses", { internIds: ["ananya", "zoe", "priya", "rohan", "ish
   const a2 = await one("SELECT status, offer_details->>'expiryReason' r, offer_details FROM proposals WHERE id=$1", [P.A2]);
   console.log("A2 after A1 accepted:", a2?.status, a2?.r); sc.autoClosed = [{ proposalId: P.A2, internEmail: I("ananya").email, employerId: E2.id, status: a2?.status }];
   if ((await one("select status from proposals where id=$1", [P.Z1]))?.status === "sent") act("offer.decline", "intern zoe", "PATCH status rejected (Z1)", await stu.zoe.patch(`/api/proposals/${P.Z1}/status`, { status: "rejected" }), "200");
-  if ((await one("select status from proposals where id=$1", [P.PR1]))?.status === "sent") act("offer.withdraw", "employer1", "PATCH status withdrawn (PR1)", await emp1.patch(`/api/proposals/${P.PR1}/status`, { status: "withdrawn" }), "200");
+  if ((await one("select status from proposals where id=$1", [P.PR1]))?.status === "sent") act("offer.withdraw", "employer1", "PATCH status withdrawn (PR1)", await emp1.patch(`/api/proposals/${P.PR1}/status`, { status: "withdrawn", reason: "E2E: role filled elsewhere" }), "200");
   // lapse: the start date passes unanswered (time shift only)
   await q(`UPDATE proposals SET offer_details = jsonb_set(offer_details, '{startDate}', to_jsonb(to_char(now() AT TIME ZONE 'Asia/Kolkata' - interval '3 days','YYYY-MM-DD'))), created_at = created_at - interval '10 days' WHERE id=$1`, [P.R1]);
   await emp1.get("/employer/proposals"); await stu.rohan.get("/intern/proposals");

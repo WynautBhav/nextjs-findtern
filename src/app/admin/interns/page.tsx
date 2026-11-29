@@ -1,9 +1,7 @@
 import { Download } from "lucide-react";
 import { cookies } from "next/headers";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { RatingsImport } from "@/components/admin/ratings-import";
 import { formatDate, formatIstStamp, formatMoney } from "@/lib/format";
 import { getSession } from "@/lib/auth";
 import { allows, BANK_EXPORT_PERMISSIONS, canWrite } from "@/lib/admin/permissions";
@@ -206,10 +204,6 @@ export default async function AdminInterns({
       subtitle={subtitle}
       action={
         <div className="flex flex-wrap items-center gap-2">
-          {mayWrite ? <RatingsImport /> : null}
-          <Link href="/admin/interns/ai-reports" className={buttonClass({ variant: "outline", className: ADMIN_PILL_SECONDARY })}>
-            AI reports
-          </Link>
           {noRows || bankBlocked ? (
             <button type="button" disabled className={buttonClass({ variant: "outline", className: ADMIN_PILL_SECONDARY })}>
               <Download className="size-4" aria-hidden />

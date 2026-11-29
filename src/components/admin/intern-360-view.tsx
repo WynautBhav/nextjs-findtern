@@ -69,7 +69,7 @@ export type Intern360Props = {
   profileComplete: boolean;
   /** Pill buttons beside the title (Edit contact). */
   actions?: React.ReactNode;
-  /** The Account standing panel (strikes, freeze); omitted when it could not be loaded. */
+  /** The Account standing panel (freeze and unfreeze); omitted when it could not be loaded. */
   standing?: React.ReactNode;
   /** The "View as candidate" tile, shown with the card's quick actions. */
   viewAs?: React.ReactNode;

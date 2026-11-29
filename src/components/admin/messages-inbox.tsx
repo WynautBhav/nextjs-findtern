@@ -10,7 +10,7 @@ import { AdminEmpty } from "@/components/admin/panel";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { ADMIN_PILL_PRIMARY, ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { buttonClass } from "@/components/ui/button";
-import type { ContactFile, ContactMeta } from "@/lib/admin/contact-meta";
+import { contactQueryTypeLabel, type ContactFile, type ContactMeta, type ContactRole } from "@/lib/admin/contact-meta";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatNumber, shortDate, shortDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -41,13 +41,15 @@ function kindLabel(m: InboxMessage): string {
   return m.subject?.toLowerCase().startsWith("full-time offer") ? "Full-time offer" : "Website enquiry";
 }
 
+const ROLE_LABEL: Record<ContactRole, string> = { intern: "Candidate", employer: "Employer", college: "College" };
+
+/** From the same rule the page's "From" filter uses (meta.role), never the matched record, so label and filter agree. */
 function roleLabel(m: InboxMessage): string | null {
-  const role = m.sender?.role ?? m.meta.role;
-  if (role === "intern") return "Candidate";
-  if (role === "employer") return "Employer";
-  const qt = (m.queryType ?? "").trim().toLowerCase();
-  if (qt === "college") return "College"; // /contact?type=college (a college partnership enquiry)
-  return qt === "general" ? "General" : null;
+  return m.meta.role ? ROLE_LABEL[m.meta.role] : null;
+}
+
+function queryTypeLabel(m: InboxMessage): string | null {
+  return contactQueryTypeLabel(m.queryType, m.meta.kind);
 }
 
 function when(iso: string | null, withTime = false): string {
@@ -233,6 +235,7 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
           {rows.map((m) => {
             const name = m.sender?.name ?? m.name;
             const isOpen = m.id === openId;
+            const qtype = queryTypeLabel(m);
             return (
               <li
                 key={m.id}
@@ -273,11 +276,21 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
                     </span>
                     <span className={cn("mt-0.5 block truncate text-sm text-foreground", m.isRead ? "" : "font-medium")}>{m.subject || "No subject"}</span>
                     <span className="mt-0.5 block truncate text-sm text-text-subtle">{m.meta.body || "(no text)"}</span>
-                    {m.meta.files.length ? (
-                      <span className="mt-1.5 inline-flex items-center gap-1 text-xs text-text-subtle">
-                        <Paperclip className="size-3.5" aria-hidden />
-                        <span className="nums">{formatNumber(m.meta.files.length)}</span>
-                        <span className="sr-only">attachments</span>
+                    {qtype || m.meta.files.length ? (
+                      <span className="mt-1.5 flex items-center gap-3 text-xs text-text-subtle">
+                        {qtype ? (
+                          <span className="min-w-0 truncate">
+                            <span className="sr-only">Query type: </span>
+                            {qtype}
+                          </span>
+                        ) : null}
+                        {m.meta.files.length ? (
+                          <span className="inline-flex shrink-0 items-center gap-1">
+                            <Paperclip className="size-3.5" aria-hidden />
+                            <span className="nums">{formatNumber(m.meta.files.length)}</span>
+                            <span className="sr-only">attachments</span>
+                          </span>
+                        ) : null}
                       </span>
                     ) : null}
                   </span>
@@ -332,6 +345,7 @@ function MessageDetail({
   onDelete: () => void;
 }) {
   const role = roleLabel(m);
+  const qtype = queryTypeLabel(m);
   const name = m.sender?.name ?? m.name;
   const pageHref = m.meta.pageUrl && /^(https?:\/\/|\/)/i.test(m.meta.pageUrl) ? m.meta.pageUrl : null;
   return (
@@ -421,6 +435,12 @@ function MessageDetail({
                     m.meta.pageUrl
                   )}
                 </dd>
+              </div>
+            ) : null}
+            {qtype ? (
+              <div className="flex items-center gap-2">
+                <dt>Query type:</dt>
+                <dd className="font-medium text-foreground">{qtype}</dd>
               </div>
             ) : null}
             {m.meta.topic ? (

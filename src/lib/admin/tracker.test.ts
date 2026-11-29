@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { filterInterviews, filterProposals, ineligibleInterns, matchesSearch, paginate, parseIstDay, proposalTimezone, sortBy } from "./tracker.ts";
+import { expiredProposals, filterInterviews, filterProposals, ineligibleInterns, matchesSearch, paginate, parseIstDay, proposalTimezone, sortBy } from "./tracker.ts";
 
 const none = { from: null, to: null, company: "", intern: "", tz: "" };
 const p = (over: Record<string, unknown>) => ({
@@ -126,4 +126,31 @@ test("proposals: an accepted offer with an open payment order is frozen, not exp
   const p = offer("accepted", "2026-11-17");
   const [row] = withTrueProposalStatus([p], new Date("2026-11-18T10:00:00Z"), new Set([p.id]));
   assert.equal(row!.status, "accepted");
+});
+
+test("expired rows: a withdrawn offer carries its reason, a missing one reads No reason given, others carry none", () => {
+  const base = { currency: "INR", offerDetails: { startDate: "2026-12-30" }, hiredAt: null, updatedAt: new Date("2026-11-24T05:00:00Z"), internId: "i1", internFirstName: "A", internLastName: "R", internEmail: "a@x.io", employerId: "e1", companyName: "Acme", projectId: "pr1", projectName: "P", projectTimezone: null };
+  const rows = expiredProposals(
+    [
+      { ...base, id: "w1", status: "withdrawn", withdrawalReason: "  Role filled  " },
+      { ...base, id: "w2", status: "withdrawn", withdrawalReason: null },
+      { ...base, id: "w3", status: "withdrawn" },
+      { ...base, id: "x1", status: "expired", offerDetails: { startDate: "2026-12-30", expiredReason: "admin_closed", expiredAt: "2026-11-24T00:00:00.000Z" }, withdrawalReason: "ignored" },
+    ],
+    new Date("2026-11-26T04:30:00Z"),
+  );
+  assert.deepEqual(rows.map((r) => [r.id, r.withdrawReason]), [["w1", "Role filled"], ["w2", "No reason given"], ["w3", "No reason given"], ["x1", null]]);
+});
+
+test("expired rows: an offer withdrawn by a project takedown reads Project taken down by Findtern, a typed reason still wins", () => {
+  const base = { currency: "INR", hiredAt: null, updatedAt: new Date("2026-11-24T05:00:00Z"), internId: "i1", internFirstName: "A", internLastName: "R", internEmail: "a@x.io", employerId: "e1", companyName: "Acme", projectId: "pr1", projectName: "P", projectTimezone: null };
+  const down = { startDate: "2026-12-30", closedByTakedownAt: "2026-11-24T05:00:00.000Z" };
+  const rows = expiredProposals(
+    [
+      { ...base, id: "t1", status: "withdrawn", offerDetails: down, withdrawalReason: null },
+      { ...base, id: "t2", status: "withdrawn", offerDetails: down, withdrawalReason: "Typed by staff" },
+    ],
+    new Date("2026-11-26T04:30:00Z"),
+  );
+  assert.deepEqual(rows.map((r) => [r.id, r.withdrawReason]), [["t1", "Project taken down by Findtern"], ["t2", "Typed by staff"]]);
 });

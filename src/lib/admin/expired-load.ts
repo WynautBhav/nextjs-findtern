@@ -33,11 +33,13 @@ export async function loadExpiredSources(now: Date = new Date()): Promise<{ rows
         projectId: p.projectId,
         projectName: schema.projects.projectName,
         projectTimezone: schema.projects.timezone,
+        withdrawalReason: schema.proposalWithdrawals.reason,
       })
       .from(p)
       .leftJoin(schema.users, eq(schema.users.id, p.internId))
       .leftJoin(schema.employers, eq(schema.employers.id, p.employerId))
       .leftJoin(schema.projects, eq(schema.projects.id, p.projectId))
+      .leftJoin(schema.proposalWithdrawals, eq(schema.proposalWithdrawals.proposalId, p.id))
       .where(and(realEmployerId(p.employerId), inArray(p.status, ["sent", "interview_scheduled", "accepted", "expired", "withdrawn"]))),
     loadOpenOrderIds(now),
   ]);
