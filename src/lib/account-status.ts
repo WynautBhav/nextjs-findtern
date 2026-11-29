@@ -175,9 +175,10 @@ export function forgetAdminPermissions(uid?: string) {
  * Same resolution as login and the legacy app: super_admin is "*", a role
  * key with no row is nothing. `undefined` means the lookup failed.
  */
-export async function currentAdminPermissions(uid: string): Promise<string[] | null | undefined> {
+export async function currentAdminPermissions(uid: string, opts: { fresh?: boolean } = {}): Promise<string[] | null | undefined> {
   const hit = adminCache.get(uid);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.perms;
+  // `fresh` skips the 30 s cache: a "View as" session re-reads its admin on every request (a demotion on another instance must not wait).
+  if (!opts.fresh && hit && Date.now() - hit.at < TTL_MS) return hit.perms;
   let perms: string[] | null = null;
   try {
     const db = getDb();

@@ -76,6 +76,9 @@ export type SessionData = {
 /** "View as" sessions are short: an admin forgets to exit, not a user. */
 export const IMPERSONATION_TTL_MS = 1000 * 60 * 60;
 
+/** The HttpOnly cookie that holds the admin's own session token while they "View as" someone (see lib/admin/impersonation.ts). */
+export const ADMIN_STASH_COOKIE = "ft_admin_sid";
+
 /**
  * Idle timeout. Sessions slide (INT-38, decided 27 Oct: "sessions extend
  * while active"; the legacy cookie lasted until the browser closed): a

@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 
-import { currentAdminPermissions, loadSessionFacts, passwordVersionCurrent } from "@/lib/account-status";
+import { currentAdminPermissions, isSessionRevoked, loadSessionFacts, passwordVersionCurrent } from "@/lib/account-status";
 import { accountDisabledBody, disabledLoginHref, SESSION_EXPIRED_CODE } from "@/lib/account-disabled";
 import { accountOnHoldBody, onHoldHref } from "@/lib/account-hold";
 import { NextResponse } from "next/server";
@@ -12,6 +12,7 @@ import { restrictionVerdict } from "@/lib/account-restriction";
 import { runningHireOf } from "@/lib/moderation/work-exempt-db";
 
 import {
+  ADMIN_STASH_COOKIE,
   createSession,
   readSession,
   clearCookie,
@@ -61,6 +62,12 @@ async function readState(raw: string | undefined): Promise<SessionState> {
     // Only asked for a frozen account: the grant AND a paid hire still running (a grant lapses by itself when the hire ends).
     isWorkExempt: async (role, uid) => role === "intern" && (await read()).workExempt && Boolean(await runningHireOf(uid)),
     adminPermissions: currentAdminPermissions,
+    impersonatorPermissions: (uid) => currentAdminPermissions(uid, { fresh: true }),
+    // The admin's own session waits in the stash cookie; if it was signed out (revoked), the View-as session ends with it.
+    isImpersonatorRevoked: async (uid) => {
+      const stash = readSession((await cookies()).get(ADMIN_STASH_COOKIE)?.value);
+      return Boolean(stash && stash.role === "admin" && stash.uid === uid && (await isSessionRevoked(stash.sid)));
+    },
   });
   if (verdict.session) return { session: verdict.session, disabled: false, held: false, restricted: false, workExempt: false };
   if (verdict.denied === "held") {

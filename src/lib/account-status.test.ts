@@ -17,6 +17,7 @@ const real = {
   isActive: async () => (await factsFor(session)).active,
   isPasswordCurrent: async () => passwordVersionCurrent(session.role, session.pv, (await factsFor(session)).pv),
   adminPermissions: currentAdminPermissions,
+  impersonatorPermissions: (uid: string) => currentAdminPermissions(uid, { fresh: true }),
 };
 
 test("when the database cannot be read, a session is refused, not accepted", async () => {

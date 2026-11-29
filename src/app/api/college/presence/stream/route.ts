@@ -1,4 +1,4 @@
-import { loadSessionFacts, passwordVersionCurrent } from "@/lib/account-status";
+import { currentAdminPermissions, loadSessionFacts, passwordVersionCurrent } from "@/lib/account-status";
 import { requireCollegeRead } from "@/lib/college/guard";
 import { presenceSnapshot } from "@/lib/college/scope";
 import { eligibleStudents, driveForCollegeAdmin } from "@/lib/college/scope";
@@ -48,6 +48,8 @@ export async function GET(req: Request) {
   const sessionStillValid = async () => {
     const viewAs = Boolean(session.impersonator);
     const facts = await loadSessionFacts("college", session.uid, session.sid, viewAs);
+    // A View-as stream ends when its admin is removed or no longer a super admin (the same fresh read the per-request check makes).
+    if (session.impersonator && !(await currentAdminPermissions(session.impersonator.uid, { fresh: true }))?.includes("*")) return false;
     return !facts.revoked && facts.active && (viewAs || passwordVersionCurrent("college", session.pv, facts.pv));
   };
 

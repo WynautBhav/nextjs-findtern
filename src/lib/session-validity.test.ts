@@ -13,6 +13,7 @@ function checks(over: Partial<Checks> = {}): Checks {
     isActive: async () => true,
     isPasswordCurrent: async () => true,
     adminPermissions: async () => undefined,
+    impersonatorPermissions: async () => ["*"],
     ...over,
   };
 }
@@ -66,7 +67,7 @@ test("a revoked admin session fails even though the permission lookup succeeds",
   assert.equal(await validateSession(admin, checks({ isRevoked: async () => true, adminPermissions: async () => ["*"] })), null);
 });
 
-test("an impersonating admin session does not look up admin permissions", async () => {
+test("an impersonating admin session does not look up its own admin permissions", async () => {
   let called = false;
   const imp = { ...admin, impersonator: { uid: "a", email: "a@x.in" } } as typeof session;
   const out = await validateSession(imp, checks({ adminPermissions: async () => { called = true; return ["*"]; } }));
@@ -146,4 +147,41 @@ test("an admin's View-as session on a frozen account is not blocked; a revoked o
 
 test("held beats nothing: disabled still reports disabled first", async () => {
   assert.deepEqual(await sessionVerdict(session, checks({ isActive: async () => false, isHeld: async () => true })), { session: null, denied: "disabled" });
+});
+
+// A View-as session lives only as long as the admin who started it: still there, still a super admin, still signed in.
+const viewAsSession = { ...session, impersonator: { uid: "a1", email: "admin@findtern.in" } } as typeof session;
+
+test("View as: a good session needs the impersonating admin read for that admin's uid", async () => {
+  let asked: string | undefined;
+  const out = await validateSession(viewAsSession, checks({ impersonatorPermissions: async (uid) => { asked = uid; return ["*"]; } }));
+  assert.equal(out, viewAsSession);
+  assert.equal(asked, "a1");
+});
+
+test("View as: a removed, demoted or unreadable admin ends the session like an expired one", async () => {
+  for (const perms of [null, undefined, [], ["orders.read"]] as const) {
+    const verdict = await sessionVerdict(viewAsSession, checks({ impersonatorPermissions: async () => perms as string[] | null | undefined }));
+    assert.deepEqual(verdict, { session: null, denied: "signed_out" }, `perms ${JSON.stringify(perms)}`);
+  }
+});
+
+test("View as: the admin's own session being revoked ends it; an unrevoked or unknowable stash does not", async () => {
+  assert.equal(await validateSession(viewAsSession, checks({ isImpersonatorRevoked: async () => true })), null);
+  assert.equal(await validateSession(viewAsSession, checks({ isImpersonatorRevoked: async () => false })), viewAsSession);
+  assert.equal(await validateSession(viewAsSession, checks({ isImpersonatorRevoked: async () => { throw new Error("db"); } })), null, "a failed read fails closed");
+});
+
+test("View as: applies to intern, employer and college sessions alike", async () => {
+  for (const role of ["intern", "employer", "college"]) {
+    const s = { ...viewAsSession, role } as typeof session;
+    assert.equal(await validateSession(s, checks({ impersonatorPermissions: async () => null })), null, role);
+    assert.equal(await validateSession(s, checks()), s, role);
+  }
+});
+
+test("a plain (not View-as) session never reads the impersonator", async () => {
+  let called = false;
+  await validateSession(session, checks({ impersonatorPermissions: async () => { called = true; return null; }, isImpersonatorRevoked: async () => { called = true; return true; } }));
+  assert.equal(called, false);
 });
