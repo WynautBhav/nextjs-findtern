@@ -61,6 +61,7 @@ after(async () => {
 
 test("the colleges list shows View as college on every row; the profile page shows it too", async () => {
   await page.goto(`${BASE}/admin/colleges`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "View as college" }).first().waitFor({ timeout: 30_000 });
   const n = await page.getByRole("button", { name: "View as college" }).count();
   // The default tab lists the partner colleges: one button per row.
   const partners = (await db.query("select count(*)::int c from colleges where is_partner")).rows[0].c;
@@ -284,25 +285,22 @@ test("Sign out while viewing as writes impersonate.stop and signs the admin out 
 });
 
 test("a View-as session ends when its admin is demoted or removed (re-checked on every request)", async () => {
-  const TAG = "vac-e2e-sa";
-  const email = `${TAG}@findtern.dev`;
-  const [sa] = (await db.query("select role from admins where email = 'admin@findtern.dev'")).rows;
-  await db.query("insert into admins (email, password, name, role) select $1, password, $1, role from admins where email = 'admin@findtern.dev' on conflict do nothing", [email]);
+  // One admin per case: the permission cache (30 s) would otherwise carry the demotion into the second start.
+  const emails = ["vac-e2e-demoted@findtern.dev", "vac-e2e-removed@findtern.dev"];
+  for (const email of emails) await db.query("insert into admins (email, password, name, role) select $1, password, $1, role from admins where email = 'admin@findtern.dev' on conflict do nothing", [email]);
   try {
-    // Demoted: no longer a super admin.
-    let v = await startViewAs(email);
-    assert.equal(await collegeReadWith(v.viewSid), 200);
-    await db.query("update admins set role = 'nobody' where email = $1", [email]);
-    assert.equal(await collegeReadWith(v.viewSid), 401, "a demoted admin's View-as is refused on the very next request");
-    await v.c.close();
-    // Removed.
-    await db.query("update admins set role = $2 where email = $1", [email, sa.role]);
-    v = await startViewAs(email);
-    assert.equal(await collegeReadWith(v.viewSid), 200);
-    await db.query("delete from admins where email = $1", [email]);
-    assert.equal(await collegeReadWith(v.viewSid), 401, "a removed admin's View-as is refused");
-    await v.c.close();
+    const demoted = await startViewAs(emails[0]);
+    assert.equal(await collegeReadWith(demoted.viewSid), 200);
+    await db.query("update admins set role = 'nobody' where email = $1", [emails[0]]);
+    assert.equal(await collegeReadWith(demoted.viewSid), 401, "a demoted admin's View-as is refused on the very next request");
+    await demoted.c.close();
+
+    const removed = await startViewAs(emails[1]);
+    assert.equal(await collegeReadWith(removed.viewSid), 200);
+    await db.query("delete from admins where email = $1", [emails[1]]);
+    assert.equal(await collegeReadWith(removed.viewSid), 401, "a removed admin's View-as is refused");
+    await removed.c.close();
   } finally {
-    await db.query("delete from admins where email = $1", [email]);
+    await db.query("delete from admins where email = any($1)", [emails]);
   }
 });
