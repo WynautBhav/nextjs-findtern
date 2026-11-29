@@ -1,7 +1,11 @@
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { currentAdminPermissions } from "@/lib/account-status";
+import { recordAdminAudit } from "@/lib/admin/audit";
+import { getDb, schema } from "@/lib/db";
 import { isHttps } from "@/lib/auth";
+import { ADMIN_STASH_COOKIE, type SessionData } from "@/lib/security/session";
 
 /**
  * "View as" plumbing. While an admin views as a user, the admin's own signed
@@ -10,7 +14,8 @@ import { isHttps } from "@/lib/auth";
  * so a tampered value cannot become an admin session.
  */
 
-export const ADMIN_STASH_COOKIE = "ft_admin_sid";
+// Defined next to the session code so lib/auth.ts can read the stash without importing this file (which imports lib/auth).
+export { ADMIN_STASH_COOKIE };
 
 export async function stashAdminCookie(res: NextResponse, token: string, expMs: number) {
   res.headers.append(
@@ -59,4 +64,26 @@ export async function canViewAs(uid: string | undefined, sessionPermissions: rea
   const fresh = await currentAdminPermissions(uid);
   const perms = fresh === undefined ? (sessionPermissions ?? []) : (fresh ?? []);
   return perms.includes("*");
+}
+
+/**
+ * The admin-trail entry that closes a "View as" (the start entry is written by /api/admin/impersonate), shared by Stop and by
+ * Sign out during a View-as session so a start is never left without its stop. A college session's uid is the college id: the
+ * entry names it, as the start entry does (a failed name lookup leaves the id). Not strict: leaving must never fail because
+ * the audit insert did. No-op for a session that is not a View-as.
+ */
+export async function recordImpersonateStop(session: Pick<SessionData, "uid" | "role" | "impersonator">): Promise<void> {
+  if (!session.impersonator) return;
+  const db = getDb();
+  const isCollege = session.role === "college";
+  const [college] = isCollege
+    ? await db.select({ name: schema.colleges.name }).from(schema.colleges).where(eq(schema.colleges.id, session.uid)).limit(1).catch(() => [])
+    : [];
+  await recordAdminAudit(db, {
+    adminId: session.impersonator.uid,
+    action: "impersonate.stop",
+    targetType: session.role,
+    targetId: session.uid,
+    ...(isCollege ? { meta: { collegeId: session.uid, ...(college ? { collegeName: college.name } : {}) } } : {}),
+  });
 }
