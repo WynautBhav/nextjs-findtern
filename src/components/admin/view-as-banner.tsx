@@ -22,6 +22,13 @@ export function ViewAsBanner({ viewing, admin, kind }: { viewing: string; admin:
       const res = await csrfFetch("/api/admin/impersonate/stop", { method: "POST" });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Could not exit");
+      // View as college runs in its own tab: close it and the admin tab underneath is still signed in.
+      if (body.closeTab) {
+        window.close();
+        // Not opened by script (a pasted link): the browser refuses to close it, so go back to the college in admin.
+        window.setTimeout(() => window.location.assign(body.redirect), 300);
+        return;
+      }
       window.location.assign(body.redirect ?? "/admin/dashboard");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not exit");

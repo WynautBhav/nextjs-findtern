@@ -10,7 +10,6 @@ import { toQueryString } from "@/lib/admin/params";
 import { daysSince } from "@/lib/admin/ai-interview-expiry";
 import { NO_WITHDRAW_REASON } from "@/lib/proposal-withdrawal";
 import { candidateRollup } from "@/lib/admin/candidate-rollup";
-import { PIPELINE_TYPES, PIPELINE_TYPE_LABEL, parsePipelineType } from "@/lib/admin/proposal-pipeline";
 import { EXPIRED_REASONS, HEADLINE_REASONS, expiredCounts, filterExpired, headlineCount, matchesSearch, offerFacts, paginate, sortBy, type ExpiredRow } from "@/lib/admin/tracker";
 import { EXPIRY_LABEL, type ExpiryReason } from "@/lib/proposal-expiry";
 import { formatDate, formatIstStamp, formatMoney, formatNumber } from "@/lib/format";
@@ -195,14 +194,12 @@ function CompaniesTab({
 }
 
 function CandidatesTab({ params, page, perPage, search, pickers: basePickers, proposals, noGuarantee }: TabProps & { proposals: ProposalItem[]; noGuarantee: Set<string> }) {
-  const type = parsePipelineType(params.type);
   const pickers: ToolbarFilter[] = [
     ...basePickers,
-    { key: "type", label: "Type", allLabel: "All types", options: PIPELINE_TYPES.map((t) => ({ value: t, label: PIPELINE_TYPE_LABEL[t] })) },
     { key: "guarantee", label: "Guarantee", allLabel: "Any guarantee", options: [{ value: "ended", label: "Not eligible" }] },
   ];
-  const rows = candidateRollup(proposals, type).filter((c) => matchesSearch([c.name, c.email, c.phone, ...c.companies], search) && (params.guarantee !== "ended" || noGuarantee.has(c.internId)));
-  const sort = parseSort(params, ["name", "received", "won", "last"] as const, { key: "received", dir: "desc" });
+  const rows = candidateRollup(proposals).filter((c) => matchesSearch([c.name, c.email, c.phone, ...c.companies], search) && (params.guarantee !== "ended" || noGuarantee.has(c.internId)));
+  const sort = parseSort(params, ["name", "received", "internship", "fullTime", "won", "last"] as const, { key: "received", dir: "desc" });
   const sorted = sortBy(rows, (r) => (sort.key === "name" ? r.name.toLowerCase() : sort.key === "last" ? time(r.last) : r[sort.key]), sort.dir);
   const pg = paginate(sorted, page, perPage);
 
@@ -219,7 +216,7 @@ function CandidatesTab({ params, page, perPage, search, pickers: basePickers, pr
       caption="Candidates who received proposals"
       searchPlaceholder="Search candidate, email, phone, company…"
       filters={pickers}
-      empty={search || params.company || params.intern || params.tz || params.guarantee || params.type ? filteredEmpty(params, "candidates") : { title: "No candidates yet", body: "Candidates appear here once a company sends them an offer." }}
+      empty={search || params.company || params.intern || params.tz || params.guarantee ? filteredEmpty(params, "candidates") : { title: "No candidates yet", body: "Candidates appear here once a company sends them an offer." }}
       columns={[
         {
           header: "Candidate",
@@ -230,6 +227,8 @@ function CandidatesTab({ params, page, perPage, search, pickers: basePickers, pr
         },
         { header: "Phone", cell: (c) => <span className="nums whitespace-nowrap">{c.phone ?? "-"}</span> },
         { header: "Received", sort: "received", align: "right", cell: (c) => c.received },
+        { header: "Internship", sort: "internship", align: "right", cell: (c) => c.internship },
+        { header: "Full-time", sort: "fullTime", align: "right", cell: (c) => c.fullTime },
         { header: "Accepted or hired", sort: "won", align: "right", cell: (c) => c.won },
         { header: "Declined", align: "right", cell: (c) => c.lost },
         { header: "Open", align: "right", cell: (c) => c.open },

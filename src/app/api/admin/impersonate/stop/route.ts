@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 
 import { revokeSession } from "@/lib/account-status";
 import { withLogout } from "@/lib/auth";
-import { ADMIN_STASH_COOKIE, clearAdminStash, recordImpersonateStop, restoreAdminCookie } from "@/lib/admin/impersonation";
+import { ADMIN_STASH_COOKIE, clearAdminStash, clearCollegeViewCookie, recordImpersonateStop, restoreAdminCookie } from "@/lib/admin/impersonation";
+import { VIEW_HEADER } from "@/lib/security/college-view";
 import { requireMutation } from "@/lib/guards-mutation";
 import { readSession } from "@/lib/security/session";
 
@@ -24,6 +25,14 @@ export async function POST(req: Request) {
     await revokeSession(guard.session.sid, guard.session.exp);
   } catch (e) {
     console.error("impersonate/stop: could not record the revoked View-as session", e);
+  }
+
+  // View as college on its own cookie (the proxy swapped ft_view in): drop that cookie only; the admin's ft_sid was never
+  // replaced, so it is left alone. A forged header only skips the sign-out below for a session that is already revoked.
+  if (guard.session.role === "college" && req.headers.get(VIEW_HEADER) === "college") {
+    const res = NextResponse.json({ ok: true, redirect: `/admin/colleges/${encodeURIComponent(guard.session.uid)}`, closeTab: true });
+    await clearCollegeViewCookie(res);
+    return res;
   }
 
   // The stash must be a live admin session for the same admin who started.

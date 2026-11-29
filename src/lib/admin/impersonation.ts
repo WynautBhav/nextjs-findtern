@@ -6,6 +6,7 @@ import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { isHttps } from "@/lib/auth";
 import { ADMIN_STASH_COOKIE, type SessionData } from "@/lib/security/session";
+import { VIEW_COOKIE } from "@/lib/security/college-view";
 
 /**
  * "View as" plumbing. While an admin views as a user, the admin's own signed
@@ -38,6 +39,18 @@ export async function clearAdminStash(res: NextResponse) {
       "; ",
     ),
   );
+}
+
+/** The View-as college session in its own cookie (lib/security/college-view.ts), so the admin's ft_sid is never touched. */
+export async function setCollegeViewCookie(res: NextResponse, token: string, expMs: number) {
+  res.headers.append(
+    "Set-Cookie",
+    [`${VIEW_COOKIE}=${token}`, "Path=/", "HttpOnly", ...((await isHttps()) ? ["Secure"] : []), "SameSite=Lax", `Expires=${new Date(expMs).toUTCString()}`].join("; "),
+  );
+}
+
+export async function clearCollegeViewCookie(res: NextResponse) {
+  res.headers.append("Set-Cookie", [`${VIEW_COOKIE}=`, "Path=/", "HttpOnly", ...((await isHttps()) ? ["Secure"] : []), "SameSite=Lax", "Max-Age=0"].join("; "));
 }
 
 /** Restores the stashed admin session cookie verbatim. */

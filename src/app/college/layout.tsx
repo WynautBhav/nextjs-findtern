@@ -64,7 +64,8 @@ export default async function CollegeLayout({ children }: { children: React.Reac
       tabs={NAV[0].items.filter((i) => i.href !== "/college/master-data")}
       account={{ name: ctx.college.name, email: ctx.admin.email }}
       help={{ faqHref: "/faq", contactHref: "/contact?type=college", email: SITE.adminEmail }}
-      signOutTo="/login?as=college"
+      signOutTo={viewingAs ? `/admin/colleges/${ctx.college.id}` : "/login?as=college"}
+      signOutUrl={viewingAs ? "/api/admin/impersonate/stop" : undefined}
       initialCollapsed={(await cookies()).get(RAIL_COOKIE)?.value === "1"}
       rootCrumb={{ label: "Dashboard", href: "/college" }}
       // Record pages read "Drives", not "Drives / Details"; no back links needed.

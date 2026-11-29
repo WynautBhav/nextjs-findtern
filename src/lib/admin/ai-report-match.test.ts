@@ -110,3 +110,13 @@ test("names: order, case, accents, middle names", () => {
   assert.ok(!sameName("Ayush Verma", ayush), "one shared word is not enough for a two-word name");
   assert.ok(sameName("Ayush", { ...ayush, lastName: "" }), "a single-word name matches that word");
 });
+
+test("approval ticks: phone and email both agree -> approvable", async () => {
+  const { contactTicks } = await import("./ai-report-match.ts");
+  const cand = { phone: "+91 98290 12345", email: "Rohit@Example.com" };
+  assert.deepEqual(contactTicks({ phone: "919829012345", email: "rohit@example.com" }, cand), { phone: true, email: true, approvable: true });
+  assert.deepEqual(contactTicks({ phone: "9829012345", email: "other@example.com" }, cand), { phone: true, email: false, approvable: false });
+  assert.deepEqual(contactTicks({ phone: "9829099999", email: "rohit@example.com" }, cand), { phone: false, email: true, approvable: false });
+  assert.deepEqual(contactTicks({ phone: null, email: null }, cand), { phone: false, email: false, approvable: false });
+  assert.deepEqual(contactTicks({ phone: "9829012345", email: "rohit@example.com" }, undefined), { phone: false, email: false, approvable: false });
+});

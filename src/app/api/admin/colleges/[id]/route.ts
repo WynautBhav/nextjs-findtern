@@ -12,6 +12,7 @@ import { gstinStateError } from "@/lib/gst";
 import { isSafeLink } from "@/lib/safe-url";
 import { isUniqueViolation } from "@/lib/promo";
 import { getDb, schema } from "@/lib/db";
+import { tpoContactEdit } from "@/lib/college/tpo-contact";
 
 const bodySchema = z.object({
   name: z.string().trim().min(3).max(200).optional(),
@@ -24,6 +25,7 @@ const bodySchema = z.object({
   isActive: z.boolean().optional(),
   logoUrl: z.string().trim().url().max(500).refine((u) => isSafeLink(u), "Logo link must start with http:// or https://").nullable().optional(),
   emailDomains: z.array(z.string().trim().toLowerCase().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)).max(10).optional(),
+  ...tpoContactEdit,
 }).refine((d) => Object.values(d).some((v) => v !== undefined), "Nothing to change");
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -52,6 +54,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       isActive: schema.colleges.isActive,
       logoUrl: schema.colleges.logoUrl,
       emailDomains: schema.colleges.emailDomains,
+      tpoName: schema.colleges.tpoName,
+      tpoEmail: schema.colleges.tpoEmail,
+      tpoPhone: schema.colleges.tpoPhone,
     })
     .from(schema.colleges)
     .where(eq(schema.colleges.id, id))

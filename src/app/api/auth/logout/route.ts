@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { ADMIN_STASH_COOKIE, clearAdminStash, recordImpersonateStop } from "@/lib/admin/impersonation";
+import { ADMIN_STASH_COOKIE, clearAdminStash, clearCollegeViewCookie, recordImpersonateStop } from "@/lib/admin/impersonation";
+import { VIEW_COOKIE } from "@/lib/security/college-view";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { revokeSession } from "@/lib/account-status";
 import { getDb } from "@/lib/db";
@@ -39,7 +40,19 @@ export async function POST(req: Request) {
       await recordAdminAudit(getDb(), { adminId: stash.uid, action: "auth.admin_logout", targetType: "admin", targetId: stash.uid });
     }
   }
+  // An admin's View as college runs in another tab on its own cookie (lib/security/college-view.ts): signing the admin out
+  // ends it as well, so that tab cannot outlive the admin's own session.
+  const view = readSession(readCookie(req.headers.get("cookie"), VIEW_COOKIE));
+  if (view?.impersonator && session?.role === "admin" && view.impersonator.uid === session.uid) {
+    await recordImpersonateStop(view);
+    try {
+      await revokeSession(view.sid, view.exp);
+    } catch (e) {
+      console.error("logout: could not record the revoked View-as session", e);
+    }
+  }
   const res = NextResponse.json({ ok: true });
   await clearAdminStash(res);
+  await clearCollegeViewCookie(res);
   return withLogout(res);
 }

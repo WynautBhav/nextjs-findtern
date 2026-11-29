@@ -7,6 +7,7 @@ import { readSession, renewSession, type SessionData } from "@/lib/security/sess
 import { internUnlockState } from "@/lib/intern-unlock";
 import { jsonTextHasNul, urlHasNul } from "@/lib/security/nul-guard";
 import { lockEnabled, lockVerdict, lockedHref, needsLookup } from "@/lib/intern-lock";
+import { VIEW_HEADER, collegeViewCookieHeader } from "@/lib/security/college-view";
 
 /**
  * Runs before every signed-in page and API call. Four jobs:
@@ -41,6 +42,17 @@ export async function proxy(req: NextRequest) {
   if (isApi && /^(POST|PUT|PATCH|DELETE)$/.test(req.method) && /json/i.test(req.headers.get("content-type") ?? "")) {
     const text = await req.clone().text().catch(() => "");
     if (jsonTextHasNul(text)) return nulRefusal(true);
+  }
+
+  // Admin "View as college" (lib/security/college-view.ts): the portal runs on the ft_view session, the admin's ft_sid is
+  // left alone. Never renewed (it ends after an hour). The marker header only picks how Stop exits (see the stop route).
+  const viewCookie = collegeViewCookieHeader(pathname, req.headers.get("cookie"));
+  if (viewCookie) {
+    const headers = new Headers(req.headers);
+    headers.set("cookie", viewCookie);
+    headers.set(VIEW_HEADER, "college");
+    headers.set("x-ft-path", `${pathname}${search}`);
+    return NextResponse.next({ request: { headers } });
   }
 
   if (pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/api/admin")) {
@@ -178,6 +190,8 @@ export const config = {
     "/intern/:path*",
     "/employer",
     "/employer/:path*",
+    "/college",
+    "/college/:path*",
     // Every API call except the public and machine-to-machine ones.
     "/api/((?!auth/|webhooks/|cron/|website/|cms-image/|blog-image/|health).*)",
   ],

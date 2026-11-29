@@ -22,14 +22,13 @@ const p = (id: string, status: string, over: Record<string, unknown> = {}) => ({
 // One candidate: 2 internship offers (one accepted, one open) and 1 full-time offer (declined).
 const rows = [p("a", "accepted"), p("b", "sent"), p("c", "rejected", { offerDetails: ft })];
 
-test("candidate rollup: Full-time counts only the full-time offer, Internship only the internships", () => {
-  const [full] = candidateRollup(rows, "fulltime");
-  assert.deepEqual([full.received, full.won, full.lost, full.open], [1, 0, 1, 0]);
-  const [intern] = candidateRollup(rows, "internship");
-  assert.deepEqual([intern.received, intern.won, intern.lost, intern.open], [2, 1, 0, 1]);
-  assert.deepEqual(candidateRollup(rows, "")[0].received, 3);
+test("candidate rollup: Internship and Full-time columns split Received by offer type", () => {
+  const [c] = candidateRollup(rows);
+  assert.deepEqual([c.received, c.internship, c.fullTime, c.won, c.lost, c.open], [3, 2, 1, 1, 1, 1]);
 });
 
-test("candidate rollup: a candidate with no offer of the picked type drops out", () => {
-  assert.deepEqual(candidateRollup([p("a", "sent")], "fulltime"), []);
+test("candidate rollup: two candidates keep separate type counts", () => {
+  const out = candidateRollup([...rows, p("d", "sent", { internId: "i2", offerDetails: ft }), p("e", "sent", { internId: "i2", offerDetails: ft })]);
+  const two = out.find((c) => c.internId === "i2")!;
+  assert.deepEqual([two.received, two.internship, two.fullTime], [2, 0, 2]);
 });

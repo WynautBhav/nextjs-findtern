@@ -1,5 +1,5 @@
 import { proposalOutcome } from "../proposals.ts";
-import { proposalTypeOf, type PipelineType } from "./proposal-pipeline.ts";
+import { proposalTypeOf } from "./proposal-pipeline.ts";
 
 export type CandidateRollup = {
   internId: string;
@@ -7,6 +7,8 @@ export type CandidateRollup = {
   email: string | null;
   phone: string | null;
   received: number;
+  internship: number;
+  fullTime: number;
   won: number;
   lost: number;
   open: number;
@@ -28,16 +30,17 @@ type Source = {
 };
 
 /**
- * The By candidate rows: one per intern, counting only offers of `type` ("" = every offer), so a candidate with no
- * offer of that type is left out and Received / Accepted / Declined / Open all describe the same offers.
+ * The By candidate rows: one per intern over every offer, with Received split into Internship and Full-time
+ * (proposalTypeOf, the pipeline's one type rule) so internship + fullTime === received.
  */
-export function candidateRollup(proposals: Source[], type: PipelineType | ""): CandidateRollup[] {
+export function candidateRollup(proposals: Source[]): CandidateRollup[] {
   const byIntern = new Map<string, CandidateRollup>();
   for (const p of proposals) {
-    if (type && proposalTypeOf(p.offerDetails, p.currency) !== type) continue;
     const name = `${p.internFirstName ?? ""} ${p.internLastName ?? ""}`.trim() || p.internEmail || "Candidate";
-    const row = byIntern.get(p.internId) ?? { internId: p.internId, name, email: p.internEmail, phone: p.internPhone, received: 0, won: 0, lost: 0, open: 0, companies: [], last: null };
+    const row = byIntern.get(p.internId) ?? { internId: p.internId, name, email: p.internEmail, phone: p.internPhone, received: 0, internship: 0, fullTime: 0, won: 0, lost: 0, open: 0, companies: [], last: null };
     row.received += 1;
+    if (proposalTypeOf(p.offerDetails, p.currency) === "fulltime") row.fullTime += 1;
+    else row.internship += 1;
     row[proposalOutcome(p.status)] += 1;
     const company = p.companyName ?? "Company";
     if (!row.companies.includes(company)) row.companies.push(company);

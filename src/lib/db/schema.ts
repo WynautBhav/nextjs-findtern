@@ -1068,6 +1068,10 @@ export const colleges = pgTable("colleges", {
   bankName: text("bank_name"),
   bankAccountNumber: text("bank_account_number"),
   bankIfsc: text("bank_ifsc"),
+  /** Placement officer (TPO) contact: admin-only, asked when a college is added (lib/college/tpo-contact.ts). */
+  tpoName: text("tpo_name"),
+  tpoEmail: text("tpo_email"),
+  tpoPhone: text("tpo_phone"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => ({
   collegesSlugUnique: uniqueIndex("colleges_slug_unique").on(t.slug),

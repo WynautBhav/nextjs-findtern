@@ -155,3 +155,14 @@ export function matchHeader(header: ReportHeader, candidates: CandidateLite[]): 
   scored.sort((x, y) => Number(y.strong) - Number(x.strong) || y.reasons.length - x.reasons.length);
   return { status: "check", candidates: scored.map(({ id, reasons }) => ({ id, reasons })) };
 }
+
+/**
+ * The two ticks in the AI-report approval pop-up: does the PDF's phone (last 10 digits) and email agree with the
+ * candidate we hold? Approve is allowed only when both do (`approvable`).
+ */
+export function contactTicks(header: Pick<ReportHeader, "phone" | "email"> | undefined, cand: { phone: string; email: string } | undefined) {
+  const last10 = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "").slice(-10);
+  const phone = Boolean(header?.phone && cand && last10(header.phone).length === 10 && last10(header.phone) === last10(cand.phone));
+  const email = Boolean(header?.email && cand && header.email.trim().toLowerCase() === cand.email.trim().toLowerCase());
+  return { phone, email, approvable: phone && email };
+}

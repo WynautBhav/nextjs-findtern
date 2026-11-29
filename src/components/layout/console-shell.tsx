@@ -109,6 +109,7 @@ export function ConsoleShell({
   topActions,
   help,
   signOutTo,
+  signOutUrl = "/api/auth/logout",
   initialCollapsed = false,
   crumbLabels = {},
   crumbParents,
@@ -135,6 +136,8 @@ export function ConsoleShell({
   /** FAQ / contact / email links under the nav. Staff consoles leave it out. */
   help?: { faqHref: string; contactHref: string; email: string };
   signOutTo: string;
+  /** Where Sign out posts. An admin's View as college ends the view instead of signing the admin out. */
+  signOutUrl?: string;
   initialCollapsed?: boolean;
   crumbLabels?: Record<string, string>;
   /** Detail-page parent segments → the list they belong to; ids are then dropped. */
@@ -183,7 +186,7 @@ export function ConsoleShell({
   }
 
   async function signOut() {
-    const res = await csrfFetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+    const res = await csrfFetch(signOutUrl, { method: "POST" }).catch(() => null);
     if (!res?.ok) {
       window.alert("Sign out didn't go through. Check your connection and try again.");
       return;

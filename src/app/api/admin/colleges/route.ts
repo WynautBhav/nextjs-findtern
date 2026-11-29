@@ -13,6 +13,7 @@ import { GSTIN_FORMAT, GSTIN_HINT } from "@/lib/gstin";
 import { gstinStateError } from "@/lib/gst";
 import { isSafeLink } from "@/lib/safe-url";
 import { slugify } from "@/lib/college/slug";
+import { tpoContactFields } from "@/lib/college/tpo-contact";
 
 const bodySchema = z.object({
   name: z.string().trim().min(3).max(200),
@@ -24,6 +25,10 @@ const bodySchema = z.object({
   logoUrl: z.string().trim().url().max(500).refine((u) => isSafeLink(u), "Logo link must start with http:// or https://").optional().or(z.literal("")),
   isPartner: z.boolean().default(true),
   showOnWebsite: z.boolean().default(false),
+  // The admin form always sends these (required there); optional here so scripts and e2e fixtures still work.
+  tpoName: tpoContactFields.tpoName.optional(),
+  tpoEmail: tpoContactFields.tpoEmail.optional(),
+  tpoPhone: tpoContactFields.tpoPhone.optional(),
 });
 
 /** Add a college (usually a new partner). Students can pick it at once. */
@@ -66,6 +71,9 @@ export async function POST(req: Request) {
       logoUrl: d.logoUrl || null,
       isPartner: d.isPartner,
       showOnWebsite: d.showOnWebsite,
+      tpoName: d.tpoName ?? null,
+      tpoEmail: d.tpoEmail ?? null,
+      tpoPhone: d.tpoPhone ?? null,
     })
     .onConflictDoNothing({ target: schema.colleges.aisheCode, where: sql`${schema.colleges.aisheCode} is not null` })
     .returning({ id: schema.colleges.id })));

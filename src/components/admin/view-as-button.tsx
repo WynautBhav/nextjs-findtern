@@ -28,6 +28,9 @@ export function ViewAsButton({
   async function start() {
     setBusy(true);
     setError(null);
+    // A college opens in a new tab (opened now, inside the click, so no pop-up blocker stops it); this admin tab stays put.
+    const tab = targetType === "college" ? window.open("", "_blank") : null;
+    if (tab) tab.opener = null;
     try {
       const res = await csrfFetch("/api/admin/impersonate", {
         method: "POST",
@@ -36,8 +39,15 @@ export function ViewAsButton({
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Could not start View as");
+      if (body.newTab) {
+        if (tab) tab.location.href = body.redirect;
+        else window.open(body.redirect, "_blank", "noopener");
+        setBusy(false);
+        return;
+      }
       window.location.assign(body.redirect);
     } catch (e) {
+      tab?.close();
       setError(e instanceof Error ? e.message : "Could not start View as");
       setBusy(false);
     }

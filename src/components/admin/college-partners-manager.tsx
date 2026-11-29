@@ -50,6 +50,9 @@ export function AddCollegeForm({ onDone }: { onDone?: () => void } = {}) {
           emailDomains: String(f.get("domains") ?? "").split(/[\s,]+/).map((d) => d.replace(/^@/, "")).filter(Boolean),
           isPartner: true,
           showOnWebsite: f.get("website") === "on",
+          tpoName: f.get("tpoName"),
+          tpoEmail: f.get("tpoEmail"),
+          tpoPhone: f.get("tpoPhone"),
         });
         setBusy(false);
         if (!r.ok) {
@@ -85,6 +88,21 @@ export function AddCollegeForm({ onDone }: { onDone?: () => void } = {}) {
         <span className="text-sm font-medium text-foreground">Student email domains</span>
         <input name="domains" className={cn(input, "mt-1")} placeholder="jklu.edu.in" />
       </label>
+      <fieldset className="grid gap-3 md:col-span-2 md:grid-cols-3">
+        <legend className="mb-1 text-sm font-semibold text-foreground">Placement officer (TPO)</legend>
+        <label>
+          <span className="text-sm font-medium text-foreground">Name</span>
+          <input name="tpoName" required minLength={2} autoComplete="off" className={cn(input, "mt-1")} />
+        </label>
+        <label>
+          <span className="text-sm font-medium text-foreground">Email</span>
+          <input name="tpoEmail" type="email" required autoComplete="off" className={cn(input, "mt-1")} placeholder="tpo@college.edu.in" />
+        </label>
+        <label>
+          <span className="text-sm font-medium text-foreground">Phone</span>
+          <input name="tpoPhone" type="tel" inputMode="numeric" required maxLength={10} pattern="[6-9][0-9]{9}" title="10-digit Indian mobile" autoComplete="off" className={cn(input, "mt-1")} placeholder="9829012345" />
+        </label>
+      </fieldset>
       <label className="flex min-h-11 items-center gap-2 text-sm text-foreground md:col-span-2">
         <input type="checkbox" name="website" className="size-4 accent-brand-700" /> Show in the website&apos;s College partners strip
       </label>
@@ -273,7 +291,7 @@ export function CollegeLogins({ collegeId, officers, hasPaidBatch, canEdit }: { 
  * change name, city and AISHE code (the directory import owns the rest), so those three are
  * read-only for a non-partner and only state and GSTIN are sent.
  */
-export function CollegeDetailsForm({ college, canEdit }: { college: { id: string; name: string; city: string | null; state: string | null; gstin: string | null; aisheCode: string | null; isPartner: boolean; logoUrl: string | null; emailDomains: string[] }; canEdit: boolean }) {
+export function CollegeDetailsForm({ college, canEdit }: { college: { id: string; name: string; city: string | null; state: string | null; gstin: string | null; aisheCode: string | null; isPartner: boolean; logoUrl: string | null; emailDomains: string[]; tpoName: string | null; tpoEmail: string | null; tpoPhone: string | null }; canEdit: boolean }) {
   const router = useRouter();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -290,9 +308,11 @@ export function CollegeDetailsForm({ college, canEdit }: { college: { id: string
         if (bad) return setMsg({ ok: false, text: bad });
         setBusy(true);
         setMsg(null);
+        const blank = (k: string) => String(f.get(k) ?? "").trim() || null;
+        const tpo = { tpoName: blank("tpoName"), tpoEmail: blank("tpoEmail"), tpoPhone: blank("tpoPhone") };
         const body = locked
-          ? { state: state || null, gstin: gstin || null }
-          : {
+          ? { state: state || null, gstin: gstin || null, ...tpo }
+          : { ...tpo,
               name: f.get("name"), city: f.get("city"), state: state || null, gstin: gstin || null, aisheCode: String(f.get("aishe") ?? "").trim() || null,
               logoUrl: String(f.get("logo") ?? "").trim() || null,
               emailDomains: String(f.get("domains") ?? "").split(/[\s,;]+/).map((d) => d.trim().toLowerCase().replace(/^@/, "")).filter(Boolean),
@@ -335,6 +355,21 @@ export function CollegeDetailsForm({ college, canEdit }: { college: { id: string
           <input name="domains" placeholder="college.edu.in, students.college.edu.in" defaultValue={college.emailDomains.join(", ")} disabled={!canEdit || locked} className={cn(input, "mt-1")} />
           <span className="mt-1 block text-sm text-text-subtle">Students who already have a Findtern account on one of these domains are offered to the placement officer to accept.</span>
         </label>
+        <fieldset className="grid gap-3 md:col-span-2 md:grid-cols-3">
+          <legend className="mb-1 text-sm font-semibold text-foreground">Placement officer (TPO)</legend>
+          <label>
+            <span className="text-sm font-medium text-foreground">Name</span>
+            <input name="tpoName" defaultValue={college.tpoName ?? ""} disabled={!canEdit} autoComplete="off" className={cn(input, "mt-1")} />
+          </label>
+          <label>
+            <span className="text-sm font-medium text-foreground">Email</span>
+            <input name="tpoEmail" type="email" defaultValue={college.tpoEmail ?? ""} disabled={!canEdit} autoComplete="off" className={cn(input, "mt-1")} />
+          </label>
+          <label>
+            <span className="text-sm font-medium text-foreground">Phone</span>
+            <input name="tpoPhone" type="tel" inputMode="numeric" maxLength={10} pattern="[6-9][0-9]{9}" title="10-digit Indian mobile" defaultValue={college.tpoPhone ?? ""} disabled={!canEdit} autoComplete="off" className={cn(input, "mt-1")} />
+          </label>
+        </fieldset>
       </div>
       <p className="text-sm text-text-subtle">
         State and GSTIN print on the seat invoice and decide CGST + SGST or IGST.

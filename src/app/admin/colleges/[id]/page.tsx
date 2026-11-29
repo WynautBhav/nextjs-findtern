@@ -139,6 +139,16 @@ export default async function AdminCollegePage({
               <InfoRow label="AISHE code">{college.aisheCode ?? "-"}</InfoRow>
               <InfoRow label="Place">{place || "-"}</InfoRow>
               <InfoRow label="GSTIN">{college.gstin ?? "-"}</InfoRow>
+              <InfoRow label="TPO">
+                {college.tpoName || college.tpoEmail || college.tpoPhone ? (
+                  <span className="block [overflow-wrap:anywhere]">
+                    {college.tpoName ?? "-"}
+                    <span className="block text-text-subtle">{[college.tpoEmail, college.tpoPhone ? `+91 ${college.tpoPhone}` : null].filter(Boolean).join(" · ")}</span>
+                  </span>
+                ) : (
+                  "Not added"
+                )}
+              </InfoRow>
               <InfoRow label="Student email domains">{college.emailDomains.length ? college.emailDomains.map((d) => `@${d}`).join(", ") : "-"}</InfoRow>
             </InfoList>
             <CollegeSwitches college={{ id, name: college.name, isPartner: college.isPartner, showOnWebsite: college.showOnWebsite, isActive: college.isActive }} canEdit={canEdit} />
@@ -221,7 +231,7 @@ export default async function AdminCollegePage({
         <Panel>
           <PanelHeader title="Details" description="How the college is named and billed." />
           <PanelBody>
-            <CollegeDetailsForm college={{ id, name: college.name, city: college.city, state: college.state, gstin: college.gstin, aisheCode: college.aisheCode, isPartner: college.isPartner, logoUrl: college.logoUrl, emailDomains: college.emailDomains }} canEdit={canEdit} />
+            <CollegeDetailsForm college={{ id, name: college.name, city: college.city, state: college.state, gstin: college.gstin, aisheCode: college.aisheCode, isPartner: college.isPartner, logoUrl: college.logoUrl, emailDomains: college.emailDomains, tpoName: college.tpoName, tpoEmail: college.tpoEmail, tpoPhone: college.tpoPhone }} canEdit={canEdit} />
           </PanelBody>
         </Panel>
       ) : null}

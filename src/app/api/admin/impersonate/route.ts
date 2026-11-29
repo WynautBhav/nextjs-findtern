@@ -4,11 +4,11 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
-import { withSession } from "@/lib/auth";
-import { canViewAs, stashAdminCookie } from "@/lib/admin/impersonation";
+import { isHttps, withSession } from "@/lib/auth";
+import { canViewAs, setCollegeViewCookie, stashAdminCookie } from "@/lib/admin/impersonation";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
-import { readSession } from "@/lib/security/session";
+import { createSession, readSession } from "@/lib/security/session";
 
 const bodySchema = z.object({
   targetType: z.enum(["intern", "employer", "college"]),
@@ -76,9 +76,17 @@ export async function POST(req: Request) {
     meta: { adminEmail: guard.session.email, targetEmail: email, ...(collegeName !== null ? { collegeId: targetId, collegeName } : {}) },
   }, { strict: true });
 
+  // A college opens in its own tab on its own cookie: the admin stays signed in here (lib/security/college-view.ts).
+  if (targetType === "college") {
+    const view = createSession({ uid: targetId, role: "college", email, impersonator: { uid: guard.session.uid, email: guard.session.email }, secure: await isHttps() });
+    const res = NextResponse.json({ ok: true, redirect: "/college", newTab: true });
+    await setCollegeViewCookie(res, view.cookie.split(";")[0].slice("ft_sid=".length), view.data.exp);
+    return res;
+  }
+
   const res = NextResponse.json({
     ok: true,
-    redirect: targetType === "intern" ? "/intern/dashboard" : targetType === "college" ? "/college" : "/employer/dashboard",
+    redirect: targetType === "intern" ? "/intern/dashboard" : "/employer/dashboard",
   });
   await stashAdminCookie(res, adminToken, adminSession.exp);
   return withSession(res, {

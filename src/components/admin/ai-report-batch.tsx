@@ -2,15 +2,17 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { ExternalLink, Upload, X } from "lucide-react";
+import { Check, ExternalLink, Upload, X } from "lucide-react";
 
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import {
+  contactTicks,
   parseReportHeader,
   type ReportHeader,
 } from "@/lib/admin/ai-report-match";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { Leak } from "@/lib/admin/ai-report/redact";
 import { csrfFetch } from "@/lib/client-fetch";
 import { cn } from "@/lib/utils";
@@ -120,6 +122,9 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [search, setSearch] = useState<Record<string, string>>({});
+  // The approval pop-up: opens once a batch has been matched; ticked rows are approved together.
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
 
   const patch = (key: string, p: Partial<Row>) =>
     setRows((all) => all.map((r) => (r.key === key ? { ...r, ...p } : r)));
@@ -196,6 +201,7 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
         internId: m.internId,
         candidates: m.candidates,
       });
+    setReviewOpen(true);
   }
 
   async function lookUp(key: string) {
@@ -308,13 +314,27 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
     if (seen.has(r.internId)) dupes.add(r.key);
     seen.add(r.internId);
   }
-  const publishable = rows.filter(
-    (r) =>
-      r.internId &&
-      (r.step === "ready" || r.step === "error") &&
-      !dupes.has(r.key) &&
-      (!r.leaks?.length || r.allowLeaks),
-  );
+  // Phone and email on the PDF must both agree with the chosen candidate (the two green ticks) before a report can go out.
+  const ticksOf = (r: Row) =>
+    contactTicks(r.header, r.candidates.find((c) => c.id === r.internId));
+  const canApprove = (r: Row) =>
+    Boolean(r.internId) &&
+    (r.step === "ready" || r.step === "error") &&
+    !dupes.has(r.key) &&
+    (!r.leaks?.length || r.allowLeaks) &&
+    ticksOf(r).approvable;
+  const publishable = rows.filter(canApprove);
+  const pickedRows = publishable.filter((r) => picked.has(r.key));
+  const allPicked =
+    publishable.length > 0 && pickedRows.length === publishable.length;
+
+  async function approve(keys: string[]) {
+    setBusy(true);
+    setNotice(null);
+    for (const k of keys) await publish(k);
+    setPicked(new Set());
+    setBusy(false);
+  }
   const done = rows.filter((r) => r.step === "done");
 
   async function publishAll() {
@@ -422,6 +442,13 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
             description={`${rows.length} report${rows.length === 1 ? "" : "s"} · ${done.length} published`}
             action={
               <>
+                <button
+                  type="button"
+                  onClick={() => setReviewOpen(true)}
+                  className={buttonClass({ variant: "outline", size: "sm" })}
+                >
+                  Review & approve
+                </button>
                 {done.length > 0 ? (
                   <button
                     type="button"
@@ -635,10 +662,7 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
                         Preview
                       </button>
                     ) : null}
-                    {r.step === "ready" &&
-                    r.internId &&
-                    !blocked &&
-                    (!r.leaks?.length || r.allowLeaks) ? (
+                    {r.step === "ready" && canApprove(r) ? (
                       <button
                         type="button"
                         disabled={busy || !driveReady}
@@ -651,7 +675,7 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
                         Publish
                       </button>
                     ) : null}
-                    {r.step === "error" && r.internId ? (
+                    {r.step === "error" && canApprove(r) ? (
                       <button
                         type="button"
                         disabled={busy || !driveReady}
@@ -683,6 +707,122 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
           </ul>
         </Panel>
       ) : null}
+
+      <Dialog open={reviewOpen && rows.length > 0} onOpenChange={setReviewOpen}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>Approve reports</DialogTitle>
+            <DialogDescription>
+              Phone and email from each PDF are checked against the candidate on Findtern. Only rows with both ticks can be approved.
+            </DialogDescription>
+          </DialogHeader>
+          {!driveReady ? (
+            <p role="status" className="text-sm text-danger">Connect Google Drive in Settings to approve.</p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-foreground has-[:disabled]:cursor-default has-[:disabled]:text-ink-500">
+              <input
+                type="checkbox"
+                checked={allPicked}
+                disabled={busy || publishable.length === 0}
+                onChange={(e) =>
+                  setPicked(e.target.checked ? new Set(publishable.map((r) => r.key)) : new Set())
+                }
+                className="size-4 accent-brand-700"
+              />
+              Select all ({publishable.length})
+            </label>
+            <button
+              type="button"
+              disabled={busy || !driveReady || pickedRows.length === 0}
+              onClick={() => void approve(pickedRows.map((r) => r.key))}
+              className={buttonClass({ variant: "primary", size: "sm", className: "disabled:opacity-50" })}
+            >
+              {busy ? "Approving…" : `Approve selected${pickedRows.length ? ` (${pickedRows.length})` : ""}`}
+            </button>
+          </div>
+          <ul className="divide-y divide-border">
+            {rows.map((r) => {
+              const cand = r.candidates.find((c) => c.id === r.internId);
+              const t = ticksOf(r);
+              const ok = canApprove(r);
+              const reason = r.step === "reading"
+                ? "Reading…"
+                : r.step === "working"
+                  ? (r.note ?? "Working…")
+                  : r.step === "done"
+                    ? "Published"
+                    : !r.internId
+                      ? "No candidate matched"
+                      : dupes.has(r.key)
+                        ? "Same candidate as another file"
+                        : r.leaks?.length && !r.allowLeaks
+                          ? "Needs a look below"
+                          : !t.approvable
+                            ? !t.phone && !t.email
+                              ? "Phone and email don't match"
+                              : !t.phone
+                                ? "Phone doesn't match"
+                                : "Email doesn't match"
+                            : null;
+              return (
+                <li key={r.key} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 py-3 md:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_6.5rem] md:items-center">
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${cand?.name ?? r.header?.name ?? r.file.name}`}
+                    checked={picked.has(r.key) && ok}
+                    disabled={!ok || busy}
+                    onChange={(e) =>
+                      setPicked((s) => {
+                        const n = new Set(s);
+                        if (e.target.checked) n.add(r.key);
+                        else n.delete(r.key);
+                        return n;
+                      })
+                    }
+                    className="mt-1 size-4 accent-brand-700 md:mt-0"
+                  />
+                  <div className="min-w-0 text-sm">
+                    <p className="truncate font-medium text-foreground">{cand?.name ?? r.header?.name ?? "Unknown"}</p>
+                    <p className="truncate text-ink-600" title={r.file.name}>{r.file.name}</p>
+                    {reason ? <p className={cn("mt-0.5", r.step === "done" ? "text-success" : "text-ink-600")}>{reason}</p> : null}
+                  </div>
+                  <Tick ok={t.phone} label="Phone" value={cand?.phone ?? (r.header?.phone ? `+${r.header.phone}` : null)} />
+                  <Tick ok={t.email} label="Email" value={cand?.email ?? r.header?.email ?? null} />
+                  <div className="col-start-2 flex items-center md:col-start-auto md:justify-end">
+                    {r.step !== "done" ? (
+                      <button
+                        type="button"
+                        disabled={!ok || busy || !driveReady}
+                        onClick={() => void approve([r.key])}
+                        className={buttonClass({ variant: "outline", size: "sm", className: "disabled:opacity-40" })}
+                      >
+                        Approve
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </DialogContent>
+      </Dialog>
     </div>
+  );
+}
+
+/** One contact check in the approval pop-up: the value we hold, with a green tick when the PDF agrees. */
+function Tick({ ok, label, value }: { ok: boolean; label: string; value: string | null }) {
+  return (
+    <p className="col-start-2 flex min-w-0 items-center gap-2 text-sm md:col-start-auto">
+      <span
+        className={cn("inline-flex size-5 shrink-0 items-center justify-center rounded-full", ok ? "bg-success text-white" : "bg-ink-100 text-ink-600")}
+        aria-hidden
+      >
+        {ok ? <Check className="size-3.5" strokeWidth={3} /> : <X className="size-3" />}
+      </span>
+      <span className="sr-only">{label} {ok ? "matches" : "does not match"}:</span>
+      <span className={cn("truncate", ok ? "text-foreground" : "text-ink-600")} title={value ?? undefined}>{value ?? `No ${label.toLowerCase()}`}</span>
+    </p>
   );
 }
