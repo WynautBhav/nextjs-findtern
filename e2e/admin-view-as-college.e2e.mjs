@@ -17,6 +17,8 @@ const DB = process.env.E2E_DATABASE_URL;
 const PASSWORD = "Findtern@2026";
 if (!DB || !/@(127\.0\.0\.1|localhost):5549\d\//.test(DB)) throw new Error("E2E_DATABASE_URL must be a scratch Postgres on 127.0.0.1:5549x");
 
+const NO_DRIVE = "00000000-0000-0000-0000-000000000000";
+
 let browser, ctx, page, db;
 
 /** A same-origin write exactly as csrfFetch sends it. */
@@ -26,6 +28,14 @@ const write = (method, path, body) =>
     const res = await fetch(path, { method, headers: { "content-type": "application/json", ...(csrf ? { "x-csrf-token": csrf } : {}) }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, body: await res.json().catch(() => ({})) };
   }, { method, path, body });
+
+/** A same-origin upload exactly as the college logo picker sends it: raw bytes, kind in a header, CSRF echoed. */
+const upload = (kind) =>
+  page.evaluate(async (kind) => {
+    const csrf = document.cookie.match(/(?:^|;\s*)ft_csrf=([^;]+)/)?.[1];
+    const res = await fetch("/api/uploads", { method: "POST", headers: { "content-type": "image/png", "x-document-kind": kind, ...(csrf ? { "x-csrf-token": csrf } : {}) }, body: new Uint8Array([137, 80, 78, 71]) });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  }, kind);
 
 async function adminLogin() {
   await page.goto(`${BASE}/admin/login`, { waitUntil: "domcontentloaded" });
@@ -100,12 +110,21 @@ test("writes from the page are refused server-side (read-only), including bank, 
     ["POST", "/api/college/companies/export", {}],
     ["POST", "/api/terms/accept", {}],
     ["POST", "/api/presence/heartbeat", {}],
+    // The guard runs before the drive is looked up, so any id proves the refusal.
+    ["PATCH", `/api/college/drives/${NO_DRIVE}`, { title: "X" }],
+    ["POST", `/api/college/drives/${NO_DRIVE}/link`, {}],
+    ["DELETE", `/api/college/drives/${NO_DRIVE}/link`],
+    ["POST", `/api/college/drives/${NO_DRIVE}/invites`, { emails: ["a@x.in"] }],
   ];
   for (const [m, p, b] of attempts) {
     const r = await write(m, p, b);
     assert.equal(r.status, 403, `${m} ${p} -> ${r.status} ${JSON.stringify(r.body)}`);
     assert.match(String(r.body.error), /Read-only/, `${m} ${p}`);
   }
+  // Uploads (a college logo is the one college upload kind): refused before the file is read.
+  const up = await upload("college_logo");
+  assert.equal(up.status, 403, `POST /api/uploads -> ${up.status} ${JSON.stringify(up.body)}`);
+  assert.match(String(up.body.error), /Read-only/, "POST /api/uploads");
   // Reads still work.
   const dash = await page.evaluate(async () => (await fetch("/api/college/drive-dashboard")).status);
   assert.equal(dash, 200);
@@ -168,7 +187,7 @@ test("a non-super admin (even with colleges access) sees no button and is refuse
   }
 });
 
-test("an officer's own portal is unchanged: no banner, writes allowed to reach their handler", async () => {
+test("an officer's own portal is unchanged: no banner, and a real write goes through", async () => {
   const octx = await browser.newContext();
   const op = await octx.newPage();
   await op.goto(`${BASE}/login?as=college`, { waitUntil: "domcontentloaded" });
@@ -177,5 +196,113 @@ test("an officer's own portal is unchanged: no banner, writes allowed to reach t
   await op.goto(`${BASE}/college`, { waitUntil: "domcontentloaded" });
   assert.equal(await op.getByText(/you are viewing .* as an admin/).count(), 0);
   assert.equal(await op.locator("button[disabled][title^='Read-only']").count(), 0);
+  // A real, harmless write: the heartbeat upserts the officer's own presence row. It is the same route View as refuses with 403.
+  const [officer] = (await db.query("select id from college_admins where email = 'tpo@jklu.edu.in'")).rows;
+  await db.query("delete from user_presence where user_id = $1", [officer.id]);
+  const hb = await op.evaluate(async () => {
+    const csrf = document.cookie.match(/(?:^|;\s*)ft_csrf=([^;]+)/)?.[1];
+    const res = await fetch("/api/presence/heartbeat", { method: "POST", headers: { "content-type": "application/json", ...(csrf ? { "x-csrf-token": csrf } : {}) }, body: "{}" });
+    return { status: res.status, body: await res.json().catch(() => ({})) };
+  });
+  assert.equal(hb.status, 200, JSON.stringify(hb.body));
+  const seen = (await db.query("select count(*)::int c from user_presence where user_id = $1", [officer.id])).rows[0].c;
+  assert.equal(seen, 1, "the officer's heartbeat was written");
   await octx.close();
+});
+
+// ---- The View-as session lives only as long as the admin who started it, and Stop / Sign out end it server-side ----
+
+const cookieValue = async (c, name) => (await c.cookies()).find((k) => k.name === name)?.value;
+const asCookie = (value) => [{ name: "ft_sid", value, url: BASE }];
+
+/** Sign `email` in as an admin in a fresh context, start View as on the JKLU college through the API, return the pieces. */
+async function startViewAs(email) {
+  const c = await browser.newContext();
+  const pg = await c.newPage();
+  await pg.goto(`${BASE}/admin/login`, { waitUntil: "domcontentloaded" });
+  const st = await pg.evaluate(async ({ email, pw }) => (await fetch("/api/auth/admin/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: pw }) })).status, { email, pw: PASSWORD });
+  assert.equal(st, 200);
+  const [jklu] = (await db.query("select id from colleges where name = 'JK Lakshmipat University'")).rows;
+  const post = (path, body) =>
+    pg.evaluate(async ({ path, body }) => {
+      const csrf = document.cookie.match(/(?:^|;\s*)ft_csrf=([^;]+)/)?.[1];
+      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json", ...(csrf ? { "x-csrf-token": csrf } : {}) }, body: JSON.stringify(body) });
+      return { status: res.status, body: await res.json().catch(() => ({})) };
+    }, { path, body });
+  const adminSid = await cookieValue(c, "ft_sid");
+  const start = await post("/api/admin/impersonate", { targetType: "college", targetId: jklu.id });
+  assert.equal(start.status, 200, JSON.stringify(start.body));
+  return { c, pg, post, jklu, adminSid, viewSid: await cookieValue(c, "ft_sid"), stash: await cookieValue(c, "ft_admin_sid") };
+}
+
+/** Status of a college API read with only this ft_sid, in a clean context. */
+async function collegeReadWith(sid) {
+  const c = await browser.newContext();
+  try {
+    await c.addCookies(asCookie(sid));
+    return (await c.request.get(`${BASE}/api/college/drive-dashboard`, { maxRedirects: 0 })).status();
+  } finally {
+    await c.close();
+  }
+}
+
+test("Stop ends the View-as session server-side: a copy of its cookie stops working at once", async () => {
+  const v = await startViewAs("admin@findtern.dev");
+  try {
+    assert.ok(v.viewSid && v.viewSid !== v.adminSid, "a distinct View-as session");
+    assert.equal(await collegeReadWith(v.viewSid), 200, "the View-as cookie works while viewing");
+    const stop = await v.post("/api/admin/impersonate/stop", {});
+    assert.equal(stop.status, 200, JSON.stringify(stop.body));
+    assert.equal(await collegeReadWith(v.viewSid), 401, "after Stop the copied View-as cookie is dead");
+    const revoked = (await db.query("select count(*)::int c from revoked_sessions")).rows[0].c;
+    assert.ok(revoked >= 1);
+  } finally {
+    await v.c.close();
+  }
+});
+
+test("Sign out while viewing as writes impersonate.stop and signs the admin out for real (stashed token revoked)", async () => {
+  const v = await startViewAs("admin@findtern.dev");
+  try {
+    const before = (await db.query("select count(*)::int c from admin_audit_log where action = 'impersonate.stop' and target_id = $1", [v.jklu.id])).rows[0].c;
+    const out = await v.post("/api/auth/logout", {});
+    assert.equal(out.status, 200, JSON.stringify(out.body));
+    const after = (await db.query("select count(*)::int c from admin_audit_log where action = 'impersonate.stop' and target_id = $1", [v.jklu.id])).rows[0].c;
+    assert.equal(after, before + 1, "sign out closes the View-as in the admin trail");
+    assert.equal(await v.pg.context().cookies().then((cs) => cs.find((k) => k.name === "ft_admin_sid")?.value), undefined, "the stash cookie is cleared");
+    assert.equal(await collegeReadWith(v.viewSid), 401, "the View-as cookie is dead");
+    // The admin's own token (the one that sat in the stash) is revoked, not just forgotten by the browser.
+    const c = await browser.newContext();
+    await c.addCookies(asCookie(v.stash));
+    const r = await c.request.get(`${BASE}/admin/colleges`, { maxRedirects: 0 });
+    assert.ok(r.status() >= 300 && r.status() < 400, `admin page with the old stashed token -> ${r.status()}`);
+    assert.match(r.headers().location ?? "", /\/admin\/login/);
+    await c.close();
+  } finally {
+    await v.c.close();
+  }
+});
+
+test("a View-as session ends when its admin is demoted or removed (re-checked on every request)", async () => {
+  const TAG = "vac-e2e-sa";
+  const email = `${TAG}@findtern.dev`;
+  const [sa] = (await db.query("select role from admins where email = 'admin@findtern.dev'")).rows;
+  await db.query("insert into admins (email, password, name, role) select $1, password, $1, role from admins where email = 'admin@findtern.dev' on conflict do nothing", [email]);
+  try {
+    // Demoted: no longer a super admin.
+    let v = await startViewAs(email);
+    assert.equal(await collegeReadWith(v.viewSid), 200);
+    await db.query("update admins set role = 'nobody' where email = $1", [email]);
+    assert.equal(await collegeReadWith(v.viewSid), 401, "a demoted admin's View-as is refused on the very next request");
+    await v.c.close();
+    // Removed.
+    await db.query("update admins set role = $2 where email = $1", [email, sa.role]);
+    v = await startViewAs(email);
+    assert.equal(await collegeReadWith(v.viewSid), 200);
+    await db.query("delete from admins where email = $1", [email]);
+    assert.equal(await collegeReadWith(v.viewSid), 401, "a removed admin's View-as is refused");
+    await v.c.close();
+  } finally {
+    await db.query("delete from admins where email = $1", [email]);
+  }
 });
