@@ -14,8 +14,9 @@ export type AuditEntry = {
 /** Every action written anywhere → its human label. A test fails if a written action is missing here. */
 export const AUDIT_ACTIONS = {
   "account.update": "Changed own account details",
-  "impersonate.start": "Started viewing as a user",
-  "impersonate.stop": "Stopped viewing as a user",
+  "impersonate.start": "Started viewing as a user, company or college",
+  "impersonate.stop": "Stopped viewing as a user, company or college",
+  "impersonate.college_artifact": "Opened a student's AI interview recording or report while viewing as a college",
   "export.interns": "Exported candidates",
   "export.audit_log": "Exported the audit log",
   "export.users": "Exported registered users",

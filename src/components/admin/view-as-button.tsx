@@ -16,7 +16,7 @@ export function ViewAsButton({
   label = "View as",
   appearance = "button",
 }: {
-  targetType: "intern" | "employer";
+  targetType: "intern" | "employer" | "college";
   targetId: string;
   label?: string;
   /** "tile" is the 44px icon tile on the record card; its accessible name is still `label`. */
@@ -60,7 +60,7 @@ export function ViewAsButton({
         type="button"
         onClick={start}
         disabled={busy}
-        title="Browse their dashboard read-only, with names and contacts unmasked"
+        title={targetType === "college" ? "Open the whole college portal exactly as the college sees it, read-only" : "Browse their dashboard read-only, with names and contacts unmasked"}
         className={cn(buttonClass({ variant: "outline" }), ADMIN_PILL_SECONDARY)}
       >
         {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Eye className="size-4" aria-hidden />}

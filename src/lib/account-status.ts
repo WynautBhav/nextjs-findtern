@@ -97,7 +97,7 @@ export type SessionFacts = {
   workExempt: boolean;
 };
 
-export async function loadSessionFacts(role: string, uid: string, sid: string | undefined): Promise<SessionFacts> {
+export async function loadSessionFacts(role: string, uid: string, sid: string | undefined, viewAs = false): Promise<SessionFacts> {
   const revoked = sid
     ? sql<boolean>`exists (select 1 from ${schema.revokedSessions} where ${schema.revokedSessions.sid} = ${sid})`
     : sql<boolean>`false`;
@@ -105,6 +105,11 @@ export async function loadSessionFacts(role: string, uid: string, sid: string | 
   if (role === "admin") {
     const [row] = await db.select({ password: schema.admins.password, revoked }).from(schema.admins).where(eq(schema.admins.id, uid)).limit(1);
     return { revoked: Boolean(row?.revoked), active: Boolean(row), pv: row ? passwordVersion(row.password) : null, held: false, workExempt: false };
+  }
+  if (role === "college" && viewAs) {
+    // An admin's "View as college": the session's uid is the college's id (no officer needed, an inactive college is still viewable).
+    const [row] = await db.select({ id: schema.colleges.id, revoked }).from(schema.colleges).where(eq(schema.colleges.id, uid)).limit(1);
+    return { revoked: Boolean(row?.revoked), active: Boolean(row), pv: null, held: false, workExempt: false };
   }
   if (role === "college") {
     // A placement officer is locked out when either they or their college is switched off.

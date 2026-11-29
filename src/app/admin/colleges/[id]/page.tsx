@@ -14,6 +14,8 @@ import { CollegeWalletPanel } from "@/components/admin/college-wallet-panel";
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
 import { InfoList, InfoRow, RecordLayout } from "@/components/admin/record-layout";
 import { StatusBadge } from "@/components/admin/status-badge";
+import { ViewAsButton } from "@/components/admin/view-as-button";
+import { canViewAs } from "@/lib/admin/impersonation";
 import { flattenParams, toQueryString } from "@/lib/admin/params";
 import { allows, canWrite } from "@/lib/admin/permissions";
 import { maskTail } from "@/lib/admin/identity-mask";
@@ -47,7 +49,9 @@ export default async function AdminCollegePage({
   const { id } = await params;
   const query = flattenParams(await searchParams);
   const tab: Tab = (TABS as readonly string[]).includes(query.tab ?? "") ? (query.tab as Tab) : "drives";
-  const perms = (await getSession())?.permissions;
+  const session = await getSession();
+  const perms = session?.permissions;
+  const viewAs = await canViewAs(session?.uid, perms);
   const canEdit = canWrite(perms, "/admin/colleges");
   const canMoney = allows(perms, ["transactions:write"]);
   const canDrives = canWrite(perms, "/api/admin/drive-orders");
@@ -116,6 +120,7 @@ export default async function AdminCollegePage({
       }
       backHref="/admin/colleges"
       backLabel="All colleges"
+      actions={viewAs ? <ViewAsButton targetType="college" targetId={id} label="View as college" /> : null}
       left={
         <Panel>
           <PanelBody className="space-y-5">

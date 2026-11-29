@@ -133,7 +133,7 @@ const RULES: Rule[] = [
   ["/api/admin/ai-interviews", ["interns:read"], ["interns:write"]],
   ["/api/admin/users", ["users:read"], ["interns:write"]],
   ["/api/admin/contact", ["users:read"], ["interns:write", "companies:write"]],
-  // /api/admin/impersonate has no rule on purpose: no rule = super admin only.
+  // /api/admin/impersonate (intern, employer and college "View as") has no rule on purpose: no rule = super admin only.
   ["/api/admin/roles", ["roles:write"], ["roles:write"]],
   // The audit-log CSV: without a rule only super admin (*) got through the proxy, though the page is roles:write.
   ["/api/admin/audit-log", ["roles:write"]],

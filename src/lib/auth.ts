@@ -51,11 +51,12 @@ async function readState(raw: string | undefined): Promise<SessionState> {
   if (!session) return { session: null, disabled: false, held: false, restricted: false, workExempt: false };
   // One read, shared by the three per-account checks, so they cost one round trip together.
   let facts: ReturnType<typeof loadSessionFacts> | undefined;
-  const read = () => (facts ??= loadSessionFacts(session.role, session.uid, session.sid));
+  const read = () => (facts ??= loadSessionFacts(session.role, session.uid, session.sid, Boolean(session.impersonator)));
   const verdict = await sessionVerdict(session, {
     isRevoked: async () => (await read()).revoked,
     isActive: async () => (await read()).active,
-    isPasswordCurrent: async () => passwordVersionCurrent(session.role, session.pv, (await read()).pv),
+    // A "View as" session is minted by the admin's request and carries no password version of the viewed account.
+    isPasswordCurrent: async () => (session.role === "college" && Boolean(session.impersonator)) || passwordVersionCurrent(session.role, session.pv, (await read()).pv),
     isHeld: async () => (await read()).held,
     // Only asked for a frozen account: the grant AND a paid hire still running (a grant lapses by itself when the hire ends).
     isWorkExempt: async (role, uid) => role === "intern" && (await read()).workExempt && Boolean(await runningHireOf(uid)),

@@ -5,9 +5,11 @@ import { useState } from "react";
 
 import { useConfirm } from "@/components/app/use-confirm";
 import { csrfFetch } from "@/lib/client-fetch";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /** Take one student off the roster. Their account and college membership are not touched. */
 export function RosterRemove({ email, name }: { email: string; name: string }) {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const { ask, dialog } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -47,7 +49,8 @@ export function RosterRemove({ email, name }: { email: string; name: string }) {
       <button
         type="button"
         onClick={remove}
-        disabled={busy}
+        disabled={busy || readOnly}
+        title={readOnly ? READ_ONLY_REASON : undefined}
         aria-label={`Remove ${name || email} from roster`}
         className="inline-flex min-h-11 items-center rounded-apple-sm px-3 text-sm font-medium text-danger hover:bg-danger/10 focus-visible:outline-2 focus-visible:outline-brand-700 disabled:opacity-60"
       >

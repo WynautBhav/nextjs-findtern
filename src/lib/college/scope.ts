@@ -37,6 +37,9 @@ export type CollegeContext = {
 export async function getCollegeContext(): Promise<CollegeContext | null> {
   const session = await getSession();
   if (!session || session.role !== "college") return null;
+  // An admin's read-only "View as college": the session's uid is the college's id. There may be no officer login at all,
+  // so `admin` is a placeholder that is never written anywhere (every write refuses an impersonated session).
+  if (session.impersonator) return viewAsContext(session);
   const [row] = await getDb()
     .select({ admin: schema.collegeAdmins, college: schema.colleges })
     .from(schema.collegeAdmins)
@@ -45,6 +48,33 @@ export async function getCollegeContext(): Promise<CollegeContext | null> {
     .limit(1);
   if (!row || !row.admin.isActive || !row.college.isActive) return null;
   return { session, ...row };
+}
+
+/** The college of a "View as college" session (uid = college id), with a stand-in officer showing the college's first active login. */
+async function viewAsContext(session: SessionData): Promise<CollegeContext | null> {
+  const db = getDb();
+  const [college] = await db.select().from(schema.colleges).where(eq(schema.colleges.id, session.uid)).limit(1);
+  if (!college) return null;
+  const [officer] = await db
+    .select({ name: schema.collegeAdmins.name, email: schema.collegeAdmins.email })
+    .from(schema.collegeAdmins)
+    .where(and(eq(schema.collegeAdmins.collegeId, college.id), eq(schema.collegeAdmins.isActive, true)))
+    .orderBy(schema.collegeAdmins.createdAt)
+    .limit(1);
+  const admin: CollegeContext["admin"] = {
+    id: `view-as:${session.impersonator?.uid ?? ""}`,
+    collegeId: college.id,
+    name: officer?.name ?? "No login yet",
+    email: officer?.email ?? "No login yet",
+    password: "",
+    isActive: true,
+    lastLoginAt: null,
+    // Accepted by definition: the terms pop-up is for the real officer, never the admin viewing.
+    termsAcceptedVersion: null,
+    termsAcceptedAt: null,
+    createdAt: college.createdAt,
+  };
+  return { session, admin, college };
 }
 
 /** Page guard for /college. */

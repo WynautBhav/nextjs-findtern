@@ -197,8 +197,9 @@ export function readSession(
   if (typeof data.exp !== "number" || data.exp <= now) return null;
   if (typeof data.uid !== "string" || !data.uid) return null;
   if (!["intern", "employer", "admin", "college"].includes(data.role)) return null;
-  // Placement officers hold no admin permissions and are never "viewed as".
-  if (data.role === "college" && (data.permissions !== undefined || data.impersonator !== undefined)) return null;
+  // Placement officers hold no admin permissions. A college session may carry an impersonator (an admin's read-only
+  // "View as college"): its uid is then the college's id, not an officer's (see scope.ts getCollegeContext).
+  if (data.role === "college" && data.permissions !== undefined) return null;
 
   // Validate the shape when present. A tampered payload cannot get here
   // because the HMAC above covers the whole body, but a session minted by an

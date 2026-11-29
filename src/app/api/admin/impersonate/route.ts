@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -11,7 +11,7 @@ import { requireMutation } from "@/lib/guards-mutation";
 import { readSession } from "@/lib/security/session";
 
 const bodySchema = z.object({
-  targetType: z.enum(["intern", "employer"]),
+  targetType: z.enum(["intern", "employer", "college"]),
   targetId: z.string().min(1),
 });
 
@@ -19,6 +19,9 @@ const bodySchema = z.object({
  * Start "View as": the admin's browser gets a read-only session as the
  * target user (full names and contacts unmasked), and the admin's own
  * session is stashed for Exit. Every start is written to the audit log.
+ *
+ * A college is viewed from its id alone: the session's uid is the college id (no officer login is needed) and the
+ * admin sees exactly what the college sees, no more (scope.ts getCollegeContext).
  */
 export async function POST(req: Request) {
   const guard = await requireMutation({ req, roles: ["admin"] });
@@ -35,7 +38,20 @@ export async function POST(req: Request) {
 
   const db = getDb();
   let email: string | null = null;
-  if (targetType === "intern") {
+  let collegeName: string | null = null;
+  if (targetType === "college") {
+    const [c] = await db.select({ name: schema.colleges.name }).from(schema.colleges).where(eq(schema.colleges.id, targetId)).limit(1);
+    if (!c) return NextResponse.json({ error: "College not found" }, { status: 404 });
+    collegeName = c.name;
+    // The session's email is the college's first active officer login when there is one, so the account chip reads as the college's.
+    const [o] = await db
+      .select({ email: schema.collegeAdmins.email })
+      .from(schema.collegeAdmins)
+      .where(and(eq(schema.collegeAdmins.collegeId, targetId), eq(schema.collegeAdmins.isActive, true)))
+      .orderBy(schema.collegeAdmins.createdAt)
+      .limit(1);
+    email = o?.email ?? "";
+  } else if (targetType === "intern") {
     const [u] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, targetId)).limit(1);
     email = u?.email ?? null;
   } else {
@@ -46,7 +62,7 @@ export async function POST(req: Request) {
       .limit(1);
     email = e?.email ?? null;
   }
-  if (!email) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  if (email === null || (email === "" && targetType !== "college")) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
   const adminToken = (await cookies()).get("ft_sid")?.value;
   const adminSession = readSession(adminToken);
@@ -57,12 +73,12 @@ export async function POST(req: Request) {
     action: "impersonate.start",
     targetType,
     targetId,
-    meta: { adminEmail: guard.session.email, targetEmail: email },
+    meta: { adminEmail: guard.session.email, targetEmail: email, ...(collegeName !== null ? { collegeId: targetId, collegeName } : {}) },
   }, { strict: true });
 
   const res = NextResponse.json({
     ok: true,
-    redirect: targetType === "intern" ? "/intern/dashboard" : "/employer/dashboard",
+    redirect: targetType === "intern" ? "/intern/dashboard" : targetType === "college" ? "/college" : "/employer/dashboard",
   });
   await stashAdminCookie(res, adminToken, adminSession.exp);
   return withSession(res, {

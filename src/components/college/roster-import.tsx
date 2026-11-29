@@ -10,6 +10,7 @@ import { csrfFetch } from "@/lib/client-fetch";
 import { yearLabel } from "@/lib/college/labels";
 import { decodeRosterBytes, parseRoster } from "@/lib/college/roster";
 import { cn } from "@/lib/utils";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 const SAMPLE = "Name,Phone,Email,Roll No,Year,Branch\nAsha Sharma,9876543210,asha.sharma@college.edu.in,22CS014,3,CSE\nRavi Meena,9812345678,ravi.meena@college.edu.in,22EC031,3,ECE\n";
 const PREVIEW_ROWS = 6;
@@ -21,6 +22,7 @@ const MAX_BYTES = 2_000_000;
  * parser the server uses (lib/college/roster.ts), shown as a preview with every skipped row named, and only then sent.
  */
 export function RosterImport() {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const file = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -111,8 +113,8 @@ export function RosterImport() {
               A CSV with <strong>Name</strong>, <strong>Phone</strong> and <strong>Email</strong> columns. Roll number, year and branch are read too if they are there. The column order does not matter.
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-              <input ref={file} id="roster-file" type="file" accept=".csv,text/csv,.tsv,text/tab-separated-values,.txt" className="peer sr-only" onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
-              <label htmlFor="roster-file" className={cn(buttonClass({ size: "sm" }), "cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-600")}>
+              <input ref={file} id="roster-file" type="file" accept=".csv,text/csv,.tsv,text/tab-separated-values,.txt" className="peer sr-only" disabled={readOnly} onChange={(e) => { void take(e.target.files?.[0]); e.target.value = ""; }} />
+              <label htmlFor="roster-file" title={readOnly ? READ_ONLY_REASON : undefined} aria-disabled={readOnly} className={cn(readOnly && "pointer-events-none opacity-50", buttonClass({ size: "sm" }), "cursor-pointer peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-600")}>
                 <Upload aria-hidden /> Choose a file
               </label>
               <button type="button" onClick={() => setPasting((v) => !v)} aria-expanded={pasting} className={buttonClass({ size: "sm", variant: "outline" })}>
@@ -156,7 +158,7 @@ export function RosterImport() {
             </div>
             <div className="flex gap-2">
               <button type="button" onClick={reset} disabled={busy} className={buttonClass({ size: "sm", variant: "outline" })}>Choose another</button>
-              <button type="button" onClick={save} disabled={busy || parsed.rows.length === 0} className={buttonClass({ size: "sm" })}>
+              <button type="button" onClick={save} disabled={busy || parsed.rows.length === 0 || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} className={buttonClass({ size: "sm" })}>
                 {busy ? "Saving…" : `Save ${parsed.rows.length} ${parsed.rows.length === 1 ? "student" : "students"}`}
               </button>
             </div>

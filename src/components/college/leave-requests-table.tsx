@@ -10,6 +10,7 @@ import { istDateText } from "@/lib/college/ist";
 import { LEAVE_BULK_MAX, LEAVE_NOTE_MAX } from "@/lib/college/leave-request";
 import type { CollegeLeaveRow } from "@/lib/college/leave-request-read";
 import { cn } from "@/lib/utils";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 const day = (iso: string) => istDateText(iso);
 
@@ -19,6 +20,7 @@ type Failure = { id: string; error?: string };
 
 /** The officer's queue: approve or reject one request or many (up to 100), with an optional note the student sees. */
 export function LeaveRequestsTable({ initial }: { initial: CollegeLeaveRow[] }) {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const pending = useMemo(() => initial.filter((r) => r.status === "requested"), [initial]);
   const decided = useMemo(() => initial.filter((r) => r.status !== "requested"), [initial]);
@@ -111,10 +113,10 @@ export function LeaveRequestsTable({ initial }: { initial: CollegeLeaveRow[] }) 
                 />
               </div>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy || selected.size === 0} onClick={() => decide([...selected], "approve")} className={cn(buttonVariants({ variant: "primary", size: "md" }), act)}>
+                <button type="button" disabled={busy || selected.size === 0 || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => decide([...selected], "approve")} className={cn(buttonVariants({ variant: "primary", size: "md" }), act)}>
                   Approve selected
                 </button>
-                <button type="button" disabled={busy || selected.size === 0} onClick={() => decide([...selected], "reject")} className={cn(buttonVariants({ variant: "outline", size: "md" }), act)}>
+                <button type="button" disabled={busy || selected.size === 0 || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => decide([...selected], "reject")} className={cn(buttonVariants({ variant: "outline", size: "md" }), act)}>
                   Reject selected
                 </button>
               </div>
@@ -145,10 +147,10 @@ export function LeaveRequestsTable({ initial }: { initial: CollegeLeaveRow[] }) 
                         </p>
                       ) : null}
                       <div className="mt-3 flex flex-wrap gap-2">
-                        <button type="button" disabled={busy} onClick={() => decide([r.id], "approve")} className={cn(buttonVariants({ variant: "primary", size: "md" }), act)}>
+                        <button type="button" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => decide([r.id], "approve")} className={cn(buttonVariants({ variant: "primary", size: "md" }), act)}>
                           Approve
                         </button>
-                        <button type="button" disabled={busy} onClick={() => decide([r.id], "reject")} className={cn(buttonVariants({ variant: "outline", size: "md" }), act)}>
+                        <button type="button" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => decide([r.id], "reject")} className={cn(buttonVariants({ variant: "outline", size: "md" }), act)}>
                           Reject
                         </button>
                       </div>

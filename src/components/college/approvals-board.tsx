@@ -10,6 +10,7 @@ import { EmptyScene, Pill, Surface, type Tone } from "@/components/app/primitive
 import { useConfirm } from "@/components/app/use-confirm";
 import { buttonClass } from "@/components/ui/button";
 import { yearLabel } from "@/lib/college/labels";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 import { csrfFetch } from "@/lib/client-fetch";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/format";
@@ -42,7 +43,9 @@ const SOURCE: Record<ApprovalCandidate["source"], { label: string; why: string; 
  * the server re-checks every id against its own list, so this component only ever proposes.
  * `endpoint` differs for the Findtern admin's copy of the same board.
  */
-export function ApprovalsBoard({ candidates, removed, reviews = [], endpoint = "/api/college/students/decide", readOnly = false }: { candidates: ApprovalCandidate[]; removed: RemovedRow[]; reviews?: ReviewRow[]; endpoint?: string; readOnly?: boolean }) {
+export function ApprovalsBoard({ candidates, removed, reviews = [], endpoint = "/api/college/students/decide", readOnly: readOnlyProp = false }: { candidates: ApprovalCandidate[]; removed: RemovedRow[]; reviews?: ReviewRow[]; endpoint?: string; readOnly?: boolean }) {
+  const viewingAs = useReadOnly();
+  const readOnly = readOnlyProp || viewingAs;
   const router = useRouter();
   const { ask, dialog } = useConfirm();
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -124,7 +127,7 @@ export function ApprovalsBoard({ candidates, removed, reviews = [], endpoint = "
                 />
                 {chosen.length ? `${chosen.length} selected` : ids.length > MAX_BATCH ? `Select the first ${MAX_BATCH} of ${ids.length}` : `Select all ${ids.length}`}
               </label>
-              <button type="button" className={buttonClass({  })} disabled={chosen.length === 0 || busy !== null || readOnly} onClick={() => send(chosen.slice(0, MAX_BATCH), "accept", "bulk")}>
+              <button type="button" className={buttonClass({  })} disabled={chosen.length === 0 || busy !== null || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send(chosen.slice(0, MAX_BATCH), "accept", "bulk")}>
                 {busy === "bulk" ? "Adding…" : chosen.length ? `Accept ${chosen.length}` : "Accept selected"}
               </button>
             </div>
@@ -147,10 +150,10 @@ export function ApprovalsBoard({ candidates, removed, reviews = [], endpoint = "
                     <div className="flex flex-wrap items-center justify-between gap-3 pl-7">
                       <Pill tone={SOURCE[c.source].tone} icon={SOURCE[c.source].icon}>{SOURCE[c.source].why}</Pill>
                       <span className="flex shrink-0 gap-2">
-                        <button type="button" className={buttonClass({ size: "sm" })} disabled={busy !== null || readOnly} onClick={() => send([c.userId], "accept", c.userId)} aria-label={`Accept ${c.name || c.email}`}>
+                        <button type="button" className={buttonClass({ size: "sm" })} disabled={busy !== null || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send([c.userId], "accept", c.userId)} aria-label={`Accept ${c.name || c.email}`}>
                           <Check aria-hidden /> {busy === c.userId ? "Saving…" : "Accept"}
                         </button>
-                        <button type="button" className={buttonClass({ size: "sm", variant: "outline" })} disabled={busy !== null || readOnly} onClick={() => deny(c)} aria-label={`Deny ${c.name || c.email}`}>
+                        <button type="button" className={buttonClass({ size: "sm", variant: "outline" })} disabled={busy !== null || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => deny(c)} aria-label={`Deny ${c.name || c.email}`}>
                           <X aria-hidden /> Deny
                         </button>
                       </span>
@@ -176,7 +179,7 @@ export function ApprovalsBoard({ candidates, removed, reviews = [], endpoint = "
                   <span className="min-w-0"><span className="block text-xs text-text-subtle">College&apos;s list</span><span className="block font-medium text-ink-900">{m.listName || "No name"}</span><span className="block break-all text-ink-600">{m.listEmail}</span></span>
                   <span className="min-w-0"><span className="block text-xs text-text-subtle">Findtern account · {m.kind === "phone" ? `same phone (ends ${m.phoneLast4}), different email` : "same email, different name"}</span><span className="block font-medium text-ink-900">{m.accountName || "No name"}</span><span className="block break-all text-ink-600">{m.accountEmail}</span></span>
                 </span>
-                <button type="button" className={buttonClass({ size: "sm" })} disabled={busy !== null || readOnly} onClick={() => send([m.userId], "accept", m.userId)}>
+                <button type="button" className={buttonClass({ size: "sm" })} disabled={busy !== null || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send([m.userId], "accept", m.userId)}>
                   {busy === m.userId ? "Saving…" : "Same person, accept"}
                 </button>
               </li>
@@ -201,7 +204,7 @@ export function ApprovalsBoard({ candidates, removed, reviews = [], endpoint = "
                     {r.decidedAt ? ` · removed ${formatDate(r.decidedAt)}` : ""}
                   </span>
                 </span>
-                <button type="button" className={buttonClass({ size: "sm", variant: "outline" })} disabled={busy !== null || readOnly} onClick={() => send([r.userId], "restore", r.userId)}>
+                <button type="button" className={buttonClass({ size: "sm", variant: "outline" })} disabled={busy !== null || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} onClick={() => send([r.userId], "restore", r.userId)}>
                   {busy === r.userId ? "Saving…" : "Add back"}
                 </button>
               </li>

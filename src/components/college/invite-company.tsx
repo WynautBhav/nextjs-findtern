@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { csrfFetch } from "@/lib/client-fetch";
 import { inviteSentLine } from "@/lib/college/drive-invite-line";
 import { buttonClass } from "@/components/ui/button";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /** The drive form's field (drive-builder.tsx). */
 const field =
@@ -16,6 +17,7 @@ const field =
  * inside is let out (Replace link does that). `onNote` reports the result in the Link panel's status line.
  */
 export function InviteCompany({ driveId, onNote }: { driveId: string; onNote: (text: string | null, error?: boolean) => void }) {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -48,7 +50,7 @@ export function InviteCompany({ driveId, onNote }: { driveId: string; onNote: (t
 
   if (!open) {
     return (
-      <button ref={opener} type="button" onClick={() => (onNote(null), setOpen(true))} className={buttonClass({ variant: "primary", size: "sm" })}>
+      <button ref={opener} type="button" onClick={() => (onNote(null), setOpen(true))} disabled={readOnly} title={readOnly ? READ_ONLY_REASON : undefined} className={buttonClass({ variant: "primary", size: "sm" })}>
         Invite a company
       </button>
     );
@@ -95,7 +97,7 @@ export function InviteCompany({ driveId, onNote }: { driveId: string; onNote: (t
       ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {/* aria-disabled, not disabled: a disabled button drops the keyboard focus to the page while it sends. */}
-        <button type="submit" aria-disabled={busy} className={buttonClass({ variant: "primary", size: "sm" })}>
+        <button type="submit" aria-disabled={busy} disabled={readOnly} title={readOnly ? READ_ONLY_REASON : undefined} className={buttonClass({ variant: "primary", size: "sm" })}>
           {busy ? "Sending invite…" : "Send invite"}
         </button>
         <button type="button" onClick={close} className={buttonClass({ variant: "outline", size: "sm" })}>

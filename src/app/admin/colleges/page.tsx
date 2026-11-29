@@ -6,6 +6,8 @@ import { getSetting } from "@/lib/platform-settings";
 import { DataTable, IdentityCell } from "@/components/admin/data-table";
 import { AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel";
 import { StatusBadge } from "@/components/admin/status-badge";
+import { ViewAsButton } from "@/components/admin/view-as-button";
+import { canViewAs } from "@/lib/admin/impersonation";
 import { flattenParams, parsePageRequest, searchAny, toPage, toQueryString } from "@/lib/admin/params";
 import { canWrite } from "@/lib/admin/permissions";
 import { getSession } from "@/lib/auth";
@@ -23,7 +25,9 @@ export default async function AdminCollegesPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = flattenParams(await searchParams);
-  const canEdit = canWrite((await getSession())?.permissions, "/admin/colleges");
+  const session = await getSession();
+  const canEdit = canWrite(session?.permissions, "/admin/colleges");
+  const viewAs = await canViewAs(session?.uid, session?.permissions);
   const req = parsePageRequest(params);
   const view: View = params.view === "students" || params.view === "withdrawals" ? params.view : "";
   const db = getDb();
@@ -191,6 +195,9 @@ export default async function AdminCollegesPage({
               );
             },
           },
+          ...(viewAs
+            ? [{ header: "College portal", align: "right" as const, cell: (r: (typeof rows)[number]) => <ViewAsButton targetType="college" targetId={r.college.id} label="View as college" /> }]
+            : []),
         ]}
       />
     </div>

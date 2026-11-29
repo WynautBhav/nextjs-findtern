@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 
+import { recordAdminAudit } from "@/lib/admin/audit";
 import { aiInterviewLinks } from "@/lib/ai-interview-links";
 import { requireCollegeRead } from "@/lib/college/guard";
 import { auditCollegeView, studentForCollegeAdmin } from "@/lib/college/scope";
@@ -36,10 +37,21 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string; ar
       : links.feedbackLink ?? asUrl(extra.incruiterReportUrl);
   if (!url) return NextResponse.json({ error: `No ${artifact} yet` }, { status: 404 });
 
-  await auditCollegeView(
-    { collegeId: g.ctx.college.id, actorType: "college_admin", actorId: g.ctx.admin.id },
-    artifact === "recording" ? "view_recording" : "view_report",
-    id,
-  );
+  if (g.ctx.session.impersonator) {
+    // An admin viewing as the college writes nothing the college sees (its audit trail lists officers only): the open goes to the admin trail.
+    await recordAdminAudit(getDb(), {
+      adminId: g.ctx.session.impersonator.uid,
+      action: "impersonate.college_artifact",
+      targetType: "college",
+      targetId: g.ctx.college.id,
+      meta: { collegeId: g.ctx.college.id, collegeName: g.ctx.college.name, studentId: id, artifact },
+    }, { strict: true });
+  } else {
+    await auditCollegeView(
+      { collegeId: g.ctx.college.id, actorType: "college_admin", actorId: g.ctx.admin.id },
+      artifact === "recording" ? "view_recording" : "view_report",
+      id,
+    );
+  }
   return NextResponse.redirect(url, { status: 303, headers: { "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" } });
 }

@@ -233,7 +233,7 @@ test("a college session is a valid session but never an admin, and owns only its
   assert.equal(canAccess(s!, "stu-1"), false);
 });
 
-test("a college session cannot carry an impersonator or permissions", () => {
+test("a college session cannot carry admin permissions (an impersonator is allowed: the read-only View as college)", () => {
   const { cookie } = createSession({
     uid: "ca-1",
     role: "college",

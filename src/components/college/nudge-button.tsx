@@ -6,6 +6,7 @@ import { BellRing, Check } from "lucide-react";
 import { csrfFetch } from "@/lib/client-fetch";
 import type { NudgeKind } from "@/lib/college/nudge-plan";
 import { cn } from "@/lib/utils";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /**
  * Chase one or many students. The server skips anyone nudged for the same
@@ -27,6 +28,7 @@ export function NudgeButton({
   emphasis?: boolean;
   className?: string;
 }) {
+  const readOnly = useReadOnly();
   const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
   const [note, setNote] = useState("");
 
@@ -71,7 +73,8 @@ export function NudgeButton({
       <button
         type="button"
         onClick={send}
-        disabled={state === "sending" || done || userIds.length === 0}
+        disabled={state === "sending" || done || userIds.length === 0 || readOnly}
+        title={readOnly ? READ_ONLY_REASON : undefined}
         className={cn(
           "apple-spring apple-pressable inline-flex items-center gap-1.5 rounded-apple-sm border font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:cursor-default",
           size === "sm" ? "min-h-11 px-3 text-sm" : "min-h-11 px-2.5 text-xs",

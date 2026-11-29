@@ -10,6 +10,7 @@ import { istDateText } from "@/lib/college/ist";
 import { ago } from "@/lib/college/labels";
 import type { CompanyRow } from "@/lib/college/companies";
 import { cn } from "@/lib/utils";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /** A company row with its dates as text, so it can cross from the server page to this client table. */
 export type CompanyView = Omit<CompanyRow, "lastDriveAt" | "lastSeenAt"> & { lastDriveAt: string; lastSeenAt: string | null };
@@ -44,6 +45,7 @@ function sortValue(r: CompanyView, k: Sort): string | number {
  * download of what is on screen (built on the server from the college's own drives: api/college/companies/export).
  */
 export function CompaniesTable({ rows, now }: { rows: CompanyView[]; now: number }) {
+  const readOnly = useReadOnly();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<"any" | "joined" | "invited">("any");
   const [sort, setSort] = useState<{ key: Sort; dir: "asc" | "desc" }>({ key: "lastDriveAt", dir: "desc" });
@@ -116,7 +118,7 @@ export function CompaniesTable({ rows, now }: { rows: CompanyView[]; now: number
         <p className="nums shrink-0 whitespace-nowrap px-1 text-sm text-ink-600" aria-live="polite">
           <span className="font-medium text-ink-900">{visible.length.toLocaleString("en-IN")}</span> of {rows.length.toLocaleString("en-IN")} companies
         </p>
-        <button type="button" className={cn(buttonClass({ size: "sm" }), "ml-auto disabled:opacity-50")} onClick={download} disabled={busy || !visible.length}>
+        <button type="button" className={cn(buttonClass({ size: "sm" }), "ml-auto disabled:opacity-50")} onClick={download} disabled={busy || !visible.length || readOnly} title={readOnly ? READ_ONLY_REASON : undefined}>
           <Download className="size-4" aria-hidden />
           {busy ? "Preparing…" : "Download CSV"}
         </button>

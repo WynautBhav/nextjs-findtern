@@ -15,6 +15,7 @@ import { ONLINE_WINDOW_MS } from "@/lib/college/constants";
 import { cn } from "@/lib/utils";
 import type { NudgeKind } from "@/lib/college/nudge-plan";
 import { NudgeButton } from "./nudge-button";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /**
  * Master data: every field on the placement office's list, as a table the officer shapes into views (columns,
@@ -210,6 +211,7 @@ function MinimumPicker({ label, any, presets, value, onChange, className, decima
 }
 
 export function MasterDataTable({ rows, collegeId, now, initial, downloadName, embedded = false }: { rows: MasterRow[]; collegeId: string; now: number; initial: { view?: string; course?: string; mode?: string; year?: string; band?: string; marks?: string; status?: string; placement?: string; outcome?: string }; /** File name for downloads before a view is picked (the Overview pop-up passes what was clicked). */ downloadName?: string; /** Inside the Overview pop-up: no views row, and the table fills the height and scrolls on its own. */ embedded?: boolean }) {
+  const readOnly = useReadOnly();
   const start = PRESETS.find((p) => p.id === initial.view) ?? PRESETS[0];
   const [viewId, setViewId] = useState(start.id);
   // A meetings drill-down from the Overview shows the meeting counts, so each row says why it is in the list.
@@ -416,7 +418,7 @@ export function MasterDataTable({ rows, collegeId, now, initial, downloadName, e
             ) : (
               <button type="button" className={buttonClass({ variant: "outline", size: "sm" }) + " disabled:opacity-50"} onClick={() => setSaving(true)}>Save view</button>
             )}
-            <button type="button" className={buttonClass({ size: "sm" }) + " disabled:opacity-50"} onClick={download} disabled={busy || !visible.length}>
+            <button type="button" className={buttonClass({ size: "sm" }) + " disabled:opacity-50"} onClick={download} disabled={busy || !visible.length || readOnly} title={readOnly ? READ_ONLY_REASON : undefined}>
               <Download className="size-4" aria-hidden />
               {busy ? "Preparing…" : "Download CSV"}
             </button>

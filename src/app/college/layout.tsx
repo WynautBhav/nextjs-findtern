@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { LayoutDashboard, Megaphone, Table2, Ticket, UserCheck, Users, Wallet } from "lucide-react";
 
 import { ConsoleShell, type ConsoleNavGroup } from "@/components/layout/console-shell";
+import { ViewAsBanner } from "@/components/admin/view-as-banner";
+import { ReadOnlyProvider } from "@/components/college/read-only";
 import { TermsGate } from "@/components/app/terms-gate";
 import { RAIL_COOKIE } from "@/lib/rail";
 import { pendingApprovalCount } from "@/lib/college/approvals";
@@ -50,6 +52,9 @@ export default async function CollegeLayout({ children }: { children: React.Reac
     pendingApprovalCount(ctx.college.id, ctx.college.emailDomains).catch(() => 0),
   ]);
   const NAV = navFor(leaves + approvals);
+  // An admin viewing as this college (read-only): the banner replaces the officer-only gates. No sign-in guard (the
+  // session is the admin's), no terms pop-up (the officer's to accept) and no write controls; the API refuses writes anyway.
+  const viewingAs = ctx.session.impersonator;
   return (
     <ConsoleShell
       roleLabel="College"
@@ -65,10 +70,11 @@ export default async function CollegeLayout({ children }: { children: React.Reac
       // Record pages read "Drives", not "Drives / Details"; no back links needed.
       // Leave requests are decided on the Approvals page; the old address still opens.
       crumbParents={{ "/college/leave-requests": { label: "Approvals", href: "/college/approvals" } }}
+      banner={viewingAs ? <ViewAsBanner kind="college" viewing={ctx.college.name} admin={viewingAs.email} /> : null}
     >
-      {children}
-      <AccountGuard role="college" />
-      <TermsGate role="college" initialOpen={shouldShowTermsPrompt({ acceptedVersion: ctx.admin.termsAcceptedVersion })} />
+      <ReadOnlyProvider readOnly={Boolean(viewingAs)}>{children}</ReadOnlyProvider>
+      {viewingAs ? null : <AccountGuard role="college" />}
+      {viewingAs ? null : <TermsGate role="college" initialOpen={shouldShowTermsPrompt({ acceptedVersion: ctx.admin.termsAcceptedVersion })} />}
     </ConsoleShell>
   );
 }

@@ -143,7 +143,8 @@ export default async function CollegeStudentPage({ params }: { params: Promise<{
   // Calls from ended drives show too: a finished drive's student lists are readable (read-only).
   const profile = tpoProfile(student.status, onboarding, user ? `${user.cc} ${user.phone}` : null);
   // One audit row per full-profile view, written after the response so it never blocks the page.
-  if (profile) {
+  // Not while an admin views as the college: a view-as page load writes nothing (the start and stop are in the admin trail).
+  if (profile && !ctx.session.impersonator) {
     after(() =>
       auditCollegeView({ collegeId: ctx.college.id, actorType: "college_admin", actorId: ctx.admin.id }, "view_profile", id).catch((err) =>
         console.error("[college-audit] view_profile", err),

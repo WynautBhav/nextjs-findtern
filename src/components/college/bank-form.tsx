@@ -6,9 +6,11 @@ import { useState } from "react";
 import { BankFields, type BankValues } from "@/components/intern/bank-fields";
 import { buttonClass } from "@/components/ui/button";
 import { csrfFetch } from "@/lib/client-fetch";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /** The TPO's bank account for withdrawals. The full number never comes back to the browser. */
 export function BankForm({ bank, locked }: { bank: { holder: string; bankName: string; last4: string; ifsc: string } | null; locked: boolean }) {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const [open, setOpen] = useState(!bank);
   const [v, setV] = useState<BankValues>({
@@ -31,7 +33,7 @@ export function BankForm({ bank, locked }: { bank: { holder: string; bankName: s
           {locked ? <p role="status" className="mt-1 text-text-subtle">Locked while your withdrawal is waiting.</p> : null}
         </div>
         {locked ? null : (
-          <button type="button" onClick={() => setOpen(true)} className={buttonClass({ variant: "outline", size: "sm" })}>Change</button>
+          <button type="button" onClick={() => setOpen(true)} disabled={readOnly} title={readOnly ? READ_ONLY_REASON : undefined} className={buttonClass({ variant: "outline", size: "sm" })}>Change</button>
         )}
       </div>
     );
@@ -60,7 +62,7 @@ export function BankForm({ bank, locked }: { bank: { holder: string; bankName: s
     <form onSubmit={save} className="space-y-4">
       <BankFields value={v} onChange={(p) => setV((x) => ({ ...x, ...p }))} accountLast4={bank?.last4} />
       {msg ? <p role="status" className="text-sm text-red-600">{msg}</p> : null}
-      <button type="submit" disabled={busy} className={buttonClass({ size: "sm" })}>{busy ? "Saving…" : "Save bank details"}</button>
+      <button type="submit" disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} className={buttonClass({ size: "sm" })}>{busy ? "Saving…" : "Save bank details"}</button>
     </form>
   );
 }

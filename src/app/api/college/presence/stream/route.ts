@@ -46,8 +46,9 @@ export async function GET(req: Request) {
   const { session } = ctx;
   /** The same facts getSession() checks per request (account-status.ts), read directly because cookies() is not available between ticks. */
   const sessionStillValid = async () => {
-    const facts = await loadSessionFacts("college", session.uid, session.sid);
-    return !facts.revoked && facts.active && passwordVersionCurrent("college", session.pv, facts.pv);
+    const viewAs = Boolean(session.impersonator);
+    const facts = await loadSessionFacts("college", session.uid, session.sid, viewAs);
+    return !facts.revoked && facts.active && (viewAs || passwordVersionCurrent("college", session.pv, facts.pv));
   };
 
   const stream = new ReadableStream<Uint8Array>({

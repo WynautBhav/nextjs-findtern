@@ -8,6 +8,7 @@ import { inviteSentLine } from "@/lib/college/drive-invite-line";
 import { buttonClass } from "@/components/ui/button";
 import { InviteCompany } from "./invite-company";
 import { ShareLink } from "./share-link";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /** The current link, Invite a company, Replace link (for a leaked one: the old one dies) and Close drive. */
 export function LinkActions(props: {
@@ -22,6 +23,7 @@ export function LinkActions(props: {
   endsAt: string;
   kind: string;
 }) {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const [url, setUrl] = useState<string | null>(props.initialUrl ?? null);
   // The link the server last sent (another officer replaced it, the drive closed) wins over the one from our own call.
@@ -120,7 +122,8 @@ export function LinkActions(props: {
           <button
             type="button"
             data-ask="POST"
-            disabled={busy}
+            disabled={busy || readOnly}
+            title={readOnly ? READ_ONLY_REASON : undefined}
             onClick={() => setAsking("POST")}
             className={buttonClass({ variant: "outline", size: "sm" })}
           >
@@ -129,7 +132,8 @@ export function LinkActions(props: {
           <button
             type="button"
             data-ask="DELETE"
-            disabled={busy}
+            disabled={busy || readOnly}
+            title={readOnly ? READ_ONLY_REASON : undefined}
             onClick={() => setAsking("DELETE")}
             className={buttonClass({ variant: "ghost", size: "sm", className: "text-danger hover:bg-danger-soft" })}
           >

@@ -6,9 +6,11 @@ import { useRouter } from "next/navigation";
 import { useConfirm } from "@/components/app/use-confirm";
 import { buttonClass } from "@/components/ui/button";
 import { csrfFetch } from "@/lib/client-fetch";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 /** Remove one student from the college (a deny). Their Findtern account is untouched; the officer can add them back from Approvals. */
 export function StudentRemove({ userId, name }: { userId: string; name: string }) {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const { ask, dialog } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -42,7 +44,7 @@ export function StudentRemove({ userId, name }: { userId: string; name: string }
 
   return (
     <span className="inline-flex flex-col items-start gap-1 sm:items-end">
-      <button type="button" onClick={remove} disabled={busy} className={buttonClass({ variant: "outline", size: "sm", className: "border-danger/30 text-danger hover:border-danger/50 hover:bg-danger/5" })}>
+      <button type="button" onClick={remove} disabled={busy || readOnly} title={readOnly ? READ_ONLY_REASON : undefined} className={buttonClass({ variant: "outline", size: "sm", className: "border-danger/30 text-danger hover:border-danger/50 hover:bg-danger/5" })}>
         {busy ? "Removing…" : "Remove from college"}
       </button>
       {error ? <span role="alert" className="text-xs text-danger">{error}</span> : null}

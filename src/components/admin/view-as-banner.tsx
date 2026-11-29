@@ -11,7 +11,7 @@ import { csrfFetch } from "@/lib/client-fetch";
  * using "View as", so it is impossible to forget whose account this is. Fixed
  * rather than in-flow so neither app shell's layout has to make room for it.
  */
-export function ViewAsBanner({ viewing, admin }: { viewing: string; admin: string }) {
+export function ViewAsBanner({ viewing, admin, kind }: { viewing: string; admin: string; /** "college": the page shows exactly what the college sees, nothing unmasked. */ kind?: "college" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,9 +36,9 @@ export function ViewAsBanner({ viewing, admin }: { viewing: string; admin: strin
     >
       <Eye className="size-4 shrink-0 text-accent-300" aria-hidden />
       <p className="min-w-0 flex-1">
-        <span className="font-semibold">Viewing as {viewing}</span>
+        <span className="font-semibold">{kind === "college" ? `Read-only: you are viewing ${viewing} as an admin` : `Viewing as ${viewing}`}</span>
         <span className="block text-sm text-ink-300">
-          Read-only · full names and contacts unmasked · signed in as {admin}
+          {kind === "college" ? `Exactly what the college sees · nothing can be changed · signed in as ${admin}` : `Read-only · full names and contacts unmasked · signed in as ${admin}`}
         </span>
         {error ? <span role="alert" className="block text-sm text-danger-soft">{error}</span> : null}
       </p>
@@ -49,7 +49,7 @@ export function ViewAsBanner({ viewing, admin }: { viewing: string; admin: strin
         className={buttonClass({ variant: "white", size: "sm", className: "rounded-full px-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-300" })}
       >
         {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <LogOut className="size-3.5" aria-hidden />}
-        Exit
+        {kind === "college" ? "Stop" : "Exit"}
       </button>
     </div>
   );

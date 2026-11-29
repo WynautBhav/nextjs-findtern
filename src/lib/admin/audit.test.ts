@@ -79,6 +79,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "account.update": { fields: ["name", "email"] },
   "impersonate.start": { adminEmail: "ops@findtern.in", targetEmail: "hr@acme.test" },
   "impersonate.stop": { targetEmail: "hr@acme.test" },
+  "impersonate.college_artifact": { collegeId: "c-1", collegeName: "IIT X", studentId: "u-1", artifact: "recording" },
   "export.interns": { columns: ["name", "email"], rows: 12, fullAccountNumbers: true, filters: { type: "payouts", q: "asha" } },
   "export.audit_log": { rows: 40, filters: { action: "pricing.update", from: "2026-11-01", to: "2026-11-05" } },
   "export.users": { rows: 30, filters: { role: "intern" } },

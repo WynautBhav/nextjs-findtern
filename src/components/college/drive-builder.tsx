@@ -26,6 +26,7 @@ import type { StudentRow } from "./types";
 import { buttonClass } from "@/components/ui/button";
 import { DmyDateInput } from "@/components/app/dmy-date-input";
 import { todayIst } from "@/lib/offer";
+import { READ_ONLY_REASON, useReadOnly } from "@/components/college/read-only";
 
 export type DriveDraft = {
   id?: string;
@@ -94,6 +95,7 @@ export function DriveBuilder({
       own, so "New drive" never sits over its edit form (QA-158). */
   heading?: { title: string; lede: string };
 }) {
+  const readOnly = useReadOnly();
   const router = useRouter();
   const [d, setD] = useState<DriveDraft>(initial);
   const today = todayIst();
@@ -447,7 +449,9 @@ export function DriveBuilder({
           </header>
           <div className="flex flex-wrap items-center gap-4 px-5 py-4">
             <CollegeMark name={collegeName} logoUrl={logoUrl} className="size-16 rounded-xl" />
-            <FileUpload kind="college_logo" accept="image/jpeg,image/png,image/webp" label="Logo" noun={logoUrl ? "new logo" : "logo"} hint="JPG, PNG or WebP, up to 5 MB." onUploaded={(r) => setLogoUrl(r.url)} />
+            {readOnly ? <p className="text-sm text-text-subtle">{READ_ONLY_REASON}</p> : (
+  <FileUpload kind="college_logo" accept="image/jpeg,image/png,image/webp" label="Logo" noun={logoUrl ? "new logo" : "logo"} hint="JPG, PNG or WebP, up to 5 MB." onUploaded={(r) => setLogoUrl(r.url)} />
+            )}
           </div>
         </section>
       ) : null}
@@ -456,7 +460,8 @@ export function DriveBuilder({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || readOnly}
+            title={readOnly ? READ_ONLY_REASON : undefined}
             className={buttonClass({ className: "disabled:opacity-60" })}
           >
             {saving ? "Saving…" : d.id ? "Save changes" : "Create drive and get link"}
