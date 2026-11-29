@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 
 process.env.SESSION_SECRET ||= "test-session-secret-at-least-32-chars-long";
@@ -22,15 +22,54 @@ const walk = (d: string, pick: (n: string) => boolean): string[] =>
   readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name), pick) : pick(e.name) ? [join(d, e.name)] : []));
 const routes = walk(API_COLLEGE, (n) => n === "route.ts");
 
-/** The source of each exported handler, by HTTP verb. */
+const VERBS = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS";
+
+/** Source with comments removed, so a guard named only in a comment does not satisfy a check. */
+const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+
+/** Every HTTP verb a route file exports, in any form: function declaration, `export const POST =`, `export { h as POST }`, re-export. */
+function exportedVerbs(src: string): { verb: string; declaration: boolean }[] {
+  const code = stripComments(src);
+  const out: { verb: string; declaration: boolean }[] = [];
+  for (const m of code.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${VERBS})\\b`, "g"))) out.push({ verb: m[1], declaration: true });
+  for (const m of code.matchAll(new RegExp(`export\\s+(?:const|let|var)\\s+(${VERBS})\\b`, "g"))) out.push({ verb: m[1], declaration: false });
+  for (const m of code.matchAll(/export\s*\{([^}]*)\}/g)) {
+    for (const part of m[1].split(",")) {
+      const name = part.trim().split(/\s+as\s+/).pop()?.trim() ?? "";
+      if (new RegExp(`^(${VERBS})$`).test(name)) out.push({ verb: name, declaration: false });
+    }
+  }
+  return out;
+}
+
+/** The source of each exported handler, by HTTP verb (comments removed). Only function declarations: see the test that bans the other forms. */
 function handlers(src: string): Record<string, string> {
+  const code = stripComments(src);
   const out: Record<string, string> = {};
-  const marks = [...src.matchAll(/export\s+(?:async\s+)?function\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g)];
+  const marks = [...code.matchAll(new RegExp(`export\\s+(?:async\\s+)?function\\s+(${VERBS})\\b`, "g"))];
   marks.forEach((m, i) => {
-    out[m[1]] = src.slice(m.index!, marks[i + 1]?.index ?? src.length);
+    out[m[1]] = code.slice(m.index!, marks[i + 1]?.index ?? code.length);
   });
   return out;
 }
+
+test("the verb detector sees every export form, and comments do not count", () => {
+  const decl = (src: string) => exportedVerbs(src).map((v) => `${v.verb}:${v.declaration}`);
+  assert.deepEqual(decl("export async function POST(req) {}"), ["POST:true"]);
+  assert.deepEqual(decl("export function DELETE() {}"), ["DELETE:true"]);
+  assert.deepEqual(decl("export const POST = async () => {};"), ["POST:false"]);
+  assert.deepEqual(decl("export let PATCH = h;"), ["PATCH:false"]);
+  assert.deepEqual(decl("export { handler as PUT };"), ["PUT:false"]);
+  assert.deepEqual(decl("export { POST, helper } from \"./x\";"), ["POST:false"]);
+  assert.deepEqual(decl("// export const POST = 1;\n/* export function DELETE() {} */\nexport const dynamic = \"force-dynamic\";"), []);
+  assert.equal(stripComments("const u = \"https://x.in\"; // requireCollegeMutation(req, \"a\")").includes("requireCollegeMutation"), false);
+  assert.equal(stripComments("const u = \"https://x.in\";").includes("https://x.in"), true);
+});
+
+test("every college route file exports its verbs as plain function declarations (so the guard checks below can read them)", () => {
+  const bad = routes.flatMap((f) => exportedVerbs(readFileSync(f, "utf8")).filter((v) => !v.declaration).map((v) => `${v.verb} ${relative(SRC, f)}`));
+  assert.deepEqual(bad, [], "export const POST = ... / export { h as POST } hides the handler from the structural checks: declare `export async function POST`");
+});
 
 test("the college route inventory is not empty (the walk found the routes)", () => {
   assert.ok(routes.length >= 15, `found ${routes.length} college routes`);
@@ -98,6 +137,62 @@ test("college pages run no server actions and write only behind the impersonator
   assert.match(profile, /if \(profile && !ctx\.session\.impersonator\) \{\s*after\(/, "the profile-view audit row is skipped while viewing as");
 });
 
+/**
+ * Helpers that write (rows, files, mail, push) and must never run while a college page or layout renders: a render is a GET, and an
+ * admin's View-as must leave no trace in the college's data. Checked by name (best effort): ensure* / touch* / record* / log* / notify*
+ * / send* / mark* / purge* style helpers found in src/lib, plus the session writers. `auditCollegeView` is the one allowed render
+ * writer, and only behind `!ctx.session.impersonator` (asserted in the test above).
+ */
+const RENDER_WRITERS = [
+  "auditCollegeView", "recordAdminAudit", "recordImpersonateStop", "recordAcceptance", "recordPromoUse", "recordAcquire", "recordEmployerRefund",
+  "logDriveViewOncePerDay", "logDriveActivity", "ensureGateToken", "ensureReportsFolder", "ensureAdminRoles", "ensureAdminRolesOnce",
+  "markOrderPaid", "markInternPaidFlag", "sendNudge", "sendDriveInvites", "sendAndRecordInvites", "sendCancelFile", "sendPush", "sendAccountNotice",
+  "sendSmtpMail", "sendPaymentReminders", "notify", "notifyDetailed", "notifyStudent", "notifyStudentOfDecision", "notifyOfficersOfRequest",
+  "enqueueTranscript", "enqueueUnreadFallbacks", "purgeExpired", "purgeExpiredRosterImports", "purgeRosterImports", "forgetAccountStatus",
+  "revokeSession", "createSession", "withSession", "touchPresence", "touchLastSeen",
+];
+
+test("college pages and layouts do not call known writer helpers during render (auditCollegeView only behind the impersonator check)", () => {
+  const files = walk(join(SRC, "app/college"), (n) => /\.tsx?$/.test(n));
+  assert.ok(files.length >= 15, `found ${files.length} college page/layout files`);
+  const bad: string[] = [];
+  for (const f of files) {
+    const code = stripComments(readFileSync(f, "utf8"));
+    for (const name of RENDER_WRITERS) {
+      if (!new RegExp(`\\b${name}\\s*\\(`).test(code)) continue;
+      const allowed = name === "auditCollegeView" && relative(SRC, f) === join("app/college/students/[id]/page.tsx");
+      if (!allowed) bad.push(`${relative(SRC, f)}: ${name}()`);
+    }
+  }
+  assert.deepEqual(bad, [], "a college page or layout must not write while rendering");
+});
+
+test("the lib functions college pages import for rendering are not writers (any imported lib function whose body inserts, updates or deletes)", () => {
+  const pageFiles = walk(join(SRC, "app/college"), (n) => /\.tsx?$/.test(n));
+  const writes = /\.(insert|update|delete)\(|\bexecute\(\s*sql`\s*(insert|update|delete)\b/i;
+  const allowed = new Set(["auditCollegeView"]); // asserted behind !impersonator above
+  const bad: string[] = [];
+  for (const f of pageFiles) {
+    const code = stripComments(readFileSync(f, "utf8"));
+    for (const m of code.matchAll(/import\s*\{([^}]*)\}\s*from\s*"@\/(lib\/[^"]+)"/g)) {
+      const libFile = [".ts", ".tsx"].map((x) => join(SRC, m[2] + x)).find((p) => existsSync(p));
+      if (!libFile) continue;
+      const lib = stripComments(readFileSync(libFile, "utf8"));
+      for (const part of m[1].split(",")) {
+        const name = part.trim().replace(/^type\s+.*/, "").split(/\s+as\s+/)[0].trim();
+        if (!name || allowed.has(name)) continue;
+        const decl = new RegExp(`export\\s+(?:async\\s+)?function\\s+${name}\\b`).exec(lib);
+        if (!decl) continue;
+        const rest = lib.slice(decl.index + decl[0].length);
+        const next = rest.search(/\n(?:export\s|async function |function )/);
+        const body = next === -1 ? rest : rest.slice(0, next);
+        if (writes.test(body)) bad.push(`${relative(SRC, f)} imports ${name} (${m[2]}), which writes`);
+      }
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
 test("the college layout shows the read-only banner and skips the officer-only gates while viewing as", () => {
   const layout = read("app/college/layout.tsx");
   assert.match(layout, /banner=\{viewingAs \? <ViewAsBanner kind="college" viewing=\{ctx\.college\.name\} admin=\{viewingAs\.email\} \/> : null\}/);
@@ -130,8 +225,10 @@ test("the impersonate route accepts a college by id, 404s an unknown one, stays 
   assert.equal(requiredPermissions("/api/admin/impersonate/stop", "POST"), null);
   const stop = read("app/api/admin/impersonate/stop/route.ts");
   assert.match(stop, /roles: \["intern", "employer", "college"\], allowImpersonated: true/);
-  assert.match(stop, /isCollege \? "\/admin\/colleges" : "\/admin\/dashboard"/);
-  assert.match(stop, /collegeId: guard\.session\.uid/);
+  assert.match(stop, /guard\.session\.role === "college" \? "\/admin\/colleges" : "\/admin\/dashboard"/);
+  assert.match(stop, /recordImpersonateStop\(guard\.session\)/);
+  assert.match(stop, /revokeSession\(guard\.session\.sid, guard\.session\.exp\)/, "Stop ends the View-as session server-side");
+  assert.match(read("lib/admin/impersonation.ts"), /collegeId: session\.uid/);
 });
 
 test("the college pages of the admin console show the button to super admins only", () => {
@@ -170,6 +267,18 @@ test("the session check for a college View-as reads the college row, not an offi
   assert.match(auth, /\(session\.role === "college" && Boolean\(session\.impersonator\)\) \|\| passwordVersionCurrent/);
   // Revocation (logout) still applies: the revoked flag is read on the same statement.
   assert.match(facts, /role === "college" && viewAs\)[\s\S]*revoked: Boolean\(row\?\.revoked\)/);
+});
+
+test("a View-as session is re-checked against its admin on every request, and Stop / Sign out end it server-side", () => {
+  const auth = read("lib/auth.ts");
+  assert.match(auth, /impersonatorPermissions: \(uid\) => currentAdminPermissions\(uid, \{ fresh: true \}\)/, "fresh read, never the 30 s cache");
+  assert.match(auth, /isImpersonatorRevoked/);
+  const validity = read("lib/session-validity.ts");
+  assert.match(validity, /session\.impersonator && \(impersonatorRevoked \|\| !impersonatorPerms \|\| !impersonatorPerms\.includes\("\*"\)\)/);
+  assert.match(read("app/api/college/presence/stream/route.ts"), /session\.impersonator && !\(await currentAdminPermissions\(session\.impersonator\.uid, \{ fresh: true \}\)\)\?\.includes\("\*"\)/);
+  const logout = read("app/api/auth/logout/route.ts");
+  assert.match(logout, /if \(session\?\.impersonator\) \{\s*await recordImpersonateStop\(session\)/);
+  assert.match(logout, /revokeSession\(stash\.sid, stash\.exp\)/);
 });
 
 test("audit: the View-as actions and the college artifact open have labels and a readable description", () => {
