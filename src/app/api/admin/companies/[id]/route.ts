@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { forgetAccountStatus } from "@/lib/account-status";
 import { recordAdminAudit } from "@/lib/admin/audit";
+import { rowSnapshot } from "@/lib/admin/audit-snapshots";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { revalidatePublicRoles } from "@/lib/projects/revalidate-public";
@@ -108,7 +109,9 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       { status: 409 },
     );
   }
-  const [employer] = await db.select({ email: schema.employers.companyEmail }).from(schema.employers).where(eq(schema.employers.id, id)).limit(1);
+  // Named columns only: the row also holds the password hash and bank details, which never go to the log.
+  const E = schema.employers;
+  const [employer] = await db.select({ email: E.companyEmail, companyName: E.companyName, contactName: E.name, phone: E.phoneNumber, city: E.city, state: E.state, createdAt: E.createdAt }).from(E).where(eq(E.id, id)).limit(1);
   if (!employer) return NextResponse.json({ error: "Not found" }, { status: 404 });
   // One transaction, and nothing left behind that still points at the
   // account: reset links, sign-up codes, Google tokens, saved searches,
@@ -127,6 +130,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   });
   forgetAccountStatus("employer", id);
   revalidatePublicRoles(); // its projects were deleted with it
-  await recordAdminAudit(db, { adminId: guard.session.uid, action: "company.delete", targetType: "employer", targetId: id, meta: { email: employer.email } });
+  await recordAdminAudit(db, { adminId: guard.session.uid, action: "company.delete", targetType: "employer", targetId: id, meta: { email: employer.email, items: [rowSnapshot(employer, ["email"])] } });
   return NextResponse.json({ ok: true });
 }

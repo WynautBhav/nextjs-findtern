@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
+import { messageSnapshot, SNAPSHOT_MAX_ITEMS } from "@/lib/admin/audit-snapshots";
 import { getDb, schema } from "@/lib/db";
 import { allows } from "@/lib/admin/permissions";
 import { requireMutation } from "@/lib/guards-mutation";
@@ -74,8 +75,10 @@ export async function DELETE(req: Request) {
 
   const found = await loadForWrite(ids, guard.session.permissions);
   if (found.response) return found.response;
+  // Copy first: once deleted, the log is the only record of who wrote what.
+  const rows = await getDb().select().from(schema.contactMessages).where(inArray(schema.contactMessages.id, ids)).orderBy(schema.contactMessages.createdAt);
   await getDb().delete(schema.contactMessages).where(inArray(schema.contactMessages.id, ids));
 
-  await recordAdminAudit(getDb(), { adminId: guard.session.uid, action: "message.delete", targetType: "message", targetId: ids.length === 1 ? ids[0] : null, meta: { count: ids.length, ids } });
+  await recordAdminAudit(getDb(), { adminId: guard.session.uid, action: "message.delete", targetType: "message", targetId: ids.length === 1 ? ids[0] : null, meta: { count: ids.length, items: rows.slice(0, SNAPSHOT_MAX_ITEMS).map(messageSnapshot) } });
   return NextResponse.json({ ok: true, deleted: ids.length });
 }

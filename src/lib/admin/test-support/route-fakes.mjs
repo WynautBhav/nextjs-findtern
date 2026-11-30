@@ -103,5 +103,5 @@ export const attachAiFeedbackLink = async (internId, link, meta) => {
   g.__fake.attached.set(internId, { link, meta });
   g.__fake.liveFile.set(internId, meta.driveFileId);
   g.__fake.calls.push({ op: "attach", internId, fileId: meta.driveFileId });
-  return { previousDriveFileId };
+  return { previousDriveFileId, interviewId: "interview-1" };
 };

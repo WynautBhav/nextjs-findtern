@@ -58,6 +58,11 @@ test("positive control: upload for A, attach for A -> the report is on A and nob
   assert.deepEqual([...F().attached.keys()], ["internA"]);
   assert.equal(F().attached.get("internA").meta.driveFileId, file.id);
   assert.equal(ops("share").length, 1);
+  // The publish is audited with the Drive file id and name, never the share link.
+  const audit = F().inserts.filter((v: { action?: string }) => v.action === "ai_report.attach");
+  assert.equal(audit.length, 1);
+  assert.equal(audit[0].targetId, "internA");
+  assert.deepEqual(audit[0].meta, { interviewId: "interview-1", driveFileId: file.id, fileName: file.name });
 });
 
 test("a file uploaded for A cannot be attached to B (wrong match blocked at the server)", async () => {

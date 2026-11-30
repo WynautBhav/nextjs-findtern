@@ -55,7 +55,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   if (!guard.ok) return guard.response;
   const db = getDb();
   const [role] = await db
-    .select({ id: schema.adminRoles.id, key: schema.adminRoles.key, name: schema.adminRoles.name })
+    .select({ id: schema.adminRoles.id, key: schema.adminRoles.key, name: schema.adminRoles.name, permissions: schema.adminRoles.permissions })
     .from(schema.adminRoles)
     .where(or(eq(schema.adminRoles.id, id), eq(schema.adminRoles.key, id)))
     .limit(1);
@@ -64,6 +64,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const [member] = await db.select({ id: schema.admins.id }).from(schema.admins).where(eq(schema.admins.role, role.key)).limit(1);
   if (member) return NextResponse.json({ error: "Move its members to another role first" }, { status: 409 });
   await db.delete(schema.adminRoles).where(eq(schema.adminRoles.id, role.id));
-  await recordAdminAudit(db, { adminId: guard.session.uid, action: "role.delete", targetType: "role", targetId: role.id, meta: { name: role.name, key: role.key } });
+  await recordAdminAudit(db, { adminId: guard.session.uid, action: "role.delete", targetType: "role", targetId: role.id, meta: { name: role.name, key: role.key, permissions: role.permissions } });
   return NextResponse.json({ ok: true });
 }

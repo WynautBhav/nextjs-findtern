@@ -35,7 +35,7 @@ export async function GET(req: Request) {
       { header: "Action", value: (r) => r.actionLabel },
       { header: "Target type", value: (r) => r.targetType ?? "" },
       { header: "Target", value: (r) => r.targetName ?? r.targetId ?? "" },
-      { header: "Details", value: (r) => r.details },
+      { header: "Details", value: (r) => [r.details, ...r.items].filter(Boolean).join(" | ") },
     ]),
     csvFilename("audit-log"),
   );

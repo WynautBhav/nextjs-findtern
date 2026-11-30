@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { diffFields } from "./audit.ts";
-import { actorLabel, auditActionLabel, describeAudit, describeTarget, emptyNames } from "./audit-details.ts";
+import { actorLabel, auditActionLabel, describeAudit, describeAuditItems, describeTarget, emptyNames } from "./audit-details.ts";
 
 const names = emptyNames();
 names.intern.set("i1", "Sana Kapoor");
@@ -129,4 +129,43 @@ test("admin sign-in and sign-out rows are labelled and link to the staff member"
   assert.equal(auditActionLabel("auth.admin_login", {}), "Signed in to the admin");
   assert.equal(auditActionLabel("auth.admin_logout", {}), "Signed out of the admin");
   assert.equal(describeAudit("auth.admin_login", { ip: "203.0.113.9" }), "IP address: 203.0.113.9");
+});
+
+test("a delete row lists what was deleted: sender, subject, excerpt and date, one line per message", () => {
+  const meta = {
+    count: 2,
+    items: [
+      { sender: "Asha Rao <asha@x.test>", subject: "Refund", excerpt: "I was charged twice", createdAt: "2026-11-18T09:15:00.000Z" },
+      { sender: "Ravi <ravi@acme.test>", subject: "Hiring", excerpt: "Need 3 interns", createdAt: "2026-11-19T04:00:00.000Z" },
+    ],
+  };
+  assert.equal(describeAudit("message.delete", meta), "Count: 2");
+  const lines = describeAuditItems(meta);
+  assert.equal(lines.length, 2);
+  assert.ok(lines[0].includes("Asha Rao <asha@x.test>") && lines[0].includes("Subject: Refund") && lines[0].includes("I was charged twice") && /18 Nov|18\/11|Nov/.test(lines[0]), lines[0]);
+  assert.deepEqual(describeAuditItems({ count: 1 }), []);
+  assert.deepEqual(describeAuditItems("nope"), []);
+});
+
+test("item lines stay redacted", () => {
+  const lines = describeAuditItems({ items: [{ excerpt: "pay to a/c 123456789012", password: "Hunter2!" }] });
+  assert.ok(!lines.join().includes("123456789012") && !lines.join().includes("Hunter2!"), lines.join());
+});
+
+test("the new admin actions read in plain words with names, not ids", () => {
+  assert.equal(
+    describeAudit("proposal.admin_close", { proposalId: "09a0510b-1111-2222-3333-444455556666", employerId: "c1", internId: "i1", from: "accepted", to: "withdrawn", reason: "Company asked" }, names),
+    "Proposal: 09a0510b · Company: Acme Pvt Ltd · Candidate: Sana Kapoor · From: accepted · To: withdrawn · Reason: Company asked",
+  );
+  assert.equal(
+    describeAudit("interview.link_update", { internId: "i1", changes: { meetingLink: { from: null, to: "https://meet.google.com/abc" } } }, names),
+    "Candidate: Sana Kapoor · Meeting link: none → https://meet.google.com/abc",
+  );
+  assert.equal(describeAudit("google.connect", { slot: "drive" }), "Slot: drive");
+});
+
+test("a voided amount reads in the currency its own row recorded, and Google rows link to settings", () => {
+  const out = describeAuditItems({ items: [{ amountMinor: 250000, currency: "USD", createdAt: "2026-11-06T09:00:00.000Z" }] });
+  assert.ok(out[0].startsWith("Amount: $2,500"), out[0]);
+  assert.deepEqual(describeTarget("google.connect", "google", null, { slot: "drive" }, names), { name: "Google connection", href: "/admin/settings" });
 });

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { recordAdminAudit } from "@/lib/admin/audit";
+import { getDb } from "@/lib/db";
 import { clearSlotToken } from "@/lib/google-connections";
 import { requireMutation } from "@/lib/guards-mutation";
 
@@ -12,6 +14,7 @@ export async function POST(req: Request) {
   if (!guard.ok) return guard.response;
   try {
     await clearSlotToken("drive");
+    await recordAdminAudit(getDb(), { adminId: guard.session.uid, action: "google.drive_reset", targetType: "google", meta: { slot: "drive" } });
     return NextResponse.json({ ok: true });
   } catch (e) {
     console.error("[google] drive reset failed", e);

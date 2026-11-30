@@ -7,7 +7,8 @@ import { requireMutation } from "@/lib/guards-mutation";
 import { ensureGateToken, gateUrl } from "@/lib/meetings/service";
 import { emails } from "@/lib/emails";
 import { employerNames, internFirstName, notify } from "@/lib/notify";
-import { recordAdminAudit } from "@/lib/admin/audit";
+import { diffFields, recordAdminAudit } from "@/lib/admin/audit";
+import { linkForAudit } from "@/lib/admin/audit-snapshots";
 import { linkNoticeKey, validateAiLink } from "@/lib/admin/ai-link-queue";
 import { isAiInterview, mergeInterviewNotes, noteTag, statusAfterMeetingLink } from "@/lib/admin/interview-notes";
 
@@ -121,6 +122,22 @@ export async function PUT(
   }
 
   const link = meetingLink.trim();
+  // Every link that changed (meeting, feedback, recording), without query strings where tokens live.
+  const links = (meeting: string | null | undefined, notesText: string | null | undefined) => ({
+    meetingLink: linkForAudit(meeting),
+    feedbackLink: linkForAudit(noteTag(notesText, "feedback")),
+    recordingLink: linkForAudit(noteTag(notesText, "recording")),
+  });
+  const linkChanges = diffFields(links(existing.meetingLink, existing.notes), links(link, combinedNotes));
+  if (Object.keys(linkChanges).length > 0) {
+    await recordAdminAudit(db, {
+      adminId: guard.session.uid,
+      action: "interview.link_update",
+      targetType: "intern",
+      targetId: existing.internId,
+      meta: { interviewId: id, kind: isAi ? "AI interview" : "Company interview", ...(isAi ? {} : { employerId: existing.employerId }), changes: linkChanges },
+    });
+  }
   const linkChanged = link !== String(existing.meetingLink ?? "").trim();
 
   if (!isAi) {

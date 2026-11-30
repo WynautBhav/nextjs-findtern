@@ -2,6 +2,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { assertProposalActionable } from "@/lib/projects/takedown-guard-server";
@@ -371,6 +372,16 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
   if (!updated) {
     return NextResponse.json({ error: "This offer changed a moment ago. Refresh and try again." }, { status: 409 });
+  }
+
+  if (session.role === "admin") {
+    await recordAdminAudit(db, {
+      adminId: session.uid,
+      action: "proposal.admin_close",
+      targetType: "intern",
+      targetId: proposal.internId,
+      meta: { proposalId: id, employerId: proposal.employerId, from: proposal.status, to: status, ...(parsed.data.reason ? { reason: parsed.data.reason } : {}) },
+    });
   }
 
   // Any status change here closes the offer as something to act on.

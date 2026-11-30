@@ -44,7 +44,7 @@ export async function attachAiFeedbackLink(
   internId: string,
   link: string,
   meta: AiReportMeta,
-): Promise<{ previousDriveFileId: string | null }> {
+): Promise<{ previousDriveFileId: string | null; interviewId: string | null }> {
   if (!/^https:\/\/\S+$/i.test(link)) throw new Error("The report link must be an https:// link.");
   const db = getDb();
 
@@ -71,6 +71,7 @@ export async function attachAiFeedbackLink(
 
     let stamped = false;
     let hadRow = false;
+    let interviewId: string | null = null;
     for (let attempt = 0; attempt < 2 && !stamped; attempt++) {
       const [row] = await tx
         .select({ id: schema.interviews.id, notes: schema.interviews.notes })
@@ -92,6 +93,7 @@ export async function attachAiFeedbackLink(
         )
         .returning({ id: schema.interviews.id });
       stamped = Boolean(updated);
+      if (stamped) interviewId = row.id;
     }
     if (hadRow && !stamped) {
       throw new AttachError("conflict", "This candidate's interview was just updated by someone else. Try again.");
@@ -110,6 +112,6 @@ export async function attachAiFeedbackLink(
       })
       .where(eq(schema.internOnboarding.id, onboarding.id));
 
-    return { previousDriveFileId };
+    return { previousDriveFileId, interviewId };
   });
 }

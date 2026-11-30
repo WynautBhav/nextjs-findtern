@@ -107,10 +107,10 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "college.tpo_cap_update": { maxUsages: { from: 100, to: 150 } },
   "college.seat_batch_create": { batchId: "b-1", seats: 300, amountMinor: 24000000 },
   "college.seat_batch_paid": { batchId: "b-1", seats: 300, method: "bank", referenceId: "UTR412345678901", invoiceNumber: "061126-1", capAfter: 300 },
-  "college.seat_batch_void": { batchId: "b-1", seats: 300 },
+  "college.seat_batch_void": { batchId: "b-1", seats: 300, items: [{ seats: 300, status: "void", createdAt: "2026-11-20T09:00:00.000Z" }] },
   "invoice.payroll_issued": { proposalId: "p-1", employerId: "e-1", period: { start: "2026-10-01", end: "2026-10-31" }, totalMinor: 510500, invoiceNumber: "061126-2" },
   "invoice.payroll_paid": { invoiceNumber: "061126-2", reference: "WIRE-8841", receivedAt: "2026-11-06T06:30:00.000Z" },
-  "invoice.payroll_voided": { invoiceNumber: "061126-2" },
+  "invoice.payroll_voided": { invoiceNumber: "061126-2", employerId: "e-1", items: [{ amountMinor: 250000, currency: "USD", createdAt: "2026-11-06T09:00:00.000Z" }] },
   "college.billing_update": { changes: { gstin: { from: null, to: "08ABCDE1234F1Z5" }, state: { from: null, to: "Rajasthan" } } },
   "college.payout_paid": { payoutId: "po-1", amountMinor: 150000, referenceId: "UTR412345678902" },
   "college.payout_reject": { payoutId: "po-1", amountMinor: 150000, reason: "Bank details do not match" },
@@ -133,7 +133,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "college.fee_default": { from: 80000, to: 90000 },
   "role.create": { key: "exec_sales", name: "Sales exec", permissions: ["interns:read"] },
   "role.update": { changes: { permissions: { from: ["interns:read"], to: ["interns:read", "roles:write"] } } },
-  "role.delete": { name: "Sales exec", key: "exec_sales" },
+  "role.delete": { name: "Sales exec", key: "exec_sales", permissions: ["contact:employer:write", "companies:read"] },
   "staff.create": { name: "Ravi", email: "ravi@findtern.in", role: "exec_sales" },
   "staff.update": { role: { from: "exec_sales", to: "admin" }, credentialsReset: true },
   "staff.delete": { name: "Ravi", email: "ravi@findtern.in", role: "exec_sales" },
@@ -141,7 +141,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "user.deactivate": {},
   "promo.create": { code: "FB1INT10", discountType: "percentage", discountValue: 10, appliesTo: "employer", maxUsages: 50 },
   "promo.update": { code: "FB1INT10", discountType: "percentage", changes: { discountValue: { from: 10, to: 15 } } },
-  "promo.delete": { code: "FB1INT10" },
+  "promo.delete": { code: "FB1INT10", discountType: "fixed", discountValue: 100000, appliesTo: "intern" },
   "promo.full_waiver_created": { codeTail: "JKMN", appliesTo: "employer", maxUsages: 1, validUntil: "2026-11-24T10:00:00.000Z" },
   "promo.full_waiver_redeemed": { orderId: "waiver_1", promoCodeId: "p-1", codeTail: "JKMN", accountId: "e-1", audience: "employer", amountWaivedMinor: 3520000, currency: "INR" },
   "intern.activation_marked_paid": { orderId: "ord_1", amountMinor: 49900, reference: "UTR412345678901" },
@@ -152,8 +152,15 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "intern.academics_update": { changes: { score: { from: "", to: "8.4" }, scoreType: { from: "", to: "cgpa" } }, offers: 1 },
   "intern.ratings_import": { rows: 20, updated: 18, failed: 2 },
   "interview.ai_link_added": { interviewId: "i1", host: "app.incruiter.com", changed: false },
+  "interview.link_update": { interviewId: "i1", employerId: "e-1", internId: "i-1", changes: { meetingLink: { from: null, to: "https://meet.google.com/abc-defg-hij" } } },
+  "ai_report.attach": { internId: "i-1", interviewId: "iv-1", driveFileId: "1AbCdEfGhIjKl", fileName: "CAN123 report.pdf" },
+  "google.drive_reset": {},
+  "google.connect": { slot: "drive" },
+  "proposal.admin_edit": { proposalId: "pr-1", employerId: "e-1", internId: "i-1", changes: { startDate: { from: "2026-12-01", to: "2026-12-08" } } },
+  "proposal.admin_close": { proposalId: "pr-1", employerId: "e-1", internId: "i-1", from: "accepted", to: "withdrawn", reason: "Company asked us to cancel" },
+  "timesheet.decide": { timesheetId: "t-1", proposalId: "pr-1", employerId: "e-1", internId: "i-1", decision: "rejected", period: "2026-11-01 to 2026-11-30", note: "Days missing" },
   "company.update": { isActive: false, internationalFteStatus: { from: "none", to: "approved" } },
-  "company.delete": { email: "hr@acme.test" },
+  "company.delete": { email: "hr@acme.test", items: [{ companyName: "Acme Pvt Ltd", contactName: "Ravi", phone: "9876543210", createdAt: "2026-09-01T09:00:00.000Z" }] },
   "intern.visibility": { visibility: "hidden", count: 2, ids: ["i-1", "i-2"] },
   "intern.skills_update": { skills: ["React", "SQL", "Excel", "Python"] },
   "payout.create": { internId: "i-1", proposalId: "pr-1", amountMinor: 800000, method: "bank", scheduledFor: "2026-12-01", months: 1 },
@@ -162,13 +169,13 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "order.marked_received": { employerId: "e-1", amountMinor: 1760000 },
   "cms.create": { type: "blog", fields: ["title", "slug"] },
   "cms.update": { type: "blog", fields: ["title"] },
-  "cms.delete": { type: "faq" },
+  "cms.delete": { type: "faq", items: [{ question: "How do I pay?", answer: "Use the pay button", createdAt: "2026-09-01T09:00:00.000Z" }] },
   "notification.send": { title: "Hello", type: "custom", count: 12, interns: 10, employers: 2 },
   "message.mark_read": { isRead: true, count: 1, ids: ["m-1"] },
-  "message.delete": { count: 1, ids: ["m-1"] },
+  "message.delete": { count: 1, items: [{ sender: "Asha Rao <asha@x.test>", queryType: "intern", subject: "Refund", excerpt: "I was charged twice", createdAt: "2026-11-18T09:15:00.000Z" }] },
   "ndc.create": { title: "Clause 1" },
   "ndc.update": { fields: ["title"] },
-  "ndc.delete": {},
+  "ndc.delete": { items: [{ title: "Client data", excerpt: "Do not share client data", isActive: true, createdAt: "2026-09-01T09:00:00.000Z" }] },
   "campaign.send": { orderId: "o-1", campaignId: "c-1", recipients: 120 },
   "campaign.resend": { orderId: "o-1", outboxId: "x-1", newOutboxId: "x-2" },
   "drive_order.create": { orderId: "o-1" },
@@ -231,5 +238,25 @@ test("every call site's meta passes the redaction check: nothing sensitive leaks
     };
     const out = JSON.stringify(redactMeta(planted)) + describeAudit(action, planted);
     for (const leak of ["Hunter2!", "oldPass1", "newPass2", "123456789012", "987654321098"]) assert.ok(!out.includes(leak), `${action}: leaked ${leak}`);
+  }
+});
+
+/** Each gap-closing call site, so a refactor cannot silently drop its audit row. */
+const WIRED: [action: string, file: string][] = [
+  ["ai_report.attach", "src/app/api/admin/ai-reports/attach/route.ts"],
+  ["google.drive_reset", "src/app/api/admin/google/drive-reset/route.ts"],
+  ["google.connect", "src/app/api/admin/google/callback/route.ts"],
+  ["proposal.admin_edit", "src/app/api/proposals/[id]/route.ts"],
+  ["proposal.admin_close", "src/app/api/proposals/[id]/status/route.ts"],
+  ["timesheet.decide", "src/app/api/timesheets/[id]/decision/route.ts"],
+  ["interview.link_update", "src/app/api/admin/interviews/[id]/meeting-link/route.ts"],
+  ["meeting.review_warn", "src/lib/meetings/review-action.ts"],
+];
+
+test("every gap-closing route writes its audit action", () => {
+  for (const [action, file] of WIRED) {
+    const text = readFileSync(file, "utf8");
+    assert.ok(text.includes("recordAdminAudit(") && text.includes(`"${action}"`), `${file} does not write ${action}`);
+    assert.ok(action in AUDIT_ACTIONS, `no label for ${action}`);
   }
 });

@@ -2,11 +2,10 @@ import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { searchAny } from "@/lib/admin/params";
-import { parseDateRange } from "@/lib/admin/date-range";
-import { actorLabel, auditActionLabel, describeAudit, describeTarget, emptyNames, type AuditNames } from "@/lib/admin/audit-details";
+import { dateRangeConditions } from "@/lib/admin/date-range";
+import { actorLabel, auditActionLabel, describeAudit, describeAuditItems, describeTarget, emptyNames, type AuditNames } from "@/lib/admin/audit-details";
 
 const L = schema.adminAuditLog;
-const IST_MS = 330 * 60_000;
 
 export type AuditRow = {
   id: string;
@@ -20,6 +19,8 @@ export type AuditRow = {
   targetName: string | null;
   targetHref: string | null;
   details: string;
+  /** What a delete or void removed, one line each (message sender, subject, excerpt, date ...). */
+  items: string[];
 };
 
 /**
@@ -41,12 +42,11 @@ const targetNameSql = sql`coalesce(
 
 /** Filters → WHERE. The date range is in IST days (the page shows IST). */
 export function auditConditions(params: Record<string, string>, search = ""): SQL[] {
-  const { from, toExclusive } = parseDateRange(params);
   return [
     params.action ? eq(L.action, params.action) : undefined,
     params.staff ? eq(L.adminId, params.staff) : undefined,
-    from ? sql`${L.createdAt} >= ${new Date(from.getTime() - IST_MS)}` : undefined,
-    toExclusive ? sql`${L.createdAt} < ${new Date(toExclusive.getTime() - IST_MS)}` : undefined,
+    // parseDateRange already returns the IST day boundaries as instants (it used to be shifted by 5:30 a second time here).
+    ...dateRangeConditions(L.createdAt, params),
     searchAny([sql`${L.action}`, sql`${schema.admins.name}`, sql`${schema.admins.email}`, sql`${L.targetId}`, targetNameSql], search),
   ].filter((c): c is SQL => Boolean(c));
 }
@@ -128,6 +128,7 @@ export async function loadAudit(params: Record<string, string>, search: string, 
       targetName: target.name,
       targetHref: target.href,
       details: describeAudit(r.action, r.meta, names),
+      items: describeAuditItems(r.meta, names),
     };
   });
   return { rows, total: Number(total?.c ?? 0) };
