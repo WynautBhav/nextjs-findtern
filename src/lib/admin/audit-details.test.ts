@@ -176,3 +176,11 @@ test("an undone send reads as title, type, how many were removed and how many ha
     "Batch: 3f1c2b4e · Title: Hello · Type: custom · Removed: 12 · Already read: 3",
   );
 });
+
+test("a completion bonus edit reads in rupees per band, against the setting's own name", () => {
+  const out = describeAudit("settings.update", { changes: { bonus8UpMinor: { from: 300000, to: 320000 } } });
+  assert.match(out, /Bonus, 8 and up/);
+  assert.match(out, /₹3,000/);
+  assert.match(out, /₹3,200/);
+  assert.equal(describeTarget("settings.update", "platform_setting", "completion_bonus_bands", {}, emptyNames()).name, "Completion bonus");
+});

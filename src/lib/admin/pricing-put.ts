@@ -67,9 +67,14 @@ export function stipendSaveAuditMeta(from: StipendBands, to: StipendBands) {
   return { ...stipendAuditMeta(from, to), changes: pricingConfigAuditMeta(a, b).changes };
 }
 
-/** Audit meta for a completion bonus save: both full values and `{from,to}` per band that moved. */
+/** The audit key per band: a *Minor name, so the log shows "Bonus, 8 and up: ₹3,000 → ₹3,200" (labels in audit-details.ts). */
+const BONUS_AUDIT_KEY = { standard: "bonusBelow6Minor", skilled: "bonus6To8Minor", assured: "bonus8UpMinor" } as const;
+const byAuditKey = (b: CompletionBonusBands) =>
+  Object.fromEntries((Object.keys(BONUS_AUDIT_KEY) as (keyof typeof BONUS_AUDIT_KEY)[]).map((k) => [BONUS_AUDIT_KEY[k], b[k]]));
+
+/** Audit meta for a completion bonus save: `{from,to}` per band that moved, in paise under readable keys. */
 export function completionBonusAuditMeta(from: CompletionBonusBands, to: CompletionBonusBands) {
-  return { value: { from, to }, changes: diffFields(from, to) };
+  return { changes: diffFields(byAuditKey(from), byAuditKey(to)) };
 }
 
 /** Audit meta for an activation-fee save: the long-standing `value` plus `{from,to}` per changed field. */

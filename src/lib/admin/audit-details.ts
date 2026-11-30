@@ -28,6 +28,15 @@ export function emptyNames(): AuditNames {
 
 type Ctx = { action: string; meta: Record<string, unknown>; names: AuditNames };
 
+/** Platform setting keys as the Pricing and fees page names them. */
+const SETTING_NAMES: Record<string, string> = {
+  completion_bonus_bands: "Completion bonus",
+  intern_stipend_bands: "Intern stipend",
+  per_hire_fee_bands: "Hiring fee per band",
+  intern_activation_fee_minor: "Activation fee",
+  upfront_discount: "Upfront payment discount",
+};
+
 const LABELS: Record<string, string> = {
   internId: "Candidate",
   employerId: "Company",
@@ -39,6 +48,9 @@ const LABELS: Record<string, string> = {
   isActive: "Active",
   maxUsages: "Max uses",
   minOrderAmountMinor: "Minimum order",
+  bonusBelow6Minor: "Bonus, score below 6",
+  bonus6To8Minor: "Bonus, 6 to under 8",
+  bonus8UpMinor: "Bonus, 8 and up",
   aisheCode: "AISHE code",
   emailDomains: "Email domains",
   adminEmail: "Staff email",
@@ -255,6 +267,7 @@ export function describeTarget(
     return { name: who ? `Payout to ${who}` : null, href: internId ? `/admin/interns/${internId}` : null };
   }
   if (type === "google") return { name: "Google connection", href: "/admin/settings" };
+  if (type === "platform_setting" && id) return { name: SETTING_NAMES[id] ?? sentence(id.replace(/_/g, " ")), href: "/admin/settings" };
   if (!id) return { name: null, href: null };
   if (type === "intern") return { name: names.intern.get(id) ?? null, href: `/admin/interns/${id}` };
   if (type === "employer") return { name: names.company.get(id) ?? null, href: `/admin/companies/${id}` };

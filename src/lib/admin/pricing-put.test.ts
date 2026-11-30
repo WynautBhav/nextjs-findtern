@@ -132,7 +132,6 @@ test("a full completion bonus body dispatches in paise; bad ones are refused", (
 test("the completion bonus audit carries {from,to} per changed band", () => {
   const to = { ...bonusOk, assured: 350000 };
   const meta = completionBonusAuditMeta(bonusOk, to);
-  assert.deepEqual(meta.changes, { assured: { from: 300000, to: 350000 } });
-  assert.deepEqual(meta.value, { from: bonusOk, to });
+  assert.deepEqual(meta.changes, { bonus8UpMinor: { from: 300000, to: 350000 } });
   assert.deepEqual(completionBonusAuditMeta(bonusOk, bonusOk).changes, {});
 });
