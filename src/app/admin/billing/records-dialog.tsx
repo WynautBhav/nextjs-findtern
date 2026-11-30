@@ -61,14 +61,15 @@ export function RecordsDialog({
 
   useEffect(() => {
     let live = true;
-    setError(null);
     const params = new URLSearchParams({ tab, view, q: query, page: String(page), per: String(PER) });
     csrfFetch(`/api/admin/billing/records?${params}`)
       .then(async (res) => {
         const body = (await res.json().catch(() => ({}))) as RecordsPage & { error?: string };
         if (!live) return;
-        if (res.ok) setData(body);
-        else setError(body.error ?? "The list could not be loaded.");
+        if (res.ok) {
+          setData(body);
+          setError(null);
+        } else setError(body.error ?? "The list could not be loaded.");
       })
       .catch(() => live && setError("The list could not be loaded. Check your connection and try again."));
     return () => {
@@ -126,7 +127,7 @@ export function RecordsDialog({
                 <TableHead>Who</TableHead>
                 <TableHead className="hidden md:table-cell">Type</TableHead>
                 <TableHead className="hidden md:table-cell">Date</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead className="hidden sm:table-cell">Status</TableHead>
                 <TableHead className="text-right">Amount</TableHead>
                 <TableHead className="text-right">
                   <span className="sr-only">Actions</span>
@@ -166,18 +167,19 @@ function Row({ r, inr, mayEdit, onInvoice, onEdit }: { r: BillingRecord; inr: bo
   const reason = r.invoice && "reason" in r.invoice ? r.invoice.reason : null;
   return (
     <TableRow className="align-top">
-      <TableCell className="max-w-[16rem] whitespace-normal">
+      <TableCell className="min-w-0 max-w-[16rem] whitespace-normal">
         <p className="break-words font-medium text-foreground">{r.title}</p>
         <p className="break-all text-xs text-text-subtle">{r.subtitle}</p>
         <p className="mt-0.5 text-xs text-text-subtle md:hidden">
           {r.tag}
           {r.at ? ` · ${formatDate(r.at)}` : ""}
         </p>
-        {r.note ? <p className="mt-0.5 break-all text-xs text-text-subtle">{r.note}</p> : null}
+        {r.status ? <StatusBadge value={r.status} className="mt-1.5 sm:hidden" /> : null}
+        {r.note ? <p className="mt-0.5 hidden break-all text-xs text-text-subtle sm:block">{r.note}</p> : null}
       </TableCell>
       <TableCell className="hidden whitespace-normal text-sm md:table-cell">{r.tag}</TableCell>
       <TableCell className="nums hidden whitespace-nowrap text-sm md:table-cell">{formatDate(r.at)}</TableCell>
-      <TableCell>{r.status ? <StatusBadge value={r.status} /> : null}</TableCell>
+      <TableCell className="hidden sm:table-cell">{r.status ? <StatusBadge value={r.status} /> : null}</TableCell>
       <TableCell className="nums whitespace-nowrap text-right font-semibold">{r.money ? formatMoneyTotal(r.money, inr) : <span className="font-normal text-text-subtle">-</span>}</TableCell>
       <TableCell className="whitespace-nowrap text-right">
         <span className="inline-flex flex-wrap items-center justify-end gap-1">

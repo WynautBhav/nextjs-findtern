@@ -79,7 +79,7 @@ export const ORDER_COHORT_LABEL: Record<OrderCohort, string> = {
   unpaid: "Not paid",
 };
 
-/** Precedence: not paid → "unpaid"; money back → "refunded"; a full-waiver order → "waived"; a promo discount → "promo"; else "full". */
+/** Precedence: not paid → "unpaid"; money back → "refunded"; a full-waiver or ₹0 order → "waived"; a promo discount → "promo"; else "full". */
 export function classifyOrder(o: { status: string; refundedMinor: number; waived: boolean; discountMinor: number; promoCode: string | null }): OrderCohort {
   if (o.status !== "paid") return "unpaid";
   if (o.refundedMinor > 0) return "refunded";

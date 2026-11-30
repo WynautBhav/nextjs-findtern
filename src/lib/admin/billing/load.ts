@@ -199,7 +199,7 @@ export async function buildEmployer(): Promise<Built> {
   const real = orders.filter((o) => !uncounted.has(o.id));
   const testIds = new Set(orders.filter((o) => uncounted.has(o.id)).map((o) => o.partyId));
   const realEmployers = employers.filter((e) => !testIds.has(e.id) && e.id !== "admin");
-  const cohortOf = (o: (typeof real)[number]) => classifyOrder({ status: o.status, refundedMinor: o.refundedMinor ?? 0, waived: o.gateway === "promo_full_waiver", discountMinor: o.discountMinor ?? 0, promoCode: o.promoCode ?? null });
+  const cohortOf = (o: (typeof real)[number]) => classifyOrder({ status: o.status, refundedMinor: o.refundedMinor ?? 0, waived: o.gateway === "promo_full_waiver" || o.amountMinor === 0, discountMinor: o.discountMinor ?? 0, promoCode: o.promoCode ?? null });
   const moneyIn = (o: (typeof real)[number]) => o.status === "paid" && isMoneyReceived(o) && o.amountMinor > 0;
 
   const orderRecord = (o: (typeof real)[number]): BillingRecord => {

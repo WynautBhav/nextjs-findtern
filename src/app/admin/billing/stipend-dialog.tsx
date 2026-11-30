@@ -54,10 +54,7 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
 
   // Candidate search by name, email or ID, after a pause in typing.
   useEffect(() => {
-    if (edit || candidate || search.trim().length < 2) {
-      setFound([]);
-      return;
-    }
+    if (edit || candidate || search.trim().length < 2) return;
     let live = true;
     const t = setTimeout(() => {
       csrfFetch(`/api/admin/billing/candidates?q=${encodeURIComponent(search.trim())}`)
@@ -70,6 +67,9 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
       clearTimeout(t);
     };
   }, [search, candidate, edit]);
+
+  // Results of an older search are not shown once the box is cleared or a candidate is picked.
+  const shown = edit || candidate || search.trim().length < 2 ? [] : found;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -117,9 +117,9 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
               ) : (
                 <>
                   <input id={`${uid}-who`} type="search" autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} className={FIELD} />
-                  {found.length ? (
+                  {shown.length ? (
                     <ul className="max-h-44 divide-y divide-ink-100 overflow-y-auto rounded-md border border-ink-200">
-                      {found.map((c) => (
+                      {shown.map((c) => (
                         <li key={c.id}>
                           <button type="button" onClick={() => setCandidate(c)} className="block w-full px-3 py-2 text-left hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring touch:min-h-11">
                             <span className="block text-sm font-medium">{c.name}</span>

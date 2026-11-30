@@ -25,6 +25,23 @@ function kpiText(k: Kpi, inr: boolean) {
   return k.value.kind === "count" ? k.value.n.toLocaleString("en-IN") : formatMoneyTotal(k.value.money, inr);
 }
 
+const APPROX = " (approx.)";
+
+/** The figure: a count, or money with the main amount large and "(approx.)" or the second currency small underneath. */
+function Figure({ text, money }: { text: string; money: boolean }) {
+  if (!money) return <span className={statValueClass(false, false)}>{text}</span>;
+  const approx = text.endsWith(APPROX);
+  const [main, ...rest] = (approx ? text.slice(0, -APPROX.length) : text).split(" + ");
+  return (
+    <div className="[container-type:inline-size]">
+      <span className={statValueClass(true, false)}>{main}</span>
+      {rest.length || approx ? (
+        <span className="nums mt-1.5 block text-base font-medium text-text-subtle">{[...rest.map((r) => `+ ${r}`), approx ? "approx." : ""].filter(Boolean).join(" ")}</span>
+      ) : null}
+    </div>
+  );
+}
+
 /** A KPI is a button: the same card as StatCard, but it opens the records behind the figure in place. */
 function KpiCard({ kpi, inr, onOpen }: { kpi: Kpi; inr: boolean; onOpen: () => void }) {
   const text = kpiText(kpi, inr);
@@ -35,11 +52,11 @@ function KpiCard({ kpi, inr, onOpen }: { kpi: Kpi; inr: boolean; onOpen: () => v
       onClick={onOpen}
       aria-haspopup="dialog"
       aria-label={`${kpi.label}: ${text}. Open the records`}
-      className="apple-spring group relative min-w-0 rounded-[var(--radius-admin-card)] border border-[color:var(--admin-panel-edge)] bg-[color:var(--admin-panel)] p-[var(--admin-pad-panel)] text-left shadow-[var(--admin-shadow)] hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="apple-spring group relative flex min-w-0 flex-col items-stretch justify-start rounded-[var(--radius-admin-card)] border border-[color:var(--admin-panel-edge)] bg-[color:var(--admin-panel)] p-[var(--admin-pad-panel)] text-left shadow-[var(--admin-shadow)] hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     >
       <p className="pt-1.5 text-sm font-medium text-text-subtle">{kpi.label}</p>
-      <div className={cn("mt-3", money && "[container-type:inline-size]")}>
-        <span className={statValueClass(money, false)}>{text}</span>
+      <div className="mt-3">
+        <Figure text={text} money={money} />
       </div>
       <p className="mt-2 text-sm text-text-subtle">{kpi.hint}</p>
     </button>
