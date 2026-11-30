@@ -154,7 +154,8 @@ export function isStudentEligible(s: StudentFacts, drive: DriveRules): boolean {
   if (s.status !== "verified") return false;
 
   const e = readEligibility(drive.eligibility);
-  if (e.minCgpa !== undefined && (s.cgpa === null || s.cgpa < e.minCgpa)) return false;
+  // No CGPA on file reads as 0.0 (23 Nov decision, B21): it passes a cut-off of 0 and fails any higher one. 7.00 passes 7.
+  if (e.minCgpa !== undefined && (s.cgpa ?? 0) < e.minCgpa) return false;
   if (e.minScore !== undefined && (s.score === null || s.score < e.minScore)) return false;
   if (e.years && (s.year === null || !e.years.includes(s.year))) return false;
   if (e.branches && (!s.branch || !e.branches.includes(normBranch(s.branch)))) return false;
