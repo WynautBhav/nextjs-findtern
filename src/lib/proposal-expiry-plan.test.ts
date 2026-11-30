@@ -68,3 +68,64 @@ test("intern notice: names the company and role, asks nothing of them", () => {
   assert.match(n.intern.message, /nothing/i);
   assert.equal(n.intern.data.proposalId, "p1");
 });
+
+// B13: an accepted, unpaid FULL-TIME offer (start date nested or missing) expires 14 days after acceptance.
+const DAY_MS = 86_400_000;
+const ago = (days: number) => new Date(NOW.getTime() - days * DAY_MS).toISOString();
+const ft = (id: string, acceptedDaysAgo: number | null, extra: Record<string, unknown> = {}) => ({
+  id,
+  status: "accepted",
+  hiredAt: null,
+  updatedAt: new Date(NOW.getTime() - 1 * DAY_MS),
+  offerDetails: { fullTimeOffer: { ctc: 600000 }, ...(acceptedDaysAgo === null ? {} : { acceptedAt: ago(acceptedDaysAgo) }) },
+  ...extra,
+});
+
+test("planExpiry: a full-time offer accepted 13 days ago stays, 15 days ago expires, paid and open-order ones never do", () => {
+  const rows = [
+    ft("ft13", 13),
+    ft("ft15", 15),
+    ft("ft40", 40),
+    ft("ftPaid", 40, { status: "hired", hiredAt: new Date("2026-10-01T00:00:00Z") }),
+    ft("ftProcessing", 40, { status: "processing" }),
+    ft("ftOpenOrder", 40),
+    ft("ftSent", 40, { status: "sent" }),
+    row("internPast", "2026-11-20"),
+    row("internFuture", "2026-12-20"),
+    // an internship accepted long ago with a future start is NOT touched by the 14-day rule
+    { ...row("internOldAccept", "2026-12-20"), offerDetails: { startDate: "2026-12-20", acceptedAt: ago(60) } },
+  ];
+  assert.deepEqual(planExpiry(rows, new Set(["ftOpenOrder"]), NOW).map((r) => r.id), ["ft15", "ft40", "internPast"]);
+});
+
+test("planExpiry: a legacy full-time offer with no acceptedAt counts from its last update", () => {
+  const old = ft("legacyOld", null, { updatedAt: new Date(NOW.getTime() - 20 * DAY_MS) });
+  const fresh = ft("legacyFresh", null, { updatedAt: new Date(NOW.getTime() - 2 * DAY_MS) });
+  assert.deepEqual(planExpiry([old, fresh], new Set(), NOW).map((r) => r.id), ["legacyOld"]);
+});
+
+test("planExpiry: the 14 day boundary is exact", () => {
+  const rows = [ft("edge", 14)];
+  assert.equal(planExpiry(rows, new Set(), new Date(NOW.getTime() - 1)).length, 0);
+  assert.equal(planExpiry(rows, new Set(), NOW).length, 1);
+});
+
+test("a full-time expiry notice says 14 days and quotes no start date", () => {
+  const n = expiryNotices({ ...base, startDate: "", afterDays: 14 });
+  assert.match(n.employer!.message, /within 14 days of being accepted/);
+  assert.match(n.intern.message, /within 14 days of being accepted/);
+  assert.doesNotMatch(`${n.employer!.message} ${n.intern.message}`, /start date/);
+  assert.equal(n.employer!.data.reason, "unpaid_past_start");
+});
+
+test("the full-time pay window SQL is the pure rule: full-time only, 14 days back, UTC", async () => {
+  const { PgDialect } = await import("drizzle-orm/pg-core");
+  const { sql } = await import("drizzle-orm");
+  const { fullTimeUnpaidCutoff, fullTimeUnpaidDueSql } = await import("./offer-start-sql.ts");
+  assert.equal(fullTimeUnpaidCutoff(NOW), "2026-11-11T10:00:00.000Z");
+  const q = new PgDialect().sqlToQuery(fullTimeUnpaidDueSql(sql.raw("p.offer_details"), sql.raw("p.updated_at"), fullTimeUnpaidCutoff(NOW)));
+  assert.match(q.sql, /jsonb_typeof\(p\.offer_details->'fullTimeOffer'\) = 'object'/);
+  assert.match(q.sql, /acceptedAt/);
+  assert.match(q.sql, /p\.updated_at\) <= \$\d::timestamp/);
+  assert.deepEqual(q.params.slice(-1), ["2026-11-11T10:00:00.000Z"]);
+});

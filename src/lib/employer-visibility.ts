@@ -5,6 +5,7 @@ import { getDb } from "./db";
 import { interviews, proposals, users } from "./db/schema";
 import { HIRED_STATUSES, isHiredProposal } from "./hire-status";
 import { parseOffer, todayIst } from "./offer";
+import { fullTimeUnpaidCutoff, fullTimeUnpaidDueSql } from "./offer-start-sql";
 import { ppoRate } from "./college/drive-pricing";
 import { LIVE_STATUSES } from "./employer-offer-status";
 import { EXPIRY_LABEL, expiryOf, type ExpiryReason } from "./proposal-expiry";
@@ -70,7 +71,8 @@ export function notHiredByEmployerSql(employerId: string): SQL {
 /**
  * SQL twin of lib/candidate-hold.ts (read its header for the rule): the intern is held by ANOTHER employer's accepted-unpaid
  * or processing offer, or by that employer's running/upcoming hire. For a query on `users`; the employer's own offers and
- * hires are left to the existing per-employer rules. Every cast sits behind a regex CASE, so a stray value never fails the
+ * hires are left to the existing per-employer rules. A full-time accepted offer stops holding 14 days after acceptance
+ * (`fullTimeUnpaidDueSql`, the sweeper's rule). Every cast sits behind a regex CASE, so a stray value never fails the
  * whole query. `now` is only for tests.
  */
 export function heldElsewhereSql(employerId: string, now: Date = new Date()): SQL {
@@ -86,7 +88,8 @@ export function heldElsewhereSql(employerId: string, now: Date = new Date()): SQ
   // A frozen intern (account on hold, lib/moderation) is hidden from every employer through this same shared condition.
   return sql`(${users.frozenAt} IS NOT NULL OR EXISTS (SELECT 1 FROM proposals hp WHERE hp.intern_id = ${users.id} AND hp.employer_id <> ${employerId} AND (
     (hp.hired_at IS NULL AND hp.status = 'processing')
-    OR (hp.hired_at IS NULL AND hp.status = 'accepted' AND NOT (${looseDay} AND left(${sd}, 10) <= ${today}))
+    OR (hp.hired_at IS NULL AND hp.status = 'accepted' AND NOT (${looseDay} AND left(${sd}, 10) <= ${today})
+        AND NOT ${fullTimeUnpaidDueSql(sql.raw("hp.offer_details"), sql.raw("hp.updated_at"), fullTimeUnpaidCutoff(now))})
     OR ((hp.status = 'hired' OR hp.hired_at IS NOT NULL) AND hp.ended_at IS NULL AND ${running}))))`;
 }
 

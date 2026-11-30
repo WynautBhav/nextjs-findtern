@@ -101,6 +101,7 @@ test("before a paid hire the wire carries no name, email, phone, link, recording
     assert.equal(row.candidate.email, "");
     assert.equal(row.candidate.linkedinUrl, "");
     assert.equal(row.candidate.aiRecordingLink, null);
+    assert.equal(row.candidate.aiFeedbackLink, null);
     assert.equal(row.candidate.academics?.institution, "");
     assert.deepEqual(row.candidate.academics?.courses, []);
     assert.equal(row.candidate.initials, "ZQ");
@@ -118,6 +119,8 @@ test("after a paid hire the name shows, contact and the recording still never le
   const json = JSON.stringify(wire.rows[0]);
   assert.equal(wire.rows[0].candidate.fullName, `${SECRET.first} ${SECRET.last}`);
   assert.equal(wire.rows[0].nameUnlocked, true);
+  assert.equal(wire.rows[0].candidate.aiFeedbackLink, "https://reports.test/zq-report");
+  assert.equal(wire.rows[1].candidate.aiFeedbackLink, null);
   for (const key of ["email", "phone", "linkedin", "recording", "college", "course"] as const) {
     assert.equal(json.includes(SECRET[key]), false, `${key} leaked after hire`);
   }

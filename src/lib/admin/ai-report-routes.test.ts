@@ -24,11 +24,13 @@ const attach = (await import("../../app/api/admin/ai-reports/attach/route.ts")) 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const F = () => (globalThis as any).__fake;
 const PDF_SIZE = 200_000;
+/** The contact block the browser read from the PDF header for the fake candidates in `setup`. */
+const headerOf = (internId: string) => ({ phone: internId === "internA" ? "919829012345" : "919811122334", email: `${internId}@example.com` });
 const request = (body: unknown) => new Request("https://example.test/api", { method: "POST", body: JSON.stringify(body) });
 
 function setup() {
   fakes.reset();
-  for (const id of ["internA", "internB"]) F().interns.set(id, { id });
+  for (const id of ["internA", "internB"]) F().interns.set(id, { id, email: `${id}@example.com`, countryCode: "+91", phoneNumber: id === "internA" ? "98290 12345" : "98111 22334" });
 }
 async function post(route: typeof uploadSession, body: { internId: string }) {
   F().lookupId = body.internId;
@@ -37,7 +39,7 @@ async function post(route: typeof uploadSession, body: { internId: string }) {
 
 /** Browser flow: ask for a session for `internId`, then Drive stores the PDF with the server's properties. */
 async function upload(internId: string, canId: string | null = "CAN00269", file: Record<string, unknown> = {}) {
-  const res = await post(uploadSession, { internId, canId, size: PDF_SIZE } as never);
+  const res = await post(uploadSession, { internId, canId, size: PDF_SIZE, header: headerOf(internId) } as never);
   assert.equal(res.status, 200, `upload-session for ${internId}: ${JSON.stringify(res.body)}`);
   const pending = F().pending;
   const stored = { id: pending.id, name: pending.name, mimeType: "application/pdf", size: String(PDF_SIZE), trashed: false, appProperties: pending.appProperties, webViewLink: `https://drive.google.com/file/d/${pending.id}/view`, ...file };
@@ -96,7 +98,7 @@ test("attaching to a candidate that does not exist (or is not an intern) is a 40
   const res = await attachOf("ghost", file.id);
   assert.equal(res.status, 404);
   assert.equal(ops("share").length, 0);
-  const noSession = await post(uploadSession, { internId: "ghost", size: PDF_SIZE } as never);
+  const noSession = await post(uploadSession, { internId: "ghost", size: PDF_SIZE, header: headerOf("internA") } as never);
   assert.equal(noSession.status, 404);
 });
 
@@ -156,4 +158,23 @@ test("bad payloads: size under 1 KB, a malformed file id, a path-like intern id 
   assert.equal((await post(uploadSession, { internId: "internA", size: 10 } as never)).status, 400);
   assert.equal((await post(attach, { internId: "internA", fileId: "../etc" } as never)).status, 400);
   assert.equal((await post(attach, { internId: "a/b", fileId: "file0000000001" } as never)).status, 400);
+});
+
+test("the server re-checks the PDF's phone and email against the candidate before it starts an upload (B5)", async () => {
+  setup();
+  const ask = (header: unknown) => post(uploadSession, { internId: "internA", size: PDF_SIZE, header } as never);
+  const own = headerOf("internA");
+  for (const [what, header] of [
+    ["another candidate's header", headerOf("internB")],
+    ["right phone, wrong email", { ...own, email: "someone@else.com" }],
+    ["right email, wrong phone", { ...own, phone: "919000000000" }],
+    ["empty header", { phone: null, email: null }],
+    ["no header at all", undefined],
+  ] as const) {
+    const res = await ask(header);
+    assert.equal(res.status, 400, `${what} must be refused: ${JSON.stringify(res.body)}`);
+  }
+  assert.equal(ops("createUploadSession").length, 0, "a refused request must not open a Drive session");
+  assert.equal((await ask({ phone: "9829012345", email: " InternA@Example.com " })).status, 200, "matching contact (last 10 digits, any case) is accepted");
+  assert.equal(ops("createUploadSession").length, 1);
 });

@@ -103,3 +103,15 @@ test("EXPIRY_LABEL has one non-empty label per reason", () => {
   for (const v of Object.values(EXPIRY_LABEL)) assert.ok(v.length > 0);
   assert.equal(EXPIRY_LABEL.unpaid_past_start, "Expired · not paid before start");
 });
+
+test("a full-time accepted offer: expiryOf reports unpaid expiry 14 days after acceptance, with a real timestamp", () => {
+  const now = new Date("2026-11-25T10:00:00Z");
+  const offerDetails = (d: number) => ({ fullTimeOffer: { ctc: 1 }, acceptedAt: new Date(now.getTime() - d * 86_400_000).toISOString() });
+  assert.deepEqual(expiryOf({ status: "accepted", hiredAt: null, offerDetails: offerDetails(13) }, now), { expired: false, reason: null, at: null });
+  const e = expiryOf({ status: "accepted", hiredAt: null, offerDetails: offerDetails(15) }, now);
+  assert.equal(e.expired, true);
+  assert.equal(e.reason, "unpaid_past_start");
+  assert.equal(e.at, new Date(now.getTime() - 86_400_000).toISOString());
+  assert.equal(expiryOf({ status: "accepted", hiredAt: null, offerDetails: offerDetails(15), hasOpenOrder: true }, now).expired, false);
+  assert.equal(expiryOf({ status: "hired", hiredAt: new Date(), offerDetails: offerDetails(15) }, now).expired, false);
+});

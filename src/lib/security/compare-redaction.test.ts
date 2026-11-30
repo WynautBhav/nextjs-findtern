@@ -34,3 +34,19 @@ test("redactForEmployer strips contact fields, and the name until hire", async (
   assert.equal(hired.email, "");
   assert.equal(hired.fullName, "Asha Rao");
 });
+
+test("the third-party AI report link reaches an employer only after the paid hire (B19)", async () => {
+  const { redactForEmployer, toCandidateProfile, employerAiLinks } = await import("../employer-candidates.ts");
+  const onboarding = { extraData: { aiFeedbackLink: "https://reports.test/r1", aiRecordingLink: "https://reports.test/v1" } };
+  const profile = toCandidateProfile({ id: "u1", firstName: "Asha", lastName: "Rao", email: "a@example.com" } as never, onboarding as never);
+  assert.equal(redactForEmployer(profile, false).aiFeedbackLink, null, "report link leaked before hire");
+  assert.equal(redactForEmployer(profile, true).aiFeedbackLink, "https://reports.test/r1");
+  const links = { feedbackLink: "https://reports.test/r1", recordingLink: "https://reports.test/v1" };
+  assert.deepEqual(employerAiLinks(links, false), { feedbackLink: null, recordingLink: null });
+  assert.deepEqual(employerAiLinks(links, true), links);
+});
+
+test("the employer profile page gates the AI links by the name unlock", () => {
+  const page = readFileSync(join(import.meta.dirname, "../../app/employer/intern/[id]/page.tsx"), "utf8");
+  assert.match(page, /employerAiLinks\(/);
+});

@@ -289,6 +289,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
           status: schema.proposals.status,
           hiredAt: schema.proposals.hiredAt,
           endedAt: schema.proposals.endedAt,
+          updatedAt: schema.proposals.updatedAt,
           offerDetails: schema.proposals.offerDetails,
           currency: schema.proposals.currency,
         })

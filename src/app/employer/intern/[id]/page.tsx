@@ -7,7 +7,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
 import { candidateRelations, isAdminViewing, type CandidateRelation } from "@/lib/employer-visibility";
 import { PLAN_NAME, bandFor } from "@/lib/score";
-import { RATING_META, displayNameOf, isCatalogSkill, toCandidateProfile, withoutScoreUnlessPro, type CandidateProfile } from "@/lib/employer-candidates";
+import { RATING_META, displayNameOf, employerAiLinks, isCatalogSkill, toCandidateProfile, withoutScoreUnlessPro, type CandidateProfile } from "@/lib/employer-candidates";
 import { proAccess } from "@/lib/candidate-pro-access";
 import { hideContactText, maskInternName } from "@/lib/contact-scrub";
 import { employerRegion, resolvePricing } from "@/lib/employer-pricing";
@@ -285,10 +285,10 @@ export default async function EmployerInternDetail({
     );
   }
 
-  const aiLinks = await aiInterviewLinks(profile.id, {
-    aiFeedbackLink: profile.aiFeedbackLink,
-    aiRecordingLink: profile.aiRecordingLink,
-  });
+  const aiLinks = employerAiLinks(
+    await aiInterviewLinks(profile.id, { aiFeedbackLink: profile.aiFeedbackLink, aiRecordingLink: profile.aiRecordingLink }),
+    nameUnlocked,
+  );
   const band = bandFor(profile.score);
   const pricing = resolvePricing(profile.score, plans, currency, region, await getPerHireFeeSetting());
   const experiences = (details.experiences ?? []).filter((e) => e.company || e.role);

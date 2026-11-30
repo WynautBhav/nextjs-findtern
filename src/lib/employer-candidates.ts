@@ -193,7 +193,13 @@ export function displayNameOf(
 export function redactForEmployer<T extends CandidateProfile>(profile: T, unlocked: boolean): T {
   const noContact = { ...profile, email: "", linkedinUrl: "", aiRecordingLink: null };
   if (unlocked) return noContact;
-  return { ...noContact, firstName: "", lastName: "", fullName: "", updatedAt: null };
+  // The report link is a third-party page (Incruiter) that may show the full name: locked with the name.
+  return { ...noContact, firstName: "", lastName: "", fullName: "", updatedAt: null, aiFeedbackLink: null };
+}
+
+/** The AI report and recording links an employer may be given: none until the name is unlocked (paid hire). */
+export function employerAiLinks<T extends { feedbackLink: string | null; recordingLink: string | null }>(links: T, unlocked: boolean): T {
+  return unlocked ? links : { ...links, feedbackLink: null, recordingLink: null };
 }
 
 /**

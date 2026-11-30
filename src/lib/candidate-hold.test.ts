@@ -137,3 +137,22 @@ test("source guard: sending, scheduling, shortlisting, browsing, accepting and p
   assert.match(order, /lineHeldByOtherHire\(getDb\(\), id, hireGateLines\(paying\)\)/);
   assert.match(src("src/lib/employer-pool.ts"), /heldElsewhereSql\(employerId\)/);
 });
+
+test("a full-time accepted offer holds the intern for 14 days after acceptance, then frees them (B13)", () => {
+  const ago = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
+  const ft = (d: number | null, extra: Partial<HoldRow> = {}): HoldRow => ({
+    employerId: "A",
+    status: "accepted",
+    hiredAt: null,
+    offerDetails: { fullTimeOffer: { ctc: 1 }, ...(d === null ? {} : { acceptedAt: ago(d) }) },
+    ...extra,
+  });
+  assert.equal(held(ft(13)), true);
+  assert.equal(held(ft(15)), false);
+  assert.equal(held(ft(null, { updatedAt: ago(20) })), false, "legacy row: counted from its last update");
+  assert.equal(held(ft(null, { updatedAt: ago(2) })), true);
+  assert.equal(held(ft(40, { status: "processing" })), true, "money in flight still holds");
+  assert.equal(held(ft(40, { status: "hired", hiredAt: ago(30) })), true, "a running full-time hire holds");
+  // an accepted internship is untouched by the 14 day rule
+  assert.equal(held(row({ start: "2026-12-30", offerDetails: { startDate: "2026-12-30", acceptedAt: ago(60) } })), true);
+});

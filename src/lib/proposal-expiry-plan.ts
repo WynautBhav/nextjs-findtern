@@ -27,6 +27,8 @@ export type ExpiryNoticeInput = {
   startDate: string;
   /** Public origin for links, or null when unknown (then no email is sent). */
   site: string | null;
+  /** Set for a full-time offer expired 14 days after acceptance (it has no start date to quote). */
+  afterDays?: number;
   /** The project is taken down: its employer is not nagged (the listing is view-only for them), the candidate is still told. */
   projectTakenDown: boolean;
 };
@@ -35,9 +37,9 @@ type Notice = { title: string; message: string; data: Record<string, unknown> };
 
 /** What each side is told. No pay figures, no candidate name on the employer side. */
 export function expiryNotices(i: ExpiryNoticeInput): { employer: (Notice & { email?: import("./emails.ts").EmailContent }) | null; intern: Notice } {
-  const when = dayLabel(i.startDate);
+  const when = i.afterDays ? `within ${i.afterDays} days of being accepted` : `before its start date, ${dayLabel(i.startDate)}`;
   const data = { proposalId: i.proposalId, reason: "unpaid_past_start", startDate: i.startDate };
-  const employerMessage = `Your offer to ${i.initials} for ${i.role} expired: it was not paid before its start date, ${when}. Send a new proposal if you still want to hire.`;
+  const employerMessage = `Your offer to ${i.initials} for ${i.role} expired: it was not paid ${when}. Send a new proposal if you still want to hire.`;
   return {
     employer: i.projectTakenDown
       ? null
@@ -60,7 +62,7 @@ export function expiryNotices(i: ExpiryNoticeInput): { employer: (Notice & { ema
         },
     intern: {
       title: "An offer expired",
-      message: `${i.company}'s offer for ${i.role} expired because it was not paid before its start date, ${when}. There is nothing you need to do.`,
+      message: `${i.company}'s offer for ${i.role} expired because it was not paid ${when}. There is nothing you need to do.`,
       data,
     },
   };

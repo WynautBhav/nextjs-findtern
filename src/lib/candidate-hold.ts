@@ -1,4 +1,5 @@
 import { isHiredProposal } from "./hire-status.ts";
+import { fullTimeUnpaidDue } from "./proposal-expiry.ts";
 import { monthsOf, offerPastStart, parseOffer, todayIst } from "./offer.ts";
 
 /**
@@ -9,6 +10,8 @@ import { monthsOf, offerPastStart, parseOffer, todayIst } from "./offer.ts";
  *      undated, or whose internship (start date + months) has not finished yet.
  * It is a pure function of the intern's current proposal rows, so nothing is ever reset: when the offer is declined,
  * withdrawn, expired (incl. the unpaid-past-start sweeper), closed by staff, or the hire ends, the hold is simply gone.
+ *
+ * An accepted full-time offer (no start date to lapse on) holds for 14 days after acceptance; the sweeper then expires it too.
  *
  * Deliberately NOT here: an open payment order. An accepted offer whose start day has begun releases the intern even if an
  * order is open (the order route's pay gate decides that offer on its own), because the SQL twin (employer-visibility.ts
@@ -22,6 +25,8 @@ export type HoldRow = {
   status: string | null;
   hiredAt?: Date | string | null;
   endedAt?: Date | string | null;
+  /** Stands in for the acceptance time of a legacy full-time offer (see proposal-expiry.ts fullTimeUnpaidDueAt). */
+  updatedAt?: Date | string | null;
   offerDetails: unknown;
   currency?: string | null;
 };
@@ -57,7 +62,8 @@ export function acceptedOfferHolds(row: HoldRow, now: Date = new Date()): boolea
   if (isHiredProposal({ status: row.status, hiredAt: row.hiredAt })) return false;
   if (row.status === "processing") return true;
   if (row.status !== "accepted") return false;
-  return !offerPastStart(parseOffer(row.offerDetails, row.currency).startDate, now);
+  // A full-time offer has no top-level start date: it holds for 14 days after acceptance, then frees the intern (B13).
+  return !offerPastStart(parseOffer(row.offerDetails, row.currency).startDate, now) && !fullTimeUnpaidDue(row, now);
 }
 
 /** Does this one proposal row hold its intern? */
