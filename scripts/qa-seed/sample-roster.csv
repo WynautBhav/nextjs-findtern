@@ -1,0 +1,6 @@
+Student Name,Email ID,Roll No,Year of Study,Branch,Mobile
+Test Import One QA_SEED_2026_11,qa-seed-2026-11.import-1@example.invalid,QSIMP001,2,CSE,9000000001
+Test Import Two QA_SEED_2026_11,qa-seed-2026-11.import-2@example.invalid,QSIMP002,3,ECE,9000000002
+Test Import Three QA_SEED_2026_11,qa-seed-2026-11.import-3@example.invalid,QSIMP003,4,ME,9000000003
+Test Import Four QA_SEED_2026_11,qa-seed-2026-11.import-4@example.invalid,QSIMP004,1,BBA,9000000004
+Test Import Five QA_SEED_2026_11,qa-seed-2026-11.import-5@example.invalid,QSIMP005,3,AI & DS,9000000005
