@@ -5,6 +5,7 @@
  * status, meetingStage, isHiredProposal, parseOffer and guaranteeState.
  */
 import { sql } from "drizzle-orm";
+import { driveActiveSql } from "@/lib/college/drive-active";
 
 import { getDb, schema } from "@/lib/db";
 import { aiInterviewStatus, findternScoreSql, realEmployers } from "@/lib/admin/scope";
@@ -84,7 +85,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       SELECT c.id, c.name, c.city,
              (SELECT count(*) FROM college_roster r WHERE r.college_id = c.id)::int AS roster,
              (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND d.revoked_at IS NULL)::int AS drives,
-             (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND d.revoked_at IS NULL AND d.starts_at <= now() AND (d.ends_at IS NULL OR d.ends_at > now()))::int AS active_drives
+             (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND ${driveActiveSql("d")})::int AS active_drives
         FROM colleges c ORDER BY c.name`),
   ]);
 

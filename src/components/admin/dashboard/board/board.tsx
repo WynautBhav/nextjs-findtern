@@ -800,7 +800,7 @@ function weeklyReport(c: BoardCollege) {
     ["Students on the roster", c.roster],
     ...COLLEGE_STOPS.map((s) => [s.l, c.funnel[s.k].length]),
     ...HEALTH.map((h) => [h.l, c.health[h.k].length]),
-    ["Drives live now", c.activeDrives],
+    ["Active drives", c.activeDrives],
     ["Drives not turned off", c.drives],
   ];
   const blob = new Blob(["﻿" + rows.map((r) => r.join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -849,7 +849,7 @@ function CollegesView({ colleges, open, links }: { colleges: BoardCollege[]; ope
               <div className="min-w-0 flex-1">
                 <h2 className="text-lg font-semibold leading-snug text-foreground">{name(c)}</h2>
                 <p className="text-sm text-text-subtle">
-                  {[c.city, `${fmt(c.roster)} on roster`, `${c.activeDrives} drives live now of ${c.drives} not turned off`].filter(Boolean).join(" · ")}
+                  {[c.city, `${fmt(c.roster)} on roster`, `${c.activeDrives} active drives of ${c.drives} not turned off`].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <button
