@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
+import { isSessionRevoked } from "@/lib/account-status";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb } from "@/lib/db";
 import { requireRole } from "@/lib/security/guards";
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
   const code = url.searchParams.get("code");
   const cfg = calendarConfig();
   // Only an admin who started the flow (the connect route needs the same session) can finish it.
-  if (!guard.ok || !code || !cfg || !nonce || nonce !== state.nonce) return back("failed");
+  if (!guard.ok || (await isSessionRevoked(guard.session.sid)) || !code || !cfg || !nonce || nonce !== state.nonce) return back("failed");
 
   try {
     const t = await exchangeCode(cfg, code);

@@ -108,6 +108,7 @@ export const AUDIT_ACTIONS = {
   "cms.update": "Edited website content",
   "cms.delete": "Deleted website content",
   "notification.send": "Sent a notification",
+  "notification.unsend": "Undid a notification send",
   "message.mark_read": "Marked messages read or unread",
   "message.delete": "Deleted messages",
   "ndc.create": "Added a non-disclosure clause",

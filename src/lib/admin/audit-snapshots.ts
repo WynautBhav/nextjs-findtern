@@ -38,13 +38,19 @@ export function rowSnapshot(row: Record<string, unknown>, skip: string[] = []): 
   return out;
 }
 
-/** A link without its query string or fragment, where tokens live. Not a URL: kept as typed. */
+/**
+ * A link reduced to its host and the last 4 characters of its id ("drive.google.com…2345"). The path and query
+ * are never kept: a Drive "anyone with the link" file id is the access key. Not a URL: kept as typed.
+ */
 export function linkForAudit(link: string | null | undefined): string | null {
   const s = (link ?? "").trim();
   if (!s) return null;
   try {
     const u = new URL(s);
-    return `${u.origin}${u.pathname}`;
+    const parts = u.pathname.split("/").filter(Boolean);
+    const d = parts.indexOf("d");
+    const id = u.searchParams.get("id") ?? (d >= 0 ? parts[d + 1] : parts[parts.length - 1]) ?? "";
+    return id ? `${u.host}…${id.slice(-4)}` : u.host;
   } catch {
     return s;
   }

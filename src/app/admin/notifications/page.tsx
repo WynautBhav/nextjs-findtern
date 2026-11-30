@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, desc, count, eq, notInArray, sql } from "drizzle-orm";
+import { and, desc, count, eq, sql } from "drizzle-orm";
 import { searchAny } from "@/lib/admin/params";
-import { AUTO_NOTIFICATION_TYPES } from "@/lib/admin/notification-types";
+import { AUTO_NOTIFICATION_TYPES, PICKER_LIMIT, SEARCH_LIMIT } from "@/lib/admin/notification-types";
 import { realEmployers } from "@/lib/admin/scope";
 
 import { getDb, schema } from "@/lib/db";
 import { AdminEmpty, AdminLoadError, AdminPageHeader, Panel, PanelHeader, PanelBody } from "@/components/admin/panel";
 import { StatusBadge, humanizeStatus } from "@/components/admin/status-badge";
 import { NotificationComposer } from "@/components/admin/notification-composer";
+import { UndoSendButton } from "@/components/admin/notification-undo";
+import { BATCH_KEY, audienceLabel } from "@/lib/admin/notification-batch";
 
 export const metadata: Metadata = { title: "Notifications" };
 
@@ -81,7 +83,7 @@ async function render(query: string, header: React.ReactNode) {
           .from(schema.users)
           .where(and(eq(schema.users.role, "intern"), internSearch))
           .orderBy(desc(schema.users.createdAt))
-          .limit(50)
+          .limit(SEARCH_LIMIT)
       : db
           .select({
             id: schema.users.id,
@@ -90,9 +92,9 @@ async function render(query: string, header: React.ReactNode) {
             email: schema.users.email,
           })
           .from(schema.users)
-          .where(eq(schema.users.role, "intern"))
+          .where(and(eq(schema.users.role, "intern"), eq(schema.users.isActive, true)))
           .orderBy(desc(schema.users.createdAt))
-          .limit(50),
+          .limit(PICKER_LIMIT),
     query.trim()
       ? db
           .select({
@@ -104,7 +106,7 @@ async function render(query: string, header: React.ReactNode) {
           .from(schema.employers)
           .where(and(realEmployers(), employerSearch))
           .orderBy(desc(schema.employers.createdAt))
-          .limit(50)
+          .limit(SEARCH_LIMIT)
       : db
           .select({
             id: schema.employers.id,
@@ -113,15 +115,10 @@ async function render(query: string, header: React.ReactNode) {
             email: schema.employers.companyEmail,
           })
           .from(schema.employers)
-          .where(realEmployers())
+          .where(and(realEmployers(), eq(schema.employers.isActive, true)))
           .orderBy(desc(schema.employers.createdAt))
-          .limit(50),
-    db
-      .select()
-      .from(schema.notifications)
-      .where(notInArray(schema.notifications.type, AUTO_NOTIFICATION_TYPES))
-      .orderBy(desc(schema.notifications.createdAt))
-      .limit(15),
+          .limit(PICKER_LIMIT),
+    recentSends(db),
   ]);
 
   return (
@@ -138,7 +135,7 @@ async function render(query: string, header: React.ReactNode) {
       <Panel>
         <PanelHeader
           title="Recently sent"
-          description="The 15 newest notifications people sent (automatic reminders are left out)."
+          description="The 15 newest sends, one line each (automatic reminders are left out)."
           action={<Link href="/admin/notification-history" className="text-sm font-medium text-foreground underline underline-offset-4 hover:text-brand-700 touch:inline-flex touch:min-h-11 touch:items-center">Full history</Link>}
         />
         <PanelBody className="p-0">
@@ -150,25 +147,30 @@ async function render(query: string, header: React.ReactNode) {
           ) : (
             <ul className="divide-y divide-[color:var(--admin-rule)]">
               {history.map((n) => (
-                <li key={n.id} className="px-[var(--admin-pad-panel)] py-3.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <p className="min-w-0 text-sm font-medium text-foreground">{n.title}</p>
-                    <p className="nums flex items-center gap-2 text-xs text-text-subtle">
-                      <StatusBadge tone="neutral" dot={false} label={n.recipientType === "employer" ? "Company" : "Candidate"} />
-                      <StatusBadge tone="info" dot={false} label={humanizeStatus(n.type)} />
-                      {n.createdAt
-                        ? new Date(n.createdAt).toLocaleString("en-IN", {
-                            day: "2-digit",
-                            month: "2-digit",
-                            year: "numeric",
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            timeZone: "Asia/Kolkata",
-                          })
-                        : "-"}
-                    </p>
+                <li key={n.key} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 px-[var(--admin-pad-panel)] py-3.5">
+                  <div className="min-w-0 flex-1 basis-64">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="min-w-0 text-sm font-medium text-foreground">{n.title}</p>
+                      <p className="nums flex flex-wrap items-center gap-2 text-xs text-text-subtle">
+                        <StatusBadge tone="neutral" dot={false} label={audienceLabel(n.interns, n.employers)} />
+                        <StatusBadge tone="info" dot={false} label={humanizeStatus(n.type)} />
+                        {n.createdAt
+                          ? new Date(n.createdAt).toLocaleString("en-IN", {
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              timeZone: "Asia/Kolkata",
+                            })
+                          : "-"}
+                      </p>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-text-subtle">{n.message}</p>
+                    <p className="nums mt-1 text-xs text-text-subtle">{n.read} of {n.total} read</p>
                   </div>
-                  <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-text-subtle">{n.message}</p>
+                  {/* Sends from before batches existed have no id: they stay as they were, with no undo. */}
+                  {n.batchId ? <UndoSendButton batchId={n.batchId} title={n.title} count={n.total} read={n.read} /> : null}
                 </li>
               ))}
             </ul>
@@ -177,4 +179,32 @@ async function render(query: string, header: React.ReactNode) {
       </Panel>
     </div>
   );
+}
+
+type Send = { key: string; batchId: string | null; title: string; type: string; message: string; createdAt: Date | null; total: number; read: number; interns: number; employers: number };
+
+/** The 15 newest sends, one row each: rows of one batch are folded together; older rows with no batch id stay one each. */
+async function recentSends(db: ReturnType<typeof getDb>): Promise<Send[]> {
+  const n = schema.notifications;
+  const batch = sql`${n.data}->>${sql.raw(`'${BATCH_KEY}'`)}`;
+  const auto = sql.join(AUTO_NOTIFICATION_TYPES.map((t) => sql`${t}`), sql`, `);
+  const r = await db.execute(sql`
+    SELECT coalesce(${batch}, ${n.id}) AS key, max(${batch}) AS batch_id, min(${n.title}) AS title, min(${n.type}) AS type,
+           min(${n.message}) AS message, (max(${n.createdAt}) AT TIME ZONE 'UTC') AS created_at,
+           count(*)::int AS total, (count(*) FILTER (WHERE ${n.isRead}))::int AS read,
+           (count(*) FILTER (WHERE ${n.recipientType} = 'intern'))::int AS interns,
+           (count(*) FILTER (WHERE ${n.recipientType} = 'employer'))::int AS employers
+      FROM ${n} WHERE ${n.type} NOT IN (${auto}) GROUP BY 1 ORDER BY max(${n.createdAt}) DESC LIMIT 15`);
+  return (r.rows as Record<string, unknown>[]).map((x) => ({
+    key: String(x.key),
+    batchId: x.batch_id ? String(x.batch_id) : null,
+    title: String(x.title),
+    type: String(x.type),
+    message: String(x.message),
+    createdAt: (x.created_at as Date | null) ?? null,
+    total: Number(x.total),
+    read: Number(x.read),
+    interns: Number(x.interns),
+    employers: Number(x.employers),
+  }));
 }

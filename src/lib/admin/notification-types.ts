@@ -77,3 +77,14 @@ export function cleanNotificationType(raw: string | undefined): string {
     .slice(0, 40);
   return value || "custom";
 }
+
+/** How many people the recipient picker loads when nothing is searched. */
+export const PICKER_LIMIT = 1000;
+/** Searches stay short: they are for finding one person. */
+export const SEARCH_LIMIT = 50;
+
+/** The line under the picker when the list is cut short, or null when everything that matches is shown. */
+export function pickerNote(shown: number, total: number, searching: boolean): string | null {
+  if (searching) return shown >= SEARCH_LIMIT ? `Showing the ${SEARCH_LIMIT} newest matches. Type more of the name or email to narrow it.` : null;
+  return shown < total ? `Showing ${shown.toLocaleString("en-IN")} of ${total.toLocaleString("en-IN")}, search to find more.` : null;
+}
