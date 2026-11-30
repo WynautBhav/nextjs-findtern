@@ -1,4 +1,9 @@
+import { AdminTabs } from "@/components/admin/admin-tabs";
 import { DataTable, IdentityCell, parseSort } from "@/components/admin/data-table";
+import type { ToolbarFilter } from "@/components/admin/table-toolbar";
+import { meetingsByCandidate, meetingsByCompany } from "@/lib/admin/meeting-rollup";
+import { toQueryString } from "@/lib/admin/params";
+import { MeetingCandidatesTab, MeetingCompaniesTab, MeetingExpiredTab } from "./meeting-breakdowns";
 import { ExportCsv } from "./export-csv";
 import { MeetingView } from "./meeting-view";
 import { StageCards, type StageCard } from "./stage-cards";
@@ -46,6 +51,7 @@ const HINT: Record<MeetingStage | "total", string> = {
   expired: "Not accepted, missed or never marked",
   withdrawn: "Called off",
 };
+const MEETING_TABS = ["meetings", "candidates", "companies", "expired"] as const;
 const DOT: Partial<Record<MeetingStage, string>> = { sent: "bg-warning", accepted: "bg-info", completed: "bg-success" };
 
 export async function MeetingsPipeline({ params }: { params: Record<string, string> }) {
@@ -66,20 +72,58 @@ export async function MeetingsPipeline({ params }: { params: Record<string, stri
     );
   }
 
+  // The four tabs (as the Proposals view has): the list, By candidate, By company, Expired reasons. Every tab works on
+  // the rows the shared filters (search, type, source, company, candidate) leave; the tab bar counts those same rows.
+  const tab = MEETING_TABS.find((t) => t === params.tab) ?? "meetings";
+  const shared = { q: params.q ?? "", type: params.type ?? "", source: params.source ?? "", company: params.company ?? "", intern: params.intern ?? "" };
+  const base = listMeetings(all, shared, sort).listed;
+  const closed = listMeetings(all, { ...shared, tab: "expired" }, sort);
+  const tabs = [
+    { key: "meetings", label: "Meetings", count: base.length },
+    { key: "candidates", label: "By candidate", count: meetingsByCandidate(base).length },
+    { key: "companies", label: "By company", count: meetingsByCompany(base).length },
+    { key: "expired", label: "Expired reasons", count: closed.counts.expired },
+  ].map((t) => ({ ...t, href: `${PATH}${toQueryString({ view: "meetings", ...shared, tab: t.key === "meetings" ? "" : t.key })}` }));
+
+  const companies = [...new Map(all.map((r) => [r.employerId, r.company])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const students = [...new Map(all.map((r) => [r.internId, r.candidate])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const sharedFilters: ToolbarFilter[] = [
+    { key: "type", label: "Meeting type", allLabel: "All types", options: [{ value: "internship", label: "Internship" }, { value: "full_time", label: "Full-time" }] },
+    { key: "source", label: "Source", allLabel: "Campus and direct", options: [{ value: "campus", label: "Campus drive" }, { value: "direct", label: "Direct" }] },
+    { key: "company", label: "Company", allLabel: "All companies", options: companies.map(([value, label]) => ({ value, label })) },
+    { key: "intern", label: "Candidate", allLabel: "All candidates", options: students.map(([value, label]) => ({ value, label })) },
+  ];
+  const tabBar = <AdminTabs label="Meeting views" items={tabs} active={tab} />;
+
+  if (tab !== "meetings") {
+    const props = { params, page: req.page, perPage: req.perPage, filters: sharedFilters };
+    return (
+      <div className="space-y-4">
+        {tabBar}
+        {tab === "expired" ? (
+          <ExpiredTabWith all={all} params={params} sort={sort} props={props} canEditLink={canEditLink} />
+        ) : tab === "candidates" ? (
+          <MeetingCandidatesTab {...props} rows={base} />
+        ) : (
+          <MeetingCompaniesTab {...props} rows={base} />
+        )}
+      </div>
+    );
+  }
+
   const { stage, nolink, noLinkCount, counts, listed } = listMeetings(all, params, sort);
   const pages = Math.max(1, Math.ceil(listed.length / req.perPage));
   const page = Math.min(req.page, pages);
   const rows = listed.slice((page - 1) * req.perPage, page * req.perPage);
-
-  const companies = [...new Map(all.map((r) => [r.employerId, r.company])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
   const cards: StageCard[] = [
     { key: "total", label: "Total", count: counts.total, hint: HINT.total },
     ...MEETING_STAGES.map((s) => ({ key: s, label: MEETING_STAGE_LABEL[s], count: counts[s], hint: HINT[s], dot: DOT[s] })),
   ];
-  const filtered = Boolean(req.search || params.type || params.source || params.company || params.heat || stage || nolink);
+  const filtered = Boolean(req.search || params.type || params.source || params.company || params.intern || params.heat || stage || nolink);
 
   return (
     <div className="space-y-4">
+      {tabBar}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="nums text-sm text-text-subtle">
           {formatNumber(all.length)} meetings between companies and students; {formatNumber(inStage(all, "accepted").length)} still to come.
@@ -109,9 +153,7 @@ export async function MeetingsPipeline({ params }: { params: Record<string, stri
             : { title: "No meetings yet", body: "Meetings appear here once a company asks a student for one." }
         }
         filters={[
-          { key: "type", label: "Meeting type", allLabel: "All types", options: [{ value: "internship", label: "Internship" }, { value: "full_time", label: "Full-time" }] },
-          { key: "source", label: "Source", allLabel: "Campus and direct", options: [{ value: "campus", label: "Campus drive" }, { value: "direct", label: "Direct" }] },
-          { key: "company", label: "Company", allLabel: "All companies", options: companies.map(([value, label]) => ({ value, label })) },
+          ...sharedFilters,
           { key: "heat", label: "Heat", allLabel: "Any heat", options: [{ value: "hot", label: "Hot" }, { value: "warm", label: "Warm" }, { value: "calm", label: "Calm" }, { value: "closed", label: "Closed" }] },
         ]}
         columns={[
@@ -179,4 +221,13 @@ export async function MeetingsPipeline({ params }: { params: Record<string, stri
       />
     </div>
   );
+}
+
+/** The Expired reasons tab over the page's own list function, so its chips, rows and Export CSV are one result. */
+function ExpiredTabWith({ all, params, sort, props, canEditLink }: { all: MeetingRow[]; params: Record<string, string>; sort: Parameters<typeof listMeetings>[2]; props: { params: Record<string, string>; page: number; perPage: number; filters: ToolbarFilter[] }; canEditLink: boolean }) {
+  // The tab has no heat control: a heat left in the URL from the list must not narrow it (or its CSV).
+  const own = { ...params, tab: "expired", heat: "" };
+  const ex = listMeetings(all, own, sort);
+  const exportButton = <ExportCsv params={Object.fromEntries(Object.entries(own).filter(([k, v]) => k !== "view" && v !== ""))} />;
+  return <MeetingExpiredTab {...props} exportButton={exportButton} listed={ex.listed} reason={ex.reason} reasonCounts={ex.reasonCounts!} closedTotal={ex.closedTotal} canEditLink={canEditLink} />;
 }

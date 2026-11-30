@@ -126,6 +126,8 @@ export type MeetingFilters = {
   source?: string;
   /** An employer id. */
   company?: string;
+  /** A student id (By candidate's "View meetings"). */
+  intern?: string;
   stage?: string;
   /** Only meetings that need a link saved (needsMeetingLink). */
   nolink?: boolean;
@@ -158,6 +160,7 @@ export function filterMeetings<T extends MeetingRow & { heat?: Heat | null }>(ro
       (f.type !== "internship" && f.type !== "full_time" ? true : r.track === f.type) &&
       (f.source === "campus" ? r.campus : f.source === "direct" ? !r.campus : true) &&
       (!f.company || r.employerId === f.company) &&
+      (!f.intern || r.internId === f.intern) &&
       (!f.nolink || needsMeetingLink(r)) &&
       (!heat || (r.heat !== undefined && heatBucket(r.heat) === heat)),
   );
@@ -274,18 +277,40 @@ export function meetingCsvRow(r: MeetingListRow): Record<(typeof MEETING_COLUMNS
   };
 }
 
+/** The Expired reasons tab: why a meeting ended without happening, in this order (expired ones, then closures). */
+export const CLOSED_REASONS = ["not_accepted", "missed", "not_joined", "not_closed", "withdrawn", "called_off"] as const;
+export type ClosedReason = (typeof CLOSED_REASONS)[number];
+export const CLOSED_REASON_LABEL: Record<ClosedReason, string> = {
+  not_accepted: "Not accepted",
+  missed: "Student didn't join",
+  not_joined: "No record both joined",
+  not_closed: "Time passed, not marked",
+  withdrawn: "Withdrawn by company",
+  called_off: "Withdrawn by student",
+};
+export const isClosedReason = (v: string | undefined): v is ClosedReason => (CLOSED_REASONS as readonly string[]).includes(v ?? "");
+const closedReasonOf = (r: Pick<MeetingRow, "outcome">): ClosedReason | null => (isClosedReason(r.outcome) ? r.outcome : null);
+
 /**
  * The page's list from its URL params: the page and the CSV export both call this, so the file holds exactly the rows
  * the table pages through, the cards count exactly what their press shows, and the chip counts what `?nolink=1` shows.
+ * `tab=expired` is the Expired reasons tab: only expired and withdrawn meetings, `reason=` one of CLOSED_REASONS.
  */
 export function listMeetings(all: MeetingRow[], params: Record<string, string>, sort: { key: MeetingSort; dir: "asc" | "desc" }, now: number = Date.now()) {
-  const f: MeetingFilters = { q: (params.q ?? "").trim(), type: params.type, source: params.source, company: params.company, heat: params.heat };
+  const f: MeetingFilters = { q: (params.q ?? "").trim(), type: params.type, source: params.source, company: params.company, intern: params.intern, heat: params.heat };
+  const rows: MeetingListRow[] = all.map((r) => ({ ...r, heat: meetingHeat(r, now) }));
+  if (params.tab === "expired") {
+    const closed = filterMeetings(rows, f).filter((r) => closedReasonOf(r) !== null);
+    const reason: ClosedReason | "" = isClosedReason(params.reason) ? params.reason : "";
+    const reasonCounts = Object.fromEntries(CLOSED_REASONS.map((k) => [k, closed.filter((r) => r.outcome === k).length])) as Record<ClosedReason, number>;
+    const listed = sortMeetings(reason ? closed.filter((r) => r.outcome === reason) : closed, sort.key, sort.dir);
+    return { stage: "" as const, nolink: false, noLinkCount: 0, counts: stageCounts(closed), listed, reason, reasonCounts, closedTotal: closed.length };
+  }
   const nolink = params.nolink === "1";
   const stage: MeetingStage | "" = isMeetingStage(params.stage) ? params.stage : "";
-  const rows: MeetingListRow[] = all.map((r) => ({ ...r, heat: meetingHeat(r, now) }));
   const noLinkCount = filterMeetings(rows, { ...f, nolink: true }).length;
   const base = filterMeetings(rows, { ...f, nolink });
   const counts = stageCounts(base);
   const listed = sortMeetings(stage ? inStage(base, stage) : base, sort.key, sort.dir);
-  return { stage, nolink, noLinkCount, counts, listed };
+  return { stage, nolink, noLinkCount, counts, listed, reason: "" as const, reasonCounts: null, closedTotal: 0 };
 }
