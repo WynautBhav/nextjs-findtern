@@ -44,6 +44,8 @@ export type OfferStateInput = {
   status: string;
   hiredAt: Date | string | null;
   offerDetails?: unknown;
+  /** Stands in for the acceptance time of a legacy full-time offer (proposal-expiry.ts). */
+  updatedAt?: Date | string | null;
   /** Whether an unpaid payment order is open: it freezes expiry (an order that settles hires). */
   hasOpenOrder?: boolean;
   gate?: CgpaGate | null;
@@ -82,7 +84,7 @@ export function offerState(p: OfferStateInput, offer: Pick<Offer, "startDate" | 
       ? typeof stored === "string" && Object.hasOwn(EXPIRY_LABEL, stored)
         ? (stored as ExpiryReason)
         : "accepted_elsewhere"
-      : acceptedUnpaidExpired({ status, hiredAt: p.hiredAt, offerDetails: { startDate: offer.startDate }, hasOpenOrder: p.hasOpenOrder }, now)
+      : acceptedUnpaidExpired({ status, hiredAt: p.hiredAt, offerDetails: { ...details(p.offerDetails), startDate: offer.startDate }, updatedAt: p.updatedAt, hasOpenOrder: p.hasOpenOrder }, now)
         ? "unpaid_past_start"
         : null;
   const unpaidExpired = expiredReason === "unpaid_past_start" && status === "accepted";

@@ -93,7 +93,7 @@ async function loadOfferRows(match: SQL, now: Date): Promise<ProjectOfferRow[]> 
 
   const out: ProjectOfferRow[] = [];
   for (const p of rows) {
-    const rule = { status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, hasOpenOrder: p.status === "accepted" && openOrderIds.has(p.id) };
+    const rule = { status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, updatedAt: p.updatedAt, hasOpenOrder: p.status === "accepted" && openOrderIds.has(p.id) };
     const bucket = proposalPipelineStatus(rule, now);
     if (!bucket) continue;
     const expiry = p.status === "withdrawn" ? ("withdrawn" as const) : expiryOf(rule, now).reason;

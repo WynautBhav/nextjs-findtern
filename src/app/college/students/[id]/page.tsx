@@ -402,7 +402,7 @@ export default async function CollegeStudentPage({ params }: { params: Promise<{
                 const waiting = key === "sent";
                 // Accepted but not paid before the start day (and no payment open): expired, as the intern, the employer and
                 // admin read it, before and after the sweep stores it.
-                const expiry = expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, hasOpenOrder: openOrders.has(p.id) });
+                const expiry = expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, updatedAt: p.updatedAt, hasOpenOrder: openOrders.has(p.id) });
                 return (
                   <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
                     <div className="min-w-0">

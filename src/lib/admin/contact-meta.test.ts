@@ -174,8 +174,8 @@ test("an in-app report body loses the ids after names and keeps the rest", () =>
   const report =
     "kind: report\nuserType: employer\nuserId: a453151f-5769-46fd-958e-9993930113e2\npageUrl: /employer/projects/b5c679ee-1193-4c61-9c92-02b415dc0e62\ntopic: takedown\nmessage:\nProject: interns (b5c679ee-1193-4c61-9c92-02b415dc0e62)\nCompany: Amazon (a453151f-5769-46fd-958e-9993930113e2)\nReason on record: my choice";
   const meta = parseContactMessage(report, null);
-  assert.equal(cleanContactBody(meta.body).text, "Project: interns\nCompany: Amazon\nReason on record: my choice");
-  assert.deepEqual(cleanContactBody(meta.body).links, []);
+  assert.equal(cleanContactBody(meta.body, meta.kind).text, "Project: interns\nCompany: Amazon\nReason on record: my choice");
+  assert.deepEqual(cleanContactBody(meta.body, meta.kind).links, []);
   // Sender linking reads the parsed id, which the display cleaner never touches.
   assert.equal(meta.userId, "a453151f-5769-46fd-958e-9993930113e2");
   assert.match(meta.body, /b5c679ee-1193-4c61-9c92-02b415dc0e62/);
@@ -191,7 +191,7 @@ test("the cleaner leaves plain text alone, and never turns an unsafe link into a
 });
 
 test("the offer-letter link keeps only the path, so another host in the text can never be the destination", () => {
-  const c = cleanContactBody("offerLetter: https://evil.example/api/proposals/f9503b05-2547-4a16-b72a-b88679513b96/offer-letter");
+  const c = cleanContactBody("offerLetter: https://evil.example/api/proposals/f9503b05-2547-4a16-b72a-b88679513b96/offer-letter", "report");
   assert.deepEqual(c.links, [{ label: "Offer letter", href: "/api/proposals/f9503b05-2547-4a16-b72a-b88679513b96/offer-letter" }]);
 });
 
@@ -199,4 +199,15 @@ test("a page URL shows without uuid segments", () => {
   assert.equal(shortPageUrl("/employer/projects/b5c679ee-1193-4c61-9c92-02b415dc0e62"), "/employer/projects/\u2026");
   assert.equal(shortPageUrl("https://findtern.in/admin/interns/e5f6bdee-a321-4136-92ff-2030be6ca672?tab=x"), "https://findtern.in/admin/interns/\u2026?tab=x");
   assert.equal(shortPageUrl("/contact"), "/contact");
+});
+
+test("a website contact message keeps every id and bracket the person typed", () => {
+  const id = "f9503b05-2547-4a16-b72a-b88679513b96";
+  for (const typed of [`Order ID: ${id}`, `Ref (${id})`, `Company: Acme (${id})`, `Hi\nOrder ID: ${id}\nRef (${id})`]) {
+    assert.equal(cleanContactBody(typed).text, typed);
+    assert.equal(cleanContactBody(typed, "website").text, typed);
+  }
+  // Even inside a system report, a line the app does not write is the person's own text.
+  const rep = parseContactMessage(`kind: report\nuserType: employer\nmessage:\nOrder ID: ${id}\nProject: p (${id})`, null);
+  assert.equal(cleanContactBody(rep.body, rep.kind).text, `Order ID: ${id}\nProject: p`);
 });

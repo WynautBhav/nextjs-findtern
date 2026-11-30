@@ -26,7 +26,7 @@ import { parseOffer } from "@/lib/offer";
 import { isProjectOpen } from "@/lib/project-locations";
 import { requirePublicOrigin } from "@/lib/origin";
 import { TAKEDOWN_BLOCKS, takedownBlock } from "@/lib/projects/takedown";
-import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
+import { latestOnboardingJoin, latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const bodySchema = z.object({
   /** A hired intern's placement: the offer converts it to full time. */
@@ -95,7 +95,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const [inPool] = await db
       .select({ id: schema.users.id })
       .from(schema.users)
-      .innerJoin(schema.internOnboarding, eq(schema.internOnboarding.userId, schema.users.id))
+      .innerJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
       .where(and(eq(schema.users.id, b.internId!), ...candidatePoolClauses()))
       .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);

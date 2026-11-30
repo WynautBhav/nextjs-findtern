@@ -72,7 +72,7 @@ export type OfferFact = OfferBucketIn & { id: string; internId: string; employer
 export async function loadOfferFacts(now: Date): Promise<OfferFact[]> {
   const [r, { openOrderIds }] = await Promise.all([
     getDb().execute(sql`
-      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, (pr.hired_at AT TIME ZONE 'UTC') AS hired_at, pr.offer_details, pr.currency, (pr.created_at AT TIME ZONE 'UTC') AS created_at
+      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, (pr.hired_at AT TIME ZONE 'UTC') AS hired_at, pr.offer_details, pr.currency, (pr.created_at AT TIME ZONE 'UTC') AS created_at, (pr.updated_at AT TIME ZONE 'UTC') AS updated_at
         FROM proposals pr JOIN ${schema.employers} ON ${schema.employers.id} = pr.employer_id
        WHERE pr.status <> 'draft' AND ${realEmployers()}`),
     loadExpiredSources(now),
@@ -81,7 +81,7 @@ export async function loadOfferFacts(now: Date): Promise<OfferFact[]> {
   for (const p of r.rows as Record<string, unknown>[]) {
     const id = String(p.id);
     const status = String(p.status);
-    const bucket = proposalPipelineStatus({ status, hiredAt: p.hired_at as Date | null, offerDetails: p.offer_details, currency: p.currency as string | null, hasOpenOrder: status === "accepted" && openOrderIds.has(id) }, now);
+    const bucket = proposalPipelineStatus({ status, hiredAt: p.hired_at as Date | null, offerDetails: p.offer_details, currency: p.currency as string | null, updatedAt: p.updated_at as Date | null, hasOpenOrder: status === "accepted" && openOrderIds.has(id) }, now);
     if (bucket) out.push({
       id, internId: String(p.intern_id), employerId: String(p.employer_id), createdAt: iso(p.created_at), bucket, pay: acceptedPayOf(bucket, status),
       type: proposalTypeOf(p.offer_details, p.currency as string | null), hired: isHiredProposal({ status, hiredAt: p.hired_at as Date | null }),
@@ -232,7 +232,7 @@ export async function loadCollegeRows(now: Date): Promise<CollegeRow[]> {
              (${aiInterviewStatus(aiDays)} <> 'completed') AS not_interviewed
         FROM college_memberships m
         JOIN ${schema.users} ON ${schema.users.id} = m.user_id AND ${schema.users.role} = 'intern'
-        LEFT JOIN ${schema.internOnboarding} ON ${schema.internOnboarding.id} = (SELECT io.id FROM intern_onboarding io WHERE io.user_id = ${schema.users.id} ORDER BY io.created_at DESC LIMIT 1)
+        LEFT JOIN ${schema.internOnboarding} ON ${schema.internOnboarding.id} = (SELECT io.id FROM intern_onboarding io WHERE io.user_id = ${schema.users.id} ORDER BY io.created_at DESC NULLS LAST, io.id DESC LIMIT 1)
        WHERE m.left_at IS NULL`),
     loadOfferFacts(now),
   ]);

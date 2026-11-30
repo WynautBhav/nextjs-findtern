@@ -17,6 +17,7 @@ test("a missing, empty or non-string approvalStatus is Approved; explicit values
   assert.equal(approvalOf({ approvalStatus: "" }), "Approved");
   assert.equal(approvalOf({ approvalStatus: "  " }), "Approved");
   assert.equal(approvalOf({ approvalStatus: 7 }), "Approved");
+  assert.equal(approvalOf({ approvalStatus: "\t Pending\n" }), "Pending"); // the SQL twin trims the same whitespace class (\s), not only spaces
   assert.equal(approvalOf({ approvalStatus: "Pending" }), "Pending");
   assert.equal(approvalOf({ approvalStatus: "Rejected" }), "Rejected");
   assert.equal(approvalOf({ approvalStatus: "Approved" }), "Approved");
@@ -26,7 +27,7 @@ test("the SQL twin applies the same rule: string-typed, trimmed, empty means App
   const q = dialect.sqlToQuery(approvalSql(sql`"o"."extra_data"`)).sql;
   assert.equal(
     q,
-    `COALESCE(CASE WHEN jsonb_typeof("o"."extra_data"->'approvalStatus') = 'string' THEN NULLIF(btrim("o"."extra_data"->>'approvalStatus'), '') END, 'Approved')`,
+    `COALESCE(CASE WHEN jsonb_typeof("o"."extra_data"->'approvalStatus') = 'string' THEN NULLIF(regexp_replace("o"."extra_data"->>'approvalStatus', '^\\s+|\\s+$', '', 'g'), '') END, 'Approved')`,
   );
 });
 

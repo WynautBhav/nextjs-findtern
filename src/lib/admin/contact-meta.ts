@@ -267,6 +267,11 @@ const CAMPUS_DRIVE_LINE = new RegExp(`^campusDrive:\\s*${UUID}\\s*\\(([^)]*)\\)\
 const OFFER_LETTER_LINE = /^offerLetter:\s*(\S+)\s*$/i;
 const OFFER_LETTER_PATH = new RegExp(`^/api/proposals/${UUID}/offer-letter$`, "i");
 
+/** The keys the app itself writes into reports and the full-time-offer message; only these lines are ever cleaned. */
+const SYSTEM_KEY_LINE = /^(employer|candidate|proposal|campusDrive|offerLetter|Project|Company)\s*:/i;
+/** The full-time-offer message is website-shaped (no kind header), so it is recognised by its own template lines. */
+const isOfferTemplate = (body: string) => /^employer:/im.test(body) && /^proposal:/im.test(body);
+
 export type CleanContactBody = { text: string; links: { label: string; href: string }[] };
 
 /** Same-origin path of our own offer-letter route, or null. Anything else (other hosts, other paths) is never a href. */
@@ -284,14 +289,22 @@ function offerLetterHref(raw: string): string | null {
 }
 
 /**
- * The message body as shown to staff (list preview and reading pane; stored text and search are untouched):
+ * The message body as shown to staff (list preview and reading pane; stored text and search are untouched).
+ * Only app-written messages are cleaned (`kind` report/feedback, or the full-time-offer template), and only their known
+ * system-key lines; a person's own text, such as a website contact form, is never touched.
  * " (uuid)" after a name is dropped, a line whose value is only a uuid is dropped, the campus-drive line keeps just
  * its hiring fee, and the offer-letter URL becomes a short "Offer letter" link.
  */
-export function cleanContactBody(body: string): CleanContactBody {
+export function cleanContactBody(body: string, kind?: ContactKind | null): CleanContactBody {
   const links: CleanContactBody["links"] = [];
   const lines: string[] = [];
-  for (const line of String(body ?? "").split("\n")) {
+  const text = String(body ?? "");
+  const system = kind === "report" || kind === "feedback" || isOfferTemplate(text);
+  for (const line of text.split("\n")) {
+    if (!system || !SYSTEM_KEY_LINE.test(line.trim())) {
+      lines.push(line);
+      continue;
+    }
     const letter = OFFER_LETTER_LINE.exec(line.trim());
     const href = letter ? offerLetterHref(letter[1]) : null;
     if (href) {

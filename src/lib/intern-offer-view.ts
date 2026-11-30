@@ -35,6 +35,7 @@ type Row = {
   hiredAt?: Date | string | null;
   offerDetails: unknown;
   currency?: string | null;
+  updatedAt?: Date | string | null;
 };
 
 export function internOfferKey(p: Row, now: Date = new Date()): InternOfferKey {
@@ -44,7 +45,7 @@ export function internOfferKey(p: Row, now: Date = new Date()): InternOfferKey {
   if (isHiredProposal({ status, hiredAt: p.hiredAt ?? null })) return fullTime ? "fulltime_hired" : "hired";
   if ((status === "sent" || status === "interview_scheduled") && offerPastStart(offer.startDate, now)) return "lapsed";
   // The sweeper storing a no-reply expiry must not change what the intern reads (it said "Rejected · no response" a minute before).
-  if (status === "expired" && expiryOf({ status, hiredAt: p.hiredAt ?? null, offerDetails: p.offerDetails }).reason === "no_reply_past_start") return "lapsed";
+  if (status === "expired" && expiryOf({ status, hiredAt: p.hiredAt ?? null, offerDetails: p.offerDetails, updatedAt: p.updatedAt }).reason === "no_reply_past_start") return "lapsed";
   if (status === "accepted" || status === "processing") return "accepted";
   if (["sent", "interview_scheduled", "rejected", "withdrawn", "expired", "draft"].includes(status)) {
     return status as InternOfferKey;
@@ -264,7 +265,7 @@ export function internOfferOverlay(
   const status = (p.status ?? "").toLowerCase();
   const offer = parseOffer(p.offerDetails, p.currency);
 
-  const expiry = expiryOf({ status, hiredAt: p.hiredAt ?? null, offerDetails: p.offerDetails, currency: p.currency, hasOpenOrder: status === "accepted" && Boolean(p.hasOpenOrder) }, now);
+  const expiry = expiryOf({ status, hiredAt: p.hiredAt ?? null, offerDetails: p.offerDetails, currency: p.currency, updatedAt: p.updatedAt, hasOpenOrder: status === "accepted" && Boolean(p.hasOpenOrder) }, now);
   if (expiry.reason === "unpaid_past_start") {
     return {
       ...NO_OVERLAY,

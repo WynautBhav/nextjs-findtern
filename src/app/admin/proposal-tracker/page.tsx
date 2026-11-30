@@ -238,7 +238,7 @@ export default async function AdminProposalTrackerPage({
           ? proposalCgpaGate({ status: p.status, extraData: data.cgpaByIntern.get(p.internId), offerDetails: p.offerDetails, updatedAt: p.updatedAt }, nowDate)
           : null;
       // One bucket per proposal (proposal-pipeline.ts), from the stored status and the same open-order freeze as the true status.
-      const rule = { status: p.storedStatus, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, hasOpenOrder: p.storedStatus === "accepted" && data.expiredSources.openOrderIds.has(p.id) };
+      const rule = { status: p.storedStatus, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, updatedAt: p.updatedAt, hasOpenOrder: p.storedStatus === "accepted" && data.expiredSources.openOrderIds.has(p.id) };
       const bucket = proposalPipelineStatus(rule, nowDate) ?? "pending"; // drafts are already left out by the query
       const expiry = p.storedStatus === "withdrawn" ? ("withdrawn" as const) : expiryOf(rule, nowDate).reason;
       const iv = p.interviewId ? interviewById.get(p.interviewId) : undefined;

@@ -38,7 +38,7 @@ export type ProposalRow = {
  * sweep has run (same rule as the Expired tab and the intern's own page). `storedStatus` keeps what the database says, because
  * the row's actions (withdraw, edit) still follow that.
  */
-export function withTrueProposalStatus<P extends { id: string; status: string; hiredAt: Date | string | null; offerDetails: unknown; currency: string | null }>(
+export function withTrueProposalStatus<P extends { id: string; status: string; hiredAt: Date | string | null; offerDetails: unknown; currency: string | null; updatedAt?: Date | string | null }>(
   rows: P[],
   now: Date,
   openOrderIds: ReadonlySet<string> = new Set(),
@@ -46,7 +46,7 @@ export function withTrueProposalStatus<P extends { id: string; status: string; h
   return rows.map((p) => ({
     ...p,
     storedStatus: p.status,
-    status: effectiveProposalStatus({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, hasOpenOrder: p.status === "accepted" && openOrderIds.has(p.id) }, now),
+    status: effectiveProposalStatus({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, updatedAt: p.updatedAt, hasOpenOrder: p.status === "accepted" && openOrderIds.has(p.id) }, now),
   }));
 }
 
@@ -220,7 +220,7 @@ export function expiredProposals<S extends ExpiredSource>(rows: S[], now: Date, 
       out.push({ ...p, reason: "withdrawn", at: p.updatedAt, atApprox: true, persisted: true, withdrawReason: withdrawReason(p, "withdrawn") });
       continue;
     }
-    const e = expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, hasOpenOrder: p.status === "accepted" && openOrderIds.has(p.id) }, now);
+    const e = expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, updatedAt: p.updatedAt, hasOpenOrder: p.status === "accepted" && openOrderIds.has(p.id) }, now);
     if (!e.expired || !e.reason) continue;
     const stored = e.at ? new Date(e.at) : null;
     const approx = p.status === "expired" && !stored;

@@ -61,7 +61,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
 
-    if (expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails }, now).expired) {
+    if (expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, updatedAt: p.updatedAt }, now).expired) {
       return { status: 409 as const, body: { error: PAY_GATE_MESSAGE.expired, code: PAY_GATE_CODE.expired } };
     }
     const gate = proposalCgpaGate({ status: p.status, extraData: ob?.extraData, offerDetails: p.offerDetails, updatedAt: p.updatedAt }, now);

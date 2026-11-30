@@ -16,6 +16,12 @@ test("no AI interview row: a Findtern score proves the interview, otherwise not 
   assert.equal(aiStatusOf(null, false, at(1), 7), "not_applied");
 });
 
+test("a Findtern score above 0 counts as completed whatever the latest row says (owner decision, old behaviour)", () => {
+  for (const status of ["missed", "cancelled", "no_show", "waiting", "scheduled", "completed"]) for (const meetingLink of [null, link]) for (const d of [0, 30]) {
+    assert.equal(aiStatusOf(row({ status, meetingLink }), true, at(d), 7), "completed", `${status}/${meetingLink}/${d}d`);
+  }
+});
+
 test("missed, cancelled and no-show read Expired, even when a score exists (the AI Interviews page's meaning)", () => {
   for (const status of ["missed", "cancelled", "canceled", "no_show"]) assert.equal(aiStatusOf(row({ status, meetingLink: null }), false, at(1), 7), "expired", status);
 });
@@ -46,7 +52,7 @@ test("the SQL twin has the same branches, the same closed list and the same expi
   const f = { id: sql`ID`, status: sql`STATUS`, link: sql`LINK`, linkAt: sql`LINKAT`, hasScore: sql`SCORE` };
   const q = new PgDialect().sqlToQuery(aiStatusCase(f, 7));
   const text = q.sql.replace(/\s+/g, " ");
-  assert.match(text, /WHEN ID IS NULL THEN \(CASE WHEN SCORE THEN 'completed' ELSE 'not_applied' END\)/);
+  assert.match(text, /^\(CASE WHEN SCORE THEN 'completed' WHEN ID IS NULL THEN 'not_applied' WHEN STATUS = 'completed'/);
   assert.match(text, /WHEN STATUS = 'completed' THEN 'completed'/);
   assert.match(text, /WHEN STATUS IN \(\$\d(, \$\d)*\) THEN 'expired'/);
   assert.deepEqual(q.params.slice(0, AI_CLOSED_STATUSES.length), [...AI_CLOSED_STATUSES]);

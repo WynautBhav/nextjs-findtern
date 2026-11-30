@@ -3,6 +3,7 @@ import { redactCollegeName } from "@/lib/college/labels";
 import { and, desc, eq, inArray, not, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { latestOnboardingJoin } from "@/lib/admin/latest-onboarding";
 import { getEmployerRows } from "@/lib/employer-request";
 import { RATING_META, toCandidateProfile } from "@/lib/employer-candidates";
 import { candidateRelations, heldElsewhereSql, hiredAmong, hiredInternIds, notHiredByEmployerSql } from "@/lib/employer-visibility";
@@ -192,7 +193,7 @@ export async function loadCandidates(
           .selectDistinct({ internId: schema.employerCartItems.internId })
           .from(schema.employerCartItems)
           .innerJoin(schema.users, eq(schema.users.id, schema.employerCartItems.internId))
-          .innerJoin(schema.internOnboarding, eq(schema.internOnboarding.userId, schema.users.id))
+          .innerJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
           .where(
             and(
               eq(schema.employerCartItems.employerId, uid),
@@ -365,7 +366,7 @@ export async function loadCandidates(
     const readPool = () => db
       .select({ user: schema.users, onboarding: schema.internOnboarding })
       .from(schema.users)
-      .innerJoin(schema.internOnboarding, eq(schema.internOnboarding.userId, schema.users.id))
+      .innerJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
       // The Saved tab: the pool rule and the shortlist only; the search filters are set aside.
       // Either way, never someone this employer has hired: the list, its count, the pages and
       // every sort are all built from these rows.
