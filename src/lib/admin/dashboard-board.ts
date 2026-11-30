@@ -1,7 +1,7 @@
 /**
  * The admin dashboard's rows (Students | Employers | Colleges). Read-only. The numbers themselves are computed from
  * these rows in `dashboard-board-pure.ts`, so every count is the length of the list it opens. Each row reuses the
- * app's own rules: aiInterviewStatus, the admin's complete-profile set, the AI-link queue's paid flag, the CGPA queue
+ * app's own rules: aiInterviewStatus, the admin's complete-profile set, feePaidSql (the apply route's payment gate), the CGPA queue
  * status, meetingStage, isHiredProposal, parseOffer and guaranteeState.
  */
 import { sql } from "drizzle-orm";
@@ -19,8 +19,7 @@ import { isHiredProposal } from "@/lib/hire-status";
 import { getAccountType } from "@/lib/intern-account";
 import { parseOffer } from "@/lib/offer";
 import { guaranteeMisses, guaranteeReason, guaranteeState } from "@/lib/guarantee";
-import { aiLinkState } from "@/lib/admin/ai-link-queue";
-import { loadAiLinkRows } from "@/lib/admin/ai-link-queue-load";
+import { feePaidSql } from "@/lib/fee-paid-sql";
 import {
   isIndianEmployer,
   offerReplyOf,
@@ -42,10 +41,10 @@ export async function loadDashboardBoard(now: Date = new Date()) {
   const ex = <T,>(q: ReturnType<typeof sql>) => db.execute(q).then((r) => r.rows as T[]);
   const aiDays = await getAiLinkExpiryDays();
 
-  const [internsRaw, onboardingRows, docs, memberships, completeIds, aiLinks, proposals, meetingsLoaded, employersRaw, driveJoins, collegesRaw] = await Promise.all([
+  const [internsRaw, onboardingRows, docs, memberships, completeIds, proposals, meetingsLoaded, employersRaw, driveJoins, collegesRaw] = await Promise.all([
     ex<Record<string, unknown>>(sql`
       SELECT "users".id, "users".first_name, "users".last_name, "users".email, "users".country_code, "users".phone_number, ("users".created_at AT TIME ZONE 'UTC') AS created_at,
-             ${aiInterviewStatus(aiDays)} AS ai_status, ${findternScoreSql()} AS score,
+             ${aiInterviewStatus(aiDays)} AS ai_status, ${findternScoreSql()} AS score, ${feePaidSql(schema.users.id, schema.internOnboarding.extraData)} AS fee_paid,
              ${schema.internOnboarding.extraData} AS extra_data,
              (greatest(p.last_seen_at, cp.last_seen_at) AT TIME ZONE 'UTC') AS last_seen_at, p.show_activity,
              c.name AS college, c.id AS college_id, m.year, m.branch, m.status AS membership
@@ -61,7 +60,6 @@ export async function loadDashboardBoard(now: Date = new Date()) {
     db.select({ userId: schema.internDocuments.userId, photo: schema.internDocuments.profilePhotoName, pan: schema.internDocuments.panImageName, aadhaar: schema.internDocuments.aadhaarImageName, createdAt: schema.internDocuments.createdAt }).from(schema.internDocuments),
     db.select({ userId: schema.collegeMemberships.userId, status: schema.collegeMemberships.status, verifiedBy: schema.collegeMemberships.verifiedBy, leftAt: schema.collegeMemberships.leftAt }).from(schema.collegeMemberships),
     loadCompleteProfileIds(),
-    loadAiLinkRows(),
     ex<Record<string, unknown>>(sql`
       SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, pr.offer_details, (pr.created_at AT TIME ZONE 'UTC') AS created_at, (pr.hired_at AT TIME ZONE 'UTC') AS hired_at, (pr.updated_at AT TIME ZONE 'UTC') AS updated_at, pr.currency,
              ${schema.employers.companyName} AS company_name
@@ -95,8 +93,6 @@ export async function loadDashboardBoard(now: Date = new Date()) {
   const memOf = new Map(memberships.filter((m) => !m.leftAt).map((m) => [m.userId, m]));
   const docOf = new Map<string, ReturnType<typeof profileDocsOf>>();
   for (const d of docs.sort((a, b) => +new Date(b.createdAt ?? 0) - +new Date(a.createdAt ?? 0))) if (!docOf.has(d.userId)) docOf.set(d.userId, profileDocsOf(d, memOf.get(d.userId)));
-  // Applied, link not sent, fee not paid: the AI-link queue's "unpaid" (pickQueue).
-  const unpaid = new Set(aiLinks.filter((r) => aiLinkState(r) === "waiting" && !r.paid).map((r) => r.internId));
 
   // ---------- Offers ----------
   const offers: BoardOffer[] = proposals.map((p) => {
@@ -141,8 +137,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       createdAt: iso(u.created_at), lastSeenAt, activityHidden, online: lastSeenAt ? NOW - new Date(lastSeenAt).getTime() < ONLINE_WINDOW_MS : false,
       track: trackOf(extra),
       profilePct: Math.round((comp.done / comp.total) * 100), profileComplete: completeIds.has(id),
-      // Only while the latest AI interview is still at "applied": an older unpaid row under a newer one does not count.
-      aiStatus, pendingPayment: aiStatus === "applied" && unpaid.has(id),
+      aiStatus, feePaid: u.fee_paid === true,
       cgpaPending: obj(extra.cgpaVerification).status === "pending",
       openToWork: extra.openToWork !== false,
       accountType: getAccountType(extra), membership: str(u.membership),

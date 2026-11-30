@@ -11,6 +11,7 @@ import {
   SIZE_UNKNOWN,
   pct,
   funnel,
+  stopParts,
   stackOf,
   studentMetrics,
   trackCounts,
@@ -31,7 +32,7 @@ import { BoardMotion, Breakdown, CountUp, DotField, FacePile, initials, Versus, 
 
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
-const AI_LABEL: Record<string, string> = { not_applied: "Not applied", applied: "Applied", scheduled: "Scheduled", sent: "Link sent", expired: "Expired", completed: "Interviewed" };
+const AI_LABEL: Record<string, string> = { not_applied: "Not applied", applied: "Applied", sent: "Link sent", expired: "Expired", completed: "Interviewed" };
 const REPLY_LABEL: Record<BoardOffer["reply"], string> = { pending: "No reply yet", accepted: "Accepted", rejected: "Rejected", expired: "Expired", withdrawn: "Withdrawn" };
 const REPLY_TONE: Record<BoardOffer["reply"], NonNullable<DrawerRow["chip"]>["tone"]> = { pending: "wait", accepted: "good", rejected: "bad", expired: "plain", withdrawn: "plain" };
 const STAGE_LABEL: Record<BoardMeeting["stage"], string> = { sent: "Waiting for the student", accepted: "Accepted", completed: "Completed", expired: "Expired", withdrawn: "Withdrawn" };
@@ -65,11 +66,10 @@ function whatOf(s: BoardStudent, offers: BoardOffer[], meets: BoardMeeting[]): s
   const last = offers[0];
   if (last) return `Offer from ${last.employer} ${REPLY_LABEL[last.reply].toLowerCase()}`;
   if (s.aiStatus === "completed") return `AI interviewed${s.score != null ? ` · score ${s.score.toFixed(1)}` : ""} · no offer yet`;
-  if (s.pendingPayment) return "Applied for the AI interview · payment pending";
-  if (s.aiStatus === "scheduled") return "AI interview scheduled";
   if (s.aiStatus === "sent") return "AI interview link sent · not taken yet";
   if (s.aiStatus === "expired") return "AI interview link expired";
   if (s.aiStatus === "applied") return "Applied for the AI interview · waiting for a link";
+  if (s.profileComplete && !s.feePaid) return "Profile complete · activation fee not paid";
   if (s.profileComplete) return "Profile complete · AI interview not applied";
   return `Signed up · profile ${s.profilePct}% done`;
 }
@@ -364,6 +364,7 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
   const tag = track === "all" ? "" : track === "tech" ? " (tech)" : " (non-tech)";
   // One journey: a stop counts everyone who got this far, so the drop between stops is exactly who waits there.
   const path = funnel([m.signedUp.ids, m.profileComplete.ids, m.aiApplied.ids, m.aiInterviewed.ids, m.hired.ids]);
+  const parts = stopParts(path, data.students);
   const st = (i: number, key: string, label: string, extra: Partial<Station> = {}): Station => {
     const f = path[i];
     const list: MetricList = { kind: "students", ids: f.reached };
@@ -381,11 +382,15 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
   };
   const stations: Station[] = [
     st(0, "signedUp", "Signed up"),
-    st(1, "profile", "Profile completed"),
+    st(1, "profile", "Profile completed", {
+      spurs: [{ key: "pay", label: "Not paid yet", count: n(parts.notPaid), onOpen: () => open("Profile complete, activation fee not paid" + tag, parts.notPaid) }],
+    }),
+    // The three badges are every status still at this step, so they add up to "still at this step".
     st(2, "applied", "Applied for AI interview", {
       spurs: [
-        { key: "pay", label: "Pending payment", count: n(m.pendingPayment), onOpen: () => open("Pending payment" + tag, m.pendingPayment) },
-        { key: "sched", label: "Scheduled", count: n(m.aiScheduled), onOpen: () => open("AI interview scheduled" + tag, m.aiScheduled) },
+        { key: "wait", label: "Waiting for link", count: n(parts.aiWaiting), onOpen: () => open("Applied, waiting for an AI interview link" + tag, parts.aiWaiting) },
+        { key: "sent", label: "Link sent", count: n(parts.aiSent), onOpen: () => open("AI interview link sent, not taken yet" + tag, parts.aiSent) },
+        { key: "exp", label: "Link expired", count: n(parts.aiExpired), onOpen: () => open("AI interview link expired" + tag, parts.aiExpired) },
       ],
     }),
     st(3, "interviewed", "AI interviewed"),

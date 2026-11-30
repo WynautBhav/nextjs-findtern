@@ -37,8 +37,7 @@ const humanize = (s: string) => s.replace(/[_-]+/g, " ").replace(/^./, (c) => c.
 
 export const AI_STATUS_LABEL: Record<string, string> = {
   not_applied: "Waiting",
-  applied: "Applied",
-  scheduled: "Scheduled",
+  applied: "Applied · waiting for link",
   sent: "Sent",
   expired: "Expired",
   completed: "Completed",
@@ -74,7 +73,7 @@ export const INTERN_COLUMNS: Def[] = [
     defaultOn: true,
     export: [
       { header: "AI interview", value: (r) => aiStatusLabel(r.aiStatus) },
-      { header: "AI interview date (IST)", value: (r) => (r.aiStatus === "scheduled" || r.aiStatus === "completed" ? istStamp(r.interviewAt ?? null) : "") },
+      { header: "AI interview date (IST)", value: (r) => (r.aiStatus === "sent" || r.aiStatus === "completed" ? istStamp(r.interviewAt ?? null) : "") },
     ],
   },
   { key: "score", label: "Findtern score", group: "Candidate", defaultOn: true, sort: "score", export: one("Findtern score", (r) => (r.score == null ? null : Number(r.score.toFixed(1))), "num") },

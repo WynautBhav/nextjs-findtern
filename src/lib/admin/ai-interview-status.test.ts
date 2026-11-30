@@ -26,10 +26,12 @@ test("missed, cancelled and no-show read Expired, even when a score exists (the 
   for (const status of ["missed", "cancelled", "canceled", "no_show"]) assert.equal(aiStatusOf(row({ status, meetingLink: null }), false, at(1), 7), "expired", status);
 });
 
-test("a link older than the expiry days reads Expired, a younger one Sent, a booked one Scheduled", () => {
+// Owner, 30 Nov 2026: "AI interview sent = AI interview scheduled". Students only apply; there is no booking step.
+test("a link older than the expiry days reads Expired, a younger one Sent; a scheduled row is Sent too", () => {
   assert.equal(aiStatusOf(row({ status: "waiting" }), false, at(7), 7), "expired");
   assert.equal(aiStatusOf(row({ status: "waiting" }), false, at(6), 7), "sent");
-  assert.equal(aiStatusOf(row({ status: "scheduled" }), false, at(2), 7), "scheduled");
+  assert.equal(aiStatusOf(row({ status: "scheduled" }), false, at(2), 7), "sent");
+  assert.equal(aiStatusOf(row({ status: "scheduled", meetingLink: null }), false, at(2), 7), "applied");
   assert.equal(aiStatusOf(row({ status: "waiting", meetingLink: null }), false, at(30), 7), "applied");
   assert.equal(aiStatusOf(row({ status: "completed" }), false, at(400), 7), "completed");
 });
@@ -41,7 +43,7 @@ test("every status agrees with the AI Interviews tab of the same row (20+ rows)"
     const r = row({ status, meetingLink });
     const tab = aiTabOf(r, at(days), 7);
     const s = aiStatusOf(r, false, at(days), 7);
-    const ok = { completed: ["completed"], expired: ["expired"], sent: ["sent", "scheduled"], waiting: ["applied", "scheduled"] }[tab];
+    const ok = { completed: ["completed"], expired: ["expired"], sent: ["sent"], waiting: ["applied"] }[tab];
     assert.ok(ok.includes(s), `${status}/${meetingLink}/${days}d: tab ${tab} vs status ${s}`);
     n++;
   }
@@ -57,7 +59,8 @@ test("the SQL twin has the same branches, the same closed list and the same expi
   assert.match(text, /WHEN STATUS IN \(\$\d(, \$\d)*\) THEN 'expired'/);
   assert.deepEqual(q.params.slice(0, AI_CLOSED_STATUSES.length), [...AI_CLOSED_STATUSES]);
   assert.match(text, /WHEN LINK AND LINKAT \+ make_interval\(days => \$\d::int\) <= \(now\(\) AT TIME ZONE 'UTC'\) THEN 'expired'/);
-  assert.match(text, /WHEN STATUS = 'scheduled' THEN 'scheduled' WHEN LINK THEN 'sent' ELSE 'applied' END/);
+  assert.match(text, /THEN 'expired' WHEN LINK THEN 'sent' ELSE 'applied' END/);
+  assert.doesNotMatch(text, /'scheduled'/);
   assert.equal(q.params.at(-1), 7);
 });
 

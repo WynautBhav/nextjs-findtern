@@ -7,7 +7,7 @@ import type { InternRow } from "./intern-query.ts";
 
 const row = (over: Partial<InternRow> = {}): InternRow => ({
   id: "u1", firstName: "Asha", lastName: "Rao", email: "a@x.in", phone: "+91 9800000000", isActive: true, visibility: "live",
-  createdAt: new Date("2026-11-03T23:00:00Z"), hasOnboarding: true, hasProfile: true, openToWork: true, aiStatus: "scheduled",
+  createdAt: new Date("2026-11-03T23:00:00Z"), hasOnboarding: true, hasProfile: true, openToWork: true, aiStatus: "sent",
   interviewAt: new Date("2026-11-04T09:30:00Z"), score: 7.25, ratings: null, approval: null, offerStatus: null, hired: false,
   fullTime: false, projectStatus: null, feePaid: true,
   money: { pendingPayoutMinor: 0, totalMinor: 3_000_000, paidMinor: 1_000_000, owedMinor: 2_000_000, nextDate: "2026-12-01" },

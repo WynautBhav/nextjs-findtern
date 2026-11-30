@@ -40,7 +40,6 @@ export function yearLabel(year: number | null): string {
 const AI_STATUS: Record<string, { label: string; done: boolean }> = {
   not_applied: { label: "Not started", done: false },
   applied: { label: "Requested", done: false },
-  scheduled: { label: "Scheduled", done: false },
   sent: { label: "Link sent", done: false },
   expired: { label: "Link expired", done: false },
   completed: { label: "Done", done: true },

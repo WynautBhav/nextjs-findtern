@@ -135,7 +135,8 @@ export async function loadInterns(
         : undefined,
     params.profile === "complete" ? profileComplete : undefined,
     params.profile === "incomplete" ? profileIncomplete : undefined,
-    params.ai ? sql`${aiStatus} = ${params.ai}` : undefined,
+    // "scheduled" was merged into "sent" (owner, 30 Nov 2026); an old bookmarked link still lands on it.
+    params.ai ? sql`${aiStatus} = ${params.ai === "scheduled" ? "sent" : params.ai}` : undefined,
     params.score === "scored" ? sql`${scoreSql} IS NOT NULL` : params.score === "none" ? sql`${scoreSql} IS NULL` : undefined,
     params.approval === "Pending"
       ? sql`${approval} NOT IN ('Approved', 'Rejected')`

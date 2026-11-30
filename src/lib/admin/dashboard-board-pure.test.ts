@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   employerMetrics,
   funnel,
+  stopParts,
   hiredKindsOf,
   initials,
   stackOf,
@@ -24,7 +25,7 @@ import {
 const student = (id: string, o: Partial<BoardStudent> = {}): BoardStudent => ({
   id, name: id, email: `${id}@x.in`, phone: null, college: null, collegeId: null, year: null, branch: null, createdAt: null,
   lastSeenAt: null, activityHidden: false, online: false, track: null, profilePct: 0, profileComplete: false, aiStatus: "not_applied",
-  pendingPayment: false, cgpaPending: false, openToWork: true, accountType: null, membership: null, guarantee: null, guaranteeWhy: null, score: null, ...o,
+  feePaid: false, cgpaPending: false, openToWork: true, accountType: null, membership: null, guarantee: null, guaranteeWhy: null, score: null, ...o,
 });
 const offer = (id: string, internId: string, o: Partial<BoardOffer> = {}): BoardOffer => ({
   id, internId, employerId: "e-in", employer: "E", track: "internship", status: "sent", reply: "pending", hired: false, ppo: false, roleTitle: null, createdAt: null, ...o,
@@ -69,8 +70,8 @@ const data = () => ({
     student("a", { track: "tech", aiStatus: "completed", profileComplete: true, guarantee: "active", accountType: "college" }),
     student("b", { accountType: "individual", track: "non_tech", aiStatus: "completed", profileComplete: true, guarantee: "none", openToWork: false, online: true }),
     student("c", { track: "tech", aiStatus: "completed", guarantee: "ended", cgpaPending: true }),
-    student("d", { aiStatus: "applied", pendingPayment: true }),
-    student("e", { aiStatus: "scheduled" }),
+    student("d", { aiStatus: "applied" }),
+    student("e", { aiStatus: "sent" }),
   ],
   offers: [
     offer("o1", "a", { reply: "accepted", hired: true, status: "hired" }),
@@ -89,9 +90,7 @@ test("studentMetrics: every count is its list, and the pairs split their whole",
   const n = (k: keyof typeof m) => m[k].ids.length;
   assert.equal(n("signedUp"), 5);
   assert.equal(n("profileComplete"), 2);
-  assert.equal(n("aiApplied"), 5 - 0); // applied, scheduled and the three completed
-  assert.equal(n("pendingPayment"), 1);
-  assert.equal(n("aiScheduled"), 1);
+  assert.equal(n("aiApplied"), 5 - 0); // applied, link sent and the three completed
   assert.equal(n("aiInterviewed"), 3);
   assert.equal(n("openToWork") + n("hidden"), n("signedUp"));
   // Account type is what the student chose on the profile: college, individual, or not chosen yet (older accounts).
@@ -315,12 +314,27 @@ test("hired branches count every kind of hire a student has, the same rule as Ma
   assert.deepEqual(hiredKindsOf(offers.filter((o) => o.internId === "d")), { internship: false, fullTime: false, ppo: false });
 });
 
-// Owner, 30 Nov 2026 (dashboard "AI interview scheduled" pop-up listed 7: 3 booked + 4 "link sent · not taken yet"):
-// Scheduled means a slot is booked. A link sent and not taken yet stays under "Applied for AI interview" only.
-test("studentMetrics: AI interview scheduled is the booked slot only, not a link sent", () => {
-  const d = data();
-  d.students.push(student("f", { aiStatus: "sent" }), student("g", { aiStatus: "sent" }));
-  const m = studentMetrics(d);
-  assert.deepEqual(m.aiScheduled.ids, ["e"]);
-  assert.ok(m.aiApplied.ids.includes("f") && m.aiApplied.ids.includes("g"), "a link sent still counts as applied");
+// Owner, 30 Nov 2026: "AI interview sent = AI interview scheduled", an unpaid student cannot apply (the apply route
+// refuses with 402), and the badges under a step add up to its "still at this step".
+test("stopParts: Not paid yet sits under Profile completed; Applied splits into waiting, link sent, expired", () => {
+  const students = [
+    student("p1", { profileComplete: true, feePaid: false }),
+    student("p2", { profileComplete: true, feePaid: true }),
+    student("p3", { profileComplete: true, feePaid: false }),
+    ...["w1", "w2"].map((id) => student(id, { profileComplete: true, feePaid: true, aiStatus: "applied" })),
+    ...["s1", "s2", "s3"].map((id) => student(id, { profileComplete: true, feePaid: true, aiStatus: "sent" })),
+    student("x1", { profileComplete: true, feePaid: true, aiStatus: "expired" }),
+    student("i1", { profileComplete: true, feePaid: true, aiStatus: "completed" }),
+    student("u1"),
+  ];
+  const m = studentMetrics({ students, offers: [], meetings: [], employers: [] });
+  const path = funnel([m.signedUp.ids, m.profileComplete.ids, m.aiApplied.ids, m.aiInterviewed.ids, m.hired.ids]);
+  const parts = stopParts(path, students);
+  assert.deepEqual(parts.notPaid.ids, ["p1", "p3"]);
+  assert.deepEqual(parts.aiWaiting.ids, ["w1", "w2"]);
+  assert.deepEqual(parts.aiSent.ids, ["s1", "s2", "s3"]);
+  assert.deepEqual(parts.aiExpired.ids, ["x1"]);
+  // The Applied badges are exactly who is still at that step; Not paid yet is a part of Profile completed's.
+  assert.equal(parts.aiWaiting.ids.length + parts.aiSent.ids.length + parts.aiExpired.ids.length, path[2].waiting.length);
+  assert.ok(parts.notPaid.ids.every((id) => path[1].waiting.includes(id)));
 });

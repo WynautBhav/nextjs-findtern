@@ -133,7 +133,7 @@ export function aiInterviewAt(): SQL<Date | null> {
 
 /**
  * The AI-interview status of an intern from the latest AI interview row (expects `users` and a left-joined
- * `intern_onboarding`): not_applied | applied | scheduled | sent | expired | completed. Same meaning as the AI Interviews
+ * `intern_onboarding`): not_applied | applied | sent | expired | completed. Same meaning as the AI Interviews
  * page; the mapping and its TS twin live in ai-interview-expiry.ts (aiStatusCase / aiStatusOf).
  * `expiryDays` = getAiLinkExpiryDays() (the `ai_link_expiry_days` setting).
  */

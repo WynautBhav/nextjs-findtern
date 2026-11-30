@@ -3,7 +3,7 @@
  *
  * Expired means one of:
  *  - `link_expired`: a link went out and the interview is still not completed N days later
- *    (`ai_link_expiry_days`, default 7). At exactly N x 24 h it counts as expired.
+ *    (`ai_link_expiry_days`, default 45). At exactly N x 24 h it counts as expired.
  *  - `missed` / `cancelled` / `no_show`: the interview is closed without being taken, at once and
  *    with or without a link.
  * A completed interview is never expired, however old. Waiting for a link (none sent) is not expiry.
@@ -33,7 +33,7 @@ export type AiExpiryInput = {
   updatedAt: When;
 };
 
-export const DEFAULT_AI_LINK_EXPIRY_DAYS = 7;
+export const DEFAULT_AI_LINK_EXPIRY_DAYS = 45;
 const DAY_MS = 86_400_000;
 
 const CLOSED: Record<string, AiExpiryReason> = { missed: "missed", cancelled: "cancelled", canceled: "cancelled", no_show: "no_show" };
@@ -145,19 +145,17 @@ export function expiredAiCounts(rows: { reason: AiExpiryReason }[]): Record<AiEx
  *   no row            -> not_applied
  *   completed         -> completed
  *   missed / cancelled / no_show, or a link older than N days -> expired   (the page's Expired tab)
- *   booked slot       -> scheduled   (a finer label inside the page's Waiting / Link sent tabs)
- *   link sent         -> sent        (page: Link sent)
+ *   link sent         -> sent        (page: Link sent; a "scheduled" row is the same thing, owner 30 Nov 2026)
  *   otherwise         -> applied     (page: Waiting for a link)
  * `aiStatusCase` is the SQL twin of `aiStatusOf`; change both together (ai-interview-status.test.ts).
  */
-export type AiStatus = "not_applied" | "applied" | "scheduled" | "sent" | "expired" | "completed";
+export type AiStatus = "not_applied" | "applied" | "sent" | "expired" | "completed";
 
 export function aiStatusOf(r: AiExpiryInput | null, hasScore: boolean, now: Date, expiryDays: number): AiStatus {
   if (hasScore) return "completed";
   if (!r) return "not_applied";
   const tab = aiTabOf(r, now, expiryDays);
   if (tab !== "sent" && tab !== "waiting") return tab;
-  if (String(r.status ?? "").toLowerCase() === "scheduled") return "scheduled";
   return tab === "sent" ? "sent" : "applied";
 }
 
@@ -172,7 +170,6 @@ export function aiStatusCase(p: AiStatusParts, expiryDays: number): SQL<AiStatus
     WHEN ${p.status} = 'completed' THEN 'completed'
     WHEN ${p.status} IN (${closed}) THEN 'expired'
     WHEN ${p.link} AND ${p.linkAt} + make_interval(days => ${normDays(expiryDays)}::int) <= (now() AT TIME ZONE 'UTC') THEN 'expired'
-    WHEN ${p.status} = 'scheduled' THEN 'scheduled'
     WHEN ${p.link} THEN 'sent'
     ELSE 'applied'
   END)`;

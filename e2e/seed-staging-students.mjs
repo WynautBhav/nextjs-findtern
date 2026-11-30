@@ -81,7 +81,7 @@ const STEPS = [
   ["signup", 7, []],
   ["partial", 7, []],
   ["complete", 8, []],
-  ["ai_unpaid", 5, []],
+  ["ai_unpaid", 5, []], // profile complete, activation fee not paid: no AI application (the apply route refuses unpaid, 402)
   ["ai_waiting", 4, ["c2", "c4"]],
   ["ai_sent", 4, ["drive", "c4"]],
   ["ai_scheduled", 3, ["c2"]],
@@ -301,7 +301,7 @@ for (const s of students) {
   }
 
   // AI interview.
-  if (s.step === "ai_unpaid" || s.step === "ai_waiting") aiInterview(s, "pending", { slot: 3 * DAY, created: -(2 + s.i) * DAY, selected: false });
+  if (s.step === "ai_waiting") aiInterview(s, "pending", { slot: 3 * DAY, created: -(2 + s.i) * DAY, selected: false });
   if (s.step === "ai_sent") aiInterview(s, "sent", { slot: 2 * DAY, link: true, created: -3 * DAY, updated: -(1 + s.i * 0.2) * DAY });
   if (s.step === "ai_scheduled") aiInterview(s, "scheduled", { slot: (2 + s.i) * DAY, link: true, created: -4 * DAY, updated: -1 * DAY });
   if (s.step === "ai_expired") void (s.i < 2 ? aiInterview(s, "missed", { slot: -(6 + s.i) * DAY, link: true, created: -12 * DAY, updated: -5 * DAY }) : aiInterview(s, "sent", { slot: -25 * DAY, link: true, created: -30 * DAY, updated: -28 * DAY }));

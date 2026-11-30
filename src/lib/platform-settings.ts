@@ -31,7 +31,7 @@ export const SETTING_DEFAULTS = {
   /** Per-employer admin grants and revokes, keyed by employer id (lib/employer-subscription.ts). */
   employer_subscription_overrides: {} as Record<string, SubscriptionOverride>,
   /** Days after an AI-interview link is sent before an uncompleted interview reads as expired. */
-  ai_link_expiry_days: 7,
+  ai_link_expiry_days: 45,
   /** Campus drive fee per student that a new drive order starts from, INR paise. Each order keeps its own fee. */
   college_fee_per_student_minor: 80000,
 } as const;
@@ -152,7 +152,7 @@ export async function getEmployerSubscriptionOverrides(): Promise<Record<string,
   return parseSubscriptionOverrides(await getSetting("employer_subscription_overrides"));
 }
 
-/** Days before an unfinished AI interview with a sent link expires: a whole number 1-365, else 7. Never throws. */
+/** Days before an unfinished AI interview with a sent link expires: a whole number 1-365, else 45 (owner, 30 Nov 2026). Never throws. */
 export async function getAiLinkExpiryDays(): Promise<number> {
   const raw: unknown = await getSetting("ai_link_expiry_days");
   const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;

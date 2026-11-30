@@ -216,7 +216,7 @@ export const STUDENT_FILTERS: FilterDef<StudentRow>[] = [
   { key: "accountType", label: "Account type", options: opts([["college", "College"], ["individual", "Individual"], ["unset", "Not chosen"]]), test: (r, v) => (v === "unset" ? r.accountType === null : r.accountType === v) },
   { key: "college", label: "College", options: (rows) => distinct(rows.map((r) => r.college), "No college"), test: (r, v) => eqOrNone(r.college, v) },
   { key: "profile", label: "Profile", options: opts([["complete", "Profile complete"], ["incomplete", "Profile incomplete"]]), test: (r, v) => yesNo(r.profileComplete, v === "complete" ? "yes" : "no") },
-  { key: "ai", label: "AI interview", options: opts(["not_applied", "applied", "scheduled", "sent", "expired", "completed"].map((s) => [s, `AI interview: ${aiStatusLabel(s).toLowerCase()}`])), test: (r, v) => r.aiStatus === v },
+  { key: "ai", label: "AI interview", options: opts(["not_applied", "applied", "sent", "expired", "completed"].map((s) => [s, `AI interview: ${aiStatusLabel(s).toLowerCase()}`])), test: (r, v) => r.aiStatus === v },
   { key: "track", label: "Tech or non-tech", options: opts([["tech", "Tech"], ["non_tech", "Non-tech"], ["unknown", "Not interviewed"]]), test: (r, v) => (v === "unknown" ? r.track === null : r.track === v) },
   { key: "openToWork", label: "Open to work", options: opts([["yes", "Open to work"], ["no", "Not open to work"]]), test: (r, v) => yesNo(r.openToWork, v) },
   { key: "offers", label: "Offers", options: opts(OFFER_STATUS.map(([k, l]) => [k, `Offer: ${l}`])), test: (r, v) => hasOffer(r.offers, v) },

@@ -44,7 +44,8 @@ export type BoardStudent = {
   profilePct: number;
   profileComplete: boolean;
   aiStatus: string;
-  pendingPayment: boolean;
+  /** The activation fee is paid (feePaidSql, the apply route's own gate). */
+  feePaid: boolean;
   cgpaPending: boolean;
   openToWork: boolean;
   /** What the student chose on the profile (intern-account.ts getAccountType); null = never chose (older accounts). */
@@ -151,7 +152,7 @@ export function offerReplyOf(p: ExpiryInput & { status: string }, now: Date = ne
 export const SIZE_BUCKETS = ["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+"] as const;
 export const SIZE_UNKNOWN = "Not given";
 
-const AI_APPLIED = new Set(["applied", "scheduled", "sent", "expired", "completed"]);
+const AI_APPLIED = new Set(["applied", "sent", "expired", "completed"]);
 
 export type MetricList = { kind: "students" | "offers" | "meetings" | "employers"; ids: string[] };
 const stu = (rows: { id: string }[]): MetricList => ({ kind: "students", ids: rows.map((r) => r.id) });
@@ -205,9 +206,6 @@ export function studentMetrics(
     signedUp: stu(students),
     profileComplete: stu(students.filter((s) => s.profileComplete)),
     aiApplied: stu(students.filter((s) => AI_APPLIED.has(s.aiStatus))),
-    pendingPayment: stu(students.filter((s) => s.pendingPayment)),
-    // A booked slot only (Master data's "AI interview: scheduled"). A link sent, not taken yet, stays under Applied.
-    aiScheduled: stu(students.filter((s) => s.aiStatus === "scheduled")),
     aiInterviewed: stu(scored),
     gotOffer: stu(students.filter((s) => withOffer.has(s.id))),
     hired: stu(hired),
@@ -333,6 +331,22 @@ export function stackOf(ids: string[], cap = 10) {
 }
 
 export type FunnelStop = { reached: string[]; waiting: string[]; skipped: string[] };
+
+/**
+ * The badges under two stops, each a part of that stop's "still at this step" list (path from `funnel`, stops 1 and 2).
+ * Profile completed: Not paid yet (an unpaid student cannot apply; the apply route refuses with 402). Applied for AI
+ * interview: waiting for a link, link sent, link expired. Those three are every status left there, so they sum to it.
+ */
+export function stopParts(path: FunnelStop[], students: Pick<BoardStudent, "id" | "aiStatus" | "feePaid">[]) {
+  const by = new Map(students.map((s) => [s.id, s]));
+  const pick = (ids: string[], f: (s: Pick<BoardStudent, "aiStatus" | "feePaid">) => boolean) => stu(ids.filter((id) => { const s = by.get(id); return s ? f(s) : false; }).map((id) => ({ id })));
+  return {
+    notPaid: pick(path[1].waiting, (s) => !s.feePaid),
+    aiWaiting: pick(path[2].waiting, (s) => s.aiStatus === "applied"),
+    aiSent: pick(path[2].waiting, (s) => s.aiStatus === "sent"),
+    aiExpired: pick(path[2].waiting, (s) => s.aiStatus === "expired"),
+  };
+}
 
 /**
  * Milestones as a journey. Each step is the people who did that step; a stop counts everyone who did it or any later

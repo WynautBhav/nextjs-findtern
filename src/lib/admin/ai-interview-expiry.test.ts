@@ -22,10 +22,11 @@ test("link sent, not completed: expires at exactly N days, not a millisecond bef
 test("the day count is the setting, not a constant", () => {
   assert.equal(aiInterviewExpired(row(), at(3), 3).expired, true);
   assert.equal(aiInterviewExpired(row(), at(3), 5).expired, false);
-  // A broken setting falls back to 7, never to "expire immediately".
+  // A broken setting falls back to 45, never to "expire immediately".
   assert.equal(aiInterviewExpired(row(), at(1), 0).expired, false);
   assert.equal(aiInterviewExpired(row(), at(1), Number.NaN).expired, false);
-  assert.equal(aiInterviewExpired(row(), at(7), Number.NaN).expired, true);
+  assert.equal(aiInterviewExpired(row(), at(45), Number.NaN).expired, true);
+  assert.equal(aiInterviewExpired(row(), at(44), Number.NaN).expired, false);
 });
 
 test("completed is never expired, however old", () => {

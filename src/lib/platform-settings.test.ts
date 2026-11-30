@@ -15,10 +15,10 @@ const stored = (value: unknown) => {
   sem().rows.platform_settings = value === undefined ? [] : [{ value }];
 };
 
-test("defaults: subscription Rs 10,000 / 365 days / on, no overrides, AI links expire after 7 days", () => {
+test("defaults: subscription Rs 10,000 / 365 days / on, no overrides, AI links expire after 45 days (owner, 30 Nov 2026)", () => {
   assert.deepEqual(settings.SETTING_DEFAULTS.employer_subscription, { priceInrMinor: 1_000_000, durationDays: 365, enabled: true });
   assert.deepEqual(settings.SETTING_DEFAULTS.employer_subscription_overrides, {});
-  assert.equal(settings.SETTING_DEFAULTS.ai_link_expiry_days, 7);
+  assert.equal(settings.SETTING_DEFAULTS.ai_link_expiry_days, 45);
 });
 
 test("getEmployerSubscriptionConfig: stored values, field by field, else the defaults", async () => {
@@ -39,17 +39,17 @@ test("getEmployerSubscriptionOverrides: the stored map, garbage is empty", async
   assert.deepEqual(await settings.getEmployerSubscriptionOverrides(), {});
 });
 
-test("getAiLinkExpiryDays: a whole number of days from 1 to 365, else 7", async () => {
+test("getAiLinkExpiryDays: a whole number of days from 1 to 365, else 45", async () => {
   stored(14);
   assert.equal(await settings.getAiLinkExpiryDays(), 14);
   stored(" 3 ");
   assert.equal(await settings.getAiLinkExpiryDays(), 3);
   for (const bad of [0, -1, 366, 2.5, "x", null, {}, [], Number.NaN]) {
     stored(bad);
-    assert.equal(await settings.getAiLinkExpiryDays(), 7, String(bad));
+    assert.equal(await settings.getAiLinkExpiryDays(), 45, String(bad));
   }
   stored(undefined);
-  assert.equal(await settings.getAiLinkExpiryDays(), 7);
+  assert.equal(await settings.getAiLinkExpiryDays(), 45);
 });
 
 test("every getter falls back to its default when the database is down, missing or failing", async () => {
@@ -58,6 +58,6 @@ test("every getter falls back to its default when the database is down, missing 
     break_();
     assert.deepEqual(await settings.getEmployerSubscriptionConfig(), settings.SETTING_DEFAULTS.employer_subscription);
     assert.deepEqual(await settings.getEmployerSubscriptionOverrides(), {});
-    assert.equal(await settings.getAiLinkExpiryDays(), 7);
+    assert.equal(await settings.getAiLinkExpiryDays(), 45);
   }
 });

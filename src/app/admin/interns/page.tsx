@@ -293,7 +293,7 @@ export default async function AdminInterns({
       cell: (row) => (
         <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
           <StatusBadge value={row.aiStatus} label={aiStatusLabel(row.aiStatus)} dot={false} />
-          {(row.aiStatus === "scheduled" || row.aiStatus === "completed") && row.interviewAt ? (
+          {(row.aiStatus === "sent" || row.aiStatus === "completed") && row.interviewAt ? (
             <span className="nums text-xs text-text-subtle">{formatIstStamp(row.interviewAt).slice(0, 16)} IST</span>
           ) : null}
         </div>
