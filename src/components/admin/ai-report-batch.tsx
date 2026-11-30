@@ -278,6 +278,7 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
         body: JSON.stringify({
           internId,
           canId: row.header.canId,
+          header: { phone: row.header.phone, email: row.header.email },
           size: out.blob.size,
         }),
       });

@@ -21,6 +21,8 @@ export type ExpiryInput = {
   hiredAt: Date | string | null;
   offerDetails: unknown;
   currency?: string | null;
+  /** Last update: stands in for the acceptance time on a legacy full-time offer that has no `offerDetails.acceptedAt`. */
+  updatedAt?: Date | string | null;
   /** An unpaid employer order exists for this offer (hasOpenOrderFor). Freezes expiry. */
   hasOpenOrder?: boolean;
 };
@@ -44,10 +46,29 @@ const startDayOf = (offerDetails: unknown): string => String(details(offerDetail
 /** The moment the start day begins in India, as an ISO instant. */
 const startMoment = (day: string): string => new Date(`${day}T00:00:00+05:30`).toISOString();
 
-/** Accepted, not hired, no open order, and the start day has begun: no longer payable. */
-export function acceptedUnpaidExpired(p: ExpiryInput, now: Date = new Date()): boolean {
-  return p.status === "accepted" && !p.hiredAt && !p.hasOpenOrder && offerPastStart(startDayOf(p.offerDetails), now);
+/** B13: a full-time offer has no top-level start date, so an accepted-but-unpaid one expires this many days after acceptance. */
+export const FULL_TIME_UNPAID_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+/** When an accepted full-time offer stops being payable (acceptance + 14 days), or null for an internship / no usable acceptance time. */
+export function fullTimeUnpaidDueAt(p: Pick<ExpiryInput, "offerDetails" | "updatedAt">): Date | null {
+  const d = details(p.offerDetails);
+  if (!d.fullTimeOffer || typeof d.fullTimeOffer !== "object") return null;
+  const accepted = Date.parse(String(d.acceptedAt ?? "")) || new Date(p.updatedAt ?? NaN).getTime();
+  return Number.isFinite(accepted) ? new Date(accepted + FULL_TIME_UNPAID_DAYS * DAY_MS) : null;
 }
+
+/** The 14 days are up (the hold rule, candidate-hold.ts, reads the same moment). */
+export const fullTimeUnpaidDue = (p: Pick<ExpiryInput, "offerDetails" | "updatedAt">, now: Date): boolean => {
+  const due = fullTimeUnpaidDueAt(p);
+  return due !== null && due.getTime() <= now.getTime();
+};
+
+/** Accepted, not hired, no open order, and the start day has begun (full-time: 14 days since acceptance): no longer payable. */
+export function acceptedUnpaidExpired(p: ExpiryInput, now: Date = new Date()): boolean {
+  return p.status === "accepted" && !p.hiredAt && !p.hasOpenOrder && (offerPastStart(startDayOf(p.offerDetails), now) || fullTimeUnpaidDue(p, now));
+}
+
 
 /** The statuses an unanswered offer can sit in. The sweeper's SQL (proposal-expiry-db.ts expireNoReplyPastStart) must list the same two. */
 export const NO_REPLY_STATUSES = ["sent", "interview_scheduled"] as const;
@@ -69,7 +90,9 @@ export function expiryOf(p: ExpiryInput, now: Date = new Date()): { expired: boo
   }
 
   const day = startDayOf(p.offerDetails);
-  if (p.status === "accepted" && acceptedUnpaidExpired(p, now)) return { expired: true, reason: "unpaid_past_start", at: startMoment(day) };
+  if (p.status === "accepted" && acceptedUnpaidExpired(p, now)) {
+    return { expired: true, reason: "unpaid_past_start", at: offerPastStart(day, now) ? startMoment(day) : fullTimeUnpaidDueAt(p)!.toISOString() };
+  }
   if (noReplyExpired(p, now)) return { expired: true, reason: "no_reply_past_start", at: startMoment(day) };
   return { ...NOT_EXPIRED };
 }

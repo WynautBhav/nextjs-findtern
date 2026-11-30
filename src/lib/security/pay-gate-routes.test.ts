@@ -69,7 +69,7 @@ test("sweeper: per-employer lock shared with the order route, bounded, never lap
   assert.match(sweeper, /action: "proposal\.expired_unpaid"/);
   assert.match(sweeper, /adminId: SYSTEM_ACTOR/);
   assert.match(sweeper, /\{ strict: true \}/);
-  assert.ok(sweeper.indexOf("notifyExpired(all)") > sweeper.indexOf("expireForEmployer(e.id"), "notifications after the commits");
+  assert.ok(sweeper.indexOf("notifyExpired(all, now)") > sweeper.indexOf("expireForEmployer(e.id"), "notifications after the commits");
 });
 
 test("sweeper SQL: the start-date test uses [0-9], not \\d (a bare \\d in a template literal is the letter d and matches nothing)", () => {

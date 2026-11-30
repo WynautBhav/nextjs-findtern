@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { withLock } from "@/lib/advisory-lock";
 import { recordAdminAudit } from "@/lib/admin/audit";
@@ -7,16 +7,17 @@ import { initialsOf } from "@/lib/employer-candidates";
 import { expireInterviewsPastTime, type InterviewSweep } from "@/lib/interview-expiry-db";
 import { openOrderProposalIds } from "@/lib/employer-payable";
 import { employerNames, notify, resolveOfferNotifications } from "@/lib/notify";
-import { parseOffer, todayIst } from "@/lib/offer";
-import { startBegunSql } from "@/lib/offer-start-sql";
+import { offerPastStart, parseOffer, todayIst } from "@/lib/offer";
+import { fullTimeUnpaidCutoff, fullTimeUnpaidDueSql, startBegunSql } from "@/lib/offer-start-sql";
 import { tryPublicOrigin } from "@/lib/origin";
 import { expiryDedupeKey, expiryNotices, noReplyDedupeKey, noReplyNotices, planExpiry } from "@/lib/proposal-expiry-plan";
-import { expiredStamp, noReplyStamp } from "@/lib/proposal-expiry";
+import { FULL_TIME_UNPAID_DAYS, expiredStamp, noReplyStamp } from "@/lib/proposal-expiry";
 
 /**
  * The unpaid-offer sweeper: persists what the pay gate already enforces. An ACCEPTED offer that is not hired, has no open
  * payment order, and whose start day has begun (00:00 IST) becomes status `expired` with `offerDetails.expiredReason =
- * "unpaid_past_start"`. Idempotent: a second run finds nothing. Never sets `lapsedAt` (not a guarantee miss).
+ * "unpaid_past_start"`. A FULL-TIME offer (no top-level start date) expires 14 days after `offerDetails.acceptedAt` instead
+ * (B13; `updated_at` for legacy rows), with `rule: "full_time_14_days_after_acceptance"` in the audit row. Idempotent: a second run finds nothing. Never sets `lapsedAt` (not a guarantee miss).
  *
  * Money safety. The sweep for one employer runs under the SAME advisory lock the order route opens an order under
  * (`employer-pay:<id>`), and reads the open orders inside it. So an order that commits first freezes the offer (the sweep sees
@@ -46,12 +47,16 @@ type Expired = { id: string; employerId: string; internId: string; projectId: st
 /** SQL for "the start day has begun": the offer's start date is a real-looking day on or before today in India. */
 const startBegun = (today: string) => startBegunSql(schema.proposals.offerDetails, today);
 
+/** The unpaid-expiry window: start day begun, or (B13) a full-time offer 14 days past acceptance. Twin of acceptedUnpaidExpired. */
+const unpaidWindowOver = (today: string, now: Date) =>
+  or(startBegun(today), fullTimeUnpaidDueSql(schema.proposals.offerDetails, schema.proposals.updatedAt, fullTimeUnpaidCutoff(now)))!;
+
 async function expireForEmployer(employerId: string, now: Date, today: string): Promise<Expired[]> {
   return withLock(`employer-pay:${employerId}`, async (tx) => {
     const candidates = await tx
       .select()
       .from(schema.proposals)
-      .where(and(eq(schema.proposals.employerId, employerId), eq(schema.proposals.status, "accepted"), isNull(schema.proposals.hiredAt), startBegun(today)))
+      .where(and(eq(schema.proposals.employerId, employerId), eq(schema.proposals.status, "accepted"), isNull(schema.proposals.hiredAt), unpaidWindowOver(today, now)))
       .orderBy(schema.proposals.id)
       .limit(MAX_ROWS_PER_EMPLOYER)
       .for("update");
@@ -68,6 +73,7 @@ async function expireForEmployer(employerId: string, now: Date, today: string): 
     const doneIds = new Set(done.map((d) => d.id));
     const rows = toExpire.filter((p) => doneIds.has(p.id));
     for (const p of rows) {
+      const startDate = String((p.offerDetails as Record<string, unknown> | null)?.startDate ?? "").slice(0, 10);
       await recordAdminAudit(
         tx,
         {
@@ -75,7 +81,7 @@ async function expireForEmployer(employerId: string, now: Date, today: string): 
           action: "proposal.expired_unpaid",
           targetType: "proposal",
           targetId: p.id,
-          meta: { proposalId: p.id, employerId: p.employerId, internId: p.internId, startDate: String((p.offerDetails as Record<string, unknown> | null)?.startDate ?? "").slice(0, 10), reason: "unpaid_past_start" },
+          meta: { proposalId: p.id, employerId: p.employerId, internId: p.internId, startDate, reason: "unpaid_past_start", ...(offerPastStart(startDate, now) ? {} : { rule: "full_time_14_days_after_acceptance" }) },
         },
         { strict: true },
       );
@@ -84,7 +90,7 @@ async function expireForEmployer(employerId: string, now: Date, today: string): 
   });
 }
 
-async function notifyExpired(rows: Expired[]): Promise<number> {
+async function notifyExpired(rows: Expired[], now: Date): Promise<number> {
   if (rows.length === 0) return 0;
   const db = getDb();
   const projects = await db
@@ -109,6 +115,7 @@ async function notifyExpired(rows: Expired[]): Promise<number> {
         initials: initials.get(r.internId) ?? "the candidate",
         company,
         startDate: offer.startDate ?? "",
+        afterDays: offerPastStart(offer.startDate, now) ? undefined : FULL_TIME_UNPAID_DAYS,
         site,
         projectTakenDown: down.has(r.projectId),
       });
@@ -135,12 +142,12 @@ export async function expireUnpaidPastStart(now: Date = new Date()): Promise<Exp
   const employers = await getDb()
     .selectDistinct({ id: schema.proposals.employerId })
     .from(schema.proposals)
-    .where(and(eq(schema.proposals.status, "accepted"), isNull(schema.proposals.hiredAt), startBegun(today)))
+    .where(and(eq(schema.proposals.status, "accepted"), isNull(schema.proposals.hiredAt), unpaidWindowOver(today, now)))
     .orderBy(schema.proposals.employerId)
     .limit(MAX_EMPLOYERS_PER_RUN);
   const all: Expired[] = [];
   for (const e of employers) all.push(...(await expireForEmployer(e.id, now, today)));
-  const notified = await notifyExpired(all);
+  const notified = await notifyExpired(all, now);
   if (all.length > 0) console.log(`[proposal-expiry] expired ${all.length} unpaid offer(s) for ${employers.length} employer(s)`);
   return { expired: all.length, employers: employers.length, ids: all.map((r) => r.id), notified };
 }

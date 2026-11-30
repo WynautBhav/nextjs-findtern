@@ -118,7 +118,7 @@ export const AUDIT_ACTIONS = {
   "project.takedown": "Took an internship posting down",
   "project.restore": "Restored a taken-down internship posting",
   "proposal.takedown_withdraw": "Offer withdrawn because its posting was taken down",
-  "proposal.expired_unpaid": "Offer expired: accepted but not paid before its start date (automatic)",
+  "proposal.expired_unpaid": "Offer expired: accepted but not paid before its start date, or 14 days after a full-time acceptance (automatic)",
   "proposal.expired_no_reply": "Offer expired: no reply before its start date (automatic)",
   "interview.expired": "Interview expired: its time passed and it was never marked complete (automatic)",
   "cgpa.verified": "Verified a candidate's CGPA",
