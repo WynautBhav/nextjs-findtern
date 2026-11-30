@@ -4,8 +4,9 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, FileUp, Search } from "lucide-react";
 
-import { handPicksThatFit, isStudentEligible, normDegree } from "@/lib/college/eligibility";
+import { handPicksThatFit, normDegree } from "@/lib/college/eligibility";
 import { driveReach } from "@/lib/college/drive-reach";
+import { driveMiss, type DriveMiss } from "@/lib/college/drive-miss";
 import { DriveReachView } from "./drive-reach-view";
 import { fromLocalInput } from "@/lib/college/ist";
 import { cgpaText } from "@/lib/college/master-row";
@@ -124,8 +125,22 @@ export function DriveBuilder({
   const split = useMemo(() => {
     const inside: StudentRow[] = [];
     const outside: StudentRow[] = [];
-    for (const s of students) (isStudentEligible(s, rules) ? inside : outside).push(s);
-    return { inside, outside };
+    // Why each left-out student is out: one reason, the first that blocks (drive-miss.ts).
+    const why = new Map<string, DriveMiss>();
+    for (const s of students) {
+      const miss = driveMiss(s, rules, s.hidden);
+      if (miss) {
+        outside.push(s);
+        why.set(s.userId, miss);
+      } else inside.push(s);
+    }
+    const counts = new Map<string, { label: string; n: number }>();
+    for (const m of why.values()) {
+      // CGPA and score labels carry the student's own number; the count groups them by criterion.
+      const key = m.id;
+      counts.set(key, { label: m.id === "cgpa" ? "Below the CGPA cut-off" : m.id === "score" ? "Below the score cut-off" : m.label, n: (counts.get(key)?.n ?? 0) + 1 });
+    }
+    return { inside, outside, why, counts: [...counts.values()].sort((a, b) => b.n - a.n) };
   }, [students, rules]);
   // Strength and who is left out, one reason each, when the page loaded each student's reason (the new-drive page does).
   const reach = useMemo(
@@ -387,6 +402,9 @@ export function DriveBuilder({
               <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className={cn(field, "pl-9")} />
             </label>
           </div>
+          {view === "out" && split.counts.length ? (
+            <p className="nums mt-3 text-xs text-text-subtle">{split.counts.map((c) => `${c.n} ${c.label.toLowerCase()}`).join(" · ")}</p>
+          ) : null}
           <ul className="mt-3 max-h-[28rem] divide-y divide-ink-100 overflow-y-auto rounded-apple-sm border border-ink-100">
             {list.length === 0 ? <li className="px-4 py-8 text-center text-sm text-text-subtle">Nobody here.</li> : null}
             {list.map((s) => {
@@ -401,6 +419,9 @@ export function DriveBuilder({
                       {included ? <span className="ml-1.5 font-medium text-brand-800">· added by you</span> : null}
                       {excluded ? <span className="ml-1.5 font-medium text-accent-700">· removed by you</span> : null}
                     </p>
+                    {view === "out" && !excluded && split.why.get(s.userId) ? (
+                      <p className="text-xs font-medium text-ink-700">Left out: {split.why.get(s.userId)!.label}</p>
+                    ) : null}
                   </div>
                   {view === "in" ? (
                     <button type="button" onClick={() => toggle(s.userId, "exclude")} aria-label={`Remove ${s.name}`} className="min-h-11 rounded-apple-sm px-3 text-sm font-medium text-ink-700 hover:bg-ink-100">
