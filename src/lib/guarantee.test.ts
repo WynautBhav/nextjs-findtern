@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { GUARANTEE_MONTHS, guaranteeEnded, guaranteeMisses, guaranteeState } from "./guarantee.ts";
+import { GUARANTEE_MONTHS, guaranteeEnded, guaranteeMisses, guaranteeReason, guaranteeState } from "./guarantee.ts";
 
 const now = new Date("2026-11-04T06:00:00Z");
 const declined = { status: "rejected", offerDetails: { declinedBy: "intern" } };
@@ -112,4 +112,12 @@ test("a student who joined with a college code has no guarantee: no miss limit, 
   assert.equal(guaranteeState({}, guaranteeMisses([declined]), member("email_domain")), "active");
   assert.equal(guaranteeState({}, guaranteeMisses([declined]), member("college_code", { leftAt: new Date() })), "active");
   assert.equal(guaranteeState({}, guaranteeMisses([declined]), member("college_code", { status: "claimed" })), "active");
+});
+
+test("the reason a student has no guarantee is said in plain words, and none while it is active", () => {
+  assert.equal(guaranteeReason("active", { declined: 3, lapsed: 0, total: 3 }), null);
+  assert.equal(guaranteeReason("none", { declined: 0, lapsed: 0, total: 0 }), "Joined with a college code");
+  assert.equal(guaranteeReason("ended", { declined: 2, lapsed: 3, total: 5 }), "5 offers missed (2 turned down, 3 let lapse)");
+  assert.equal(guaranteeReason("ended", { declined: 4, lapsed: 0, total: 4 }), "4 offers missed (4 turned down)");
+  assert.equal(guaranteeReason("ended", { declined: 1, lapsed: 0, total: 1 }), "Turned down or let lapse more than 3 offers");
 });

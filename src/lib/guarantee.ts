@@ -65,6 +65,21 @@ export function guaranteeState(
 }
 
 /**
+ * Why a student has no guarantee, in staff words, for Master data and the pipeline. Null while it is active. Counts come
+ * from guaranteeMisses, so the reason always matches the state; an acknowledged end with fewer misses counted today
+ * (an offer admin-closed later) still says what ended it.
+ */
+export function guaranteeReason(state: GuaranteeState, misses: { declined: number; lapsed: number; total: number }): string | null {
+  if (state === "none") return "Joined with a college code";
+  if (state === "active") return null;
+  if (misses.total > FREE_DECLINES) {
+    const parts = [misses.declined ? `${misses.declined} turned down` : "", misses.lapsed ? `${misses.lapsed} let lapse` : ""].filter(Boolean).join(", ");
+    return `${misses.total} offers missed (${parts})`;
+  }
+  return `Turned down or let lapse more than ${FREE_DECLINES} offers`;
+}
+
+/**
  * The placement-guarantee window, in months from the AI interview. Owner set it
  * to 6 (Nov 2026; it was 12). It is stated in marketing, legal and chatbot copy
  * as plain text; `refund-window.test.ts` fails if an old window is reintroduced.

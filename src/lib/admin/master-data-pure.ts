@@ -128,6 +128,8 @@ export type StudentRow = {
   offers: OfferTally; meetings: MeetTally; hired: HiredKinds;
   lastSeenAt: string | null; activityHidden: boolean; online: boolean; createdAt: string | null;
   stage: Stage; nudges: NudgeTally; followUp: FollowUp;
+  /** guaranteeState after the AI interview (null before it) and guaranteeReason when it is not active. */
+  guarantee: "active" | "ended" | "none" | null; guaranteeWhy: string | null;
 };
 
 export type EmployerRow = {
@@ -194,6 +196,7 @@ export const STUDENT_FILTERS: FilterDef<StudentRow>[] = [
   { key: "offers", label: "Offers", options: opts([["any", "Has an offer"], ["waiting", "Offer waiting for reply"], ["unpaid", "Accepted, waiting on payment"], ["none", "No offers"]]), test: (r, v) => (v === "any" ? r.offers.sent > 0 : v === "waiting" ? r.offers.pending > 0 : v === "unpaid" ? r.offers.unpaid > 0 : r.offers.sent === 0) },
   { key: "meetings", label: "Meetings", options: opts([["booked", "Interview booked"], ["waiting", "Meeting not answered"], ["done", "Had a meeting"], ["none", "No meetings"]]), test: (r, v) => (v === "booked" ? r.meetings.accepted > 0 : v === "waiting" ? r.meetings.sent > 0 : v === "done" ? r.meetings.completed > 0 : r.meetings.total === 0) },
   { key: "hired", label: "Hired", options: opts([["any", "Hired"], ["internship", "Hired: internship"], ["full_time", "Hired: full-time"], ["ppo", "Hired: PPO"], ["none", "Not hired"]]), test: (r, v) => (v === "any" ? anyHired(r.hired) : v === "none" ? !anyHired(r.hired) : v === "internship" ? r.hired.internship : v === "full_time" ? r.hired.fullTime : r.hired.ppo) },
+  { key: "guarantee", label: "Guarantee", options: opts([["active", "Guarantee active"], ["ended", "Guarantee ended"], ["none", "No guarantee (college code)"], ["unset", "Before AI interview"]]), test: (r, v) => (v === "unset" ? r.guarantee === null : r.guarantee === v) },
   { key: "city", label: "City", options: (rows) => distinct(rows.map((r) => r.city), "City not given"), test: (r, v) => eqOrNone(r.city, v) },
 ];
 
@@ -292,6 +295,15 @@ const fuStatusCol = <R extends { followUp: FollowUp }>(): ColumnDef<R> => ({ key
 const fuNoteCol = <R extends { followUp: FollowUp }>(): ColumnDef<R> => txt<R>("followUpNote", "Call note", "Follow-up", (r) => latestCall(r.followUp)?.note ?? null);
 const fuAtCol = <R extends { followUp: FollowUp }>(): ColumnDef<R> => date<R>("followUpAt", "Last call", "Follow-up", (r) => latestCall(r.followUp)?.at ?? null);
 
+/** "Active", "Ended: 4 offers missed (…)", "None: joined with a college code", or not started before the AI interview. */
+export function guaranteeText(r: Pick<StudentRow, "guarantee" | "guaranteeWhy">): string {
+  if (r.guarantee === null) return "Starts after AI interview";
+  if (r.guarantee === "active") return "Active";
+  const why = r.guaranteeWhy ? `: ${r.guaranteeWhy.charAt(0).toLowerCase()}${r.guaranteeWhy.slice(1)}` : "";
+  return `${r.guarantee === "ended" ? "Ended" : "None"}${why}`;
+}
+const GUARANTEE_ORDER = { active: 0, ended: 1, none: 2 } as const;
+
 export const STUDENT_COLUMNS: ColumnDef<StudentRow>[] = [
   { key: "name", label: "Name", group: "Student", kind: "special", text: (r) => r.name, sort: (r) => r.name.toLowerCase() },
   txt("email", "Email", "Student", (r) => r.email),
@@ -310,6 +322,7 @@ export const STUDENT_COLUMNS: ColumnDef<StudentRow>[] = [
   num("fullTimeOffers", "Full-time offers", "Placement", (r) => r.offers.fullTime),
   { key: "meetings", label: "Meetings", group: "Placement", kind: "text", text: (r) => meetText(r.meetings), sort: (r) => (r.meetings.total ? r.meetings.total : null) },
   { key: "hired", label: "Hired", group: "Placement", kind: "text", text: (r) => hiredText(r.hired), sort: (r) => (anyHired(r.hired) ? hiredText(r.hired).toLowerCase() : null) },
+  { key: "guarantee", label: "Guarantee", group: "Placement", kind: "text", text: guaranteeText, sort: (r) => (r.guarantee === null ? null : GUARANTEE_ORDER[r.guarantee]) },
   { key: "lastSeenAt", label: "Last seen", group: "Activity", kind: "date", text: (r) => (r.activityHidden ? "Hidden" : r.lastSeenAt ? dateText(r.lastSeenAt) : "Never"), sort: (r) => dateSort(r.lastSeenAt) },
   date("createdAt", "Signed up", "Activity", (r) => r.createdAt),
   num("nudges", "Nudge number", "Activity", (r) => nudgeTotal(r.nudges)),
@@ -402,7 +415,7 @@ export const VIEWS: Record<TabKey, View[]> = {
     { id: "work", name: "Work list", columns: ["name", "college", "stage", "offers", "lastSeenAt", "nudges", "lastNudgedAt", "followUp", "followUpNote"], filters: {}, sort: NEWEST },
     { id: "money", name: "Waiting on payment", columns: ["name", "phone", "college", "offers", "lastSeenAt", "followUp", "followUpNote"], filters: { offers: "unpaid" }, sort: NEWEST },
     { id: "stuck", name: "Ready, not interviewed", columns: ["name", "phone", "college", "profile", "aiStatus", "lastSeenAt", "nudges", "followUp"], filters: { stage: "profile" }, sort: NEWEST },
-    { id: "placement", name: "Offers and meetings", columns: ["name", "college", "aiStatus", "score", "offers", "internshipOffers", "fullTimeOffers", "meetings", "hired"], filters: {}, sort: NEWEST },
+    { id: "placement", name: "Offers and meetings", columns: ["name", "college", "aiStatus", "score", "offers", "internshipOffers", "fullTimeOffers", "meetings", "hired", "guarantee"], filters: {}, sort: NEWEST },
     { id: "contacts", name: "Contact sheet", columns: ["name", "email", "phone", "college", "city", "accountType"], filters: {}, sort: { key: "name", dir: "asc" } },
     { id: "follow", name: "Follow-ups", columns: ["name", "phone", "followUp", "followUpNote", "followUpAt", "nudges", "lastNudgedAt"], filters: {}, sort: { key: "followUpAt", dir: "desc" } },
   ],

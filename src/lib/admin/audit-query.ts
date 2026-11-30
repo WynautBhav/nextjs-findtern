@@ -3,7 +3,7 @@ import { and, count, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { searchAny } from "@/lib/admin/params";
 import { dateRangeConditions } from "@/lib/admin/date-range";
-import { actorLabel, auditActionLabel, describeAudit, describeAuditItems, describeTarget, emptyNames, type AuditNames } from "@/lib/admin/audit-details";
+import { actorLabel, auditActionLabel, describeAudit, describeAuditParts, describeAuditItems, describeTarget, emptyNames, type AuditNames } from "@/lib/admin/audit-details";
 
 const L = schema.adminAuditLog;
 
@@ -19,6 +19,8 @@ export type AuditRow = {
   targetName: string | null;
   targetHref: string | null;
   details: string;
+  /** The same details, one readable line each (the table shows them stacked). */
+  detailParts: string[];
   /** What a delete or void removed, one line each (message sender, subject, excerpt, date ...). */
   items: string[];
 };
@@ -78,11 +80,17 @@ export async function loadAudit(params: Record<string, string>, search: string, 
   ]);
 
   // Names for the ids on this page only (a few small lookups).
-  const metaStr = (meta: unknown, ...keys: string[]) => keys.map((k) => (meta as Record<string, unknown> | null)?.[k]).filter((v): v is string => typeof v === "string");
+  // Top-level keys, the same keys inside `changes` diffs, and bulk `ids` lists, so every name the details print is looked up.
+  const metaStr = (meta: unknown, ...keys: string[]) => {
+    const m = (meta ?? {}) as Record<string, unknown>;
+    const ch = (m.changes ?? {}) as Record<string, { from?: unknown; to?: unknown } | undefined>;
+    return keys.flatMap((k) => [m[k], ch[k]?.from, ch[k]?.to]).filter((v): v is string => typeof v === "string");
+  };
+  const bulkIds = [...new Set(raw.flatMap((r) => { const ids = (r.meta as Record<string, unknown> | null)?.ids; return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string").slice(0, 50) : []; }))];
   const collect = (type: string, ...metaKeys: string[]) =>
     [...new Set(raw.flatMap((r) => [...(r.targetType === type && r.targetId ? [r.targetId] : []), ...metaStr(r.meta, ...metaKeys)]))];
-  const internIds = collect("intern", "internId");
-  const employerIds = collect("employer", "employerId", "companyId");
+  const internIds = [...new Set([...collect("intern", "internId", "studentId", "accountId"), ...bulkIds])];
+  const employerIds = collect("employer", "employerId", "companyId", "accountId");
   const collegeIds = collect("college", "collegeId");
   const adminIds = collect("admin");
   const promoIds = collect("promo_code");
@@ -128,6 +136,7 @@ export async function loadAudit(params: Record<string, string>, search: string, 
       targetName: target.name,
       targetHref: target.href,
       details: describeAudit(r.action, r.meta, names),
+      detailParts: describeAuditParts(r.action, r.meta, names),
       items: describeAuditItems(r.meta, names),
     };
   });

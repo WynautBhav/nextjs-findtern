@@ -59,4 +59,5 @@ test("offersCsvFilename: safe", () => {
   assert.equal(offersCsvFilename("Frontend Intern", "all"), "offers-frontend-intern.csv");
   assert.equal(offersCsvFilename('UI/UX "Design"; x', "hired"), "offers-ui-ux-design-x-hired.csv");
   assert.equal(offersCsvFilename("", "all"), "offers-project.csv");
+  assert.equal(offersCsvFilename("Ananya Rao", "expired"), "offers-ananya-rao-expired.csv");
 });

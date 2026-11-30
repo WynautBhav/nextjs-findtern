@@ -81,6 +81,13 @@ const isDiff = (v: unknown): v is { from: unknown; to: unknown } => isRecord(v) 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const shortId = (s: string) => (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s) ? s.slice(0, 8) : s);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** Machine values staff cannot act on (row ids, batch keys, file hashes): never shown. */
+const HIDDEN = new Set(["batchId", "campaignId", "idempotencyKey", "sha256"]);
+const NAME_KEYS = ["internId", "studentId", "employerId", "companyId", "accountId", "collegeId", "role", "roleKey"];
+/** A value that is only an internal id nobody can read: a bare UUID, or a list of them. */
+const machineOnly = (v: unknown) => (typeof v === "string" && UUID.test(v)) || (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string" && UUID.test(x)));
 
 function discountType(m: Record<string, unknown>): string | null {
   if (typeof m.discountType === "string") return m.discountType;
@@ -115,16 +122,26 @@ function fmt(key: string, v: unknown, ctx: Ctx): string {
   }
   if (typeof v === "string") {
     const n = ctx.names;
-    if (key === "internId") return n.intern.get(v) ?? shortId(v);
-    if (key === "employerId" || key === "companyId") return n.company.get(v) ?? shortId(v);
-    if (key === "collegeId") return n.college.get(v) ?? shortId(v);
+    // A name that no longer resolves was deleted; its id would mean nothing to staff.
+    const gone = (name: string | undefined) => name ?? (UUID.test(v) ? "removed" : shortId(v));
+    if (key === "internId" || key === "studentId") return gone(n.intern.get(v));
+    if (key === "employerId" || key === "companyId") return gone(n.company.get(v));
+    if (key === "accountId") return gone(n.intern.get(v) ?? n.company.get(v));
+    if (key === "collegeId") return gone(n.college.get(v));
     if (key === "role" || key === "roleKey") return n.role.get(v) ?? v;
     if (ISO.test(v) && /(From|Until|At|Date)$/.test(key)) return formatDate(v);
     if (/Id$/.test(key)) return shortId(v);
     return cap(v, 80);
   }
   if (Array.isArray(v)) return cap(v.every((x) => typeof x === "string") ? v.join(", ") : `${v.length} items`, 120);
-  return cap(JSON.stringify(v), 120);
+  if (isRecord(v)) {
+    // A small object reads as "key value, key value" (zeros, empties and ids left out), never as JSON.
+    const pairs = Object.entries(v)
+      .filter(([k, x]) => x != null && x !== "" && x !== 0 && !HIDDEN.has(k) && !machineOnly(x))
+      .map(([k, x]) => `${fieldLabel(k).toLowerCase()} ${fmt(k, x, ctx)}`);
+    return pairs.length ? cap(pairs.join(", "), 160) : "none";
+  }
+  return cap(String(v), 120);
 }
 
 const strings = (v: unknown): string[] | null => {
@@ -134,7 +151,29 @@ const strings = (v: unknown): string[] | null => {
 
 function entry(key: string, v: unknown, ctx: Ctx): string | null {
   const label = fieldLabel(key);
-  if (!isDiff(v)) return `${label}: ${fmt(key, v, ctx)}`;
+  if (HIDDEN.has(key)) return null;
+  if (key === "ids" && Array.isArray(v)) {
+    // A bulk change on people: their names. Ids that name nobody (messages) are dropped.
+    const n = ctx.names;
+    const named = v.map((x) => (typeof x === "string" ? (n.intern.get(x) ?? n.company.get(x)) : undefined)).filter((x): x is string => Boolean(x));
+    if (!named.length) return null;
+    const more = v.length - named.length;
+    return `Who: ${cap(named.slice(0, 10).join(", "), 200)}${named.length > 10 ? ` and ${named.length - 10} more` : ""}${more ? ` (${more} no longer found)` : ""}`;
+  }
+  if (!isDiff(v)) {
+    // An id that resolves to a name (candidate, company, college) still shows; any other bare id is dropped.
+    if (machineOnly(v) && !NAME_KEYS.includes(key)) return null;
+    return `${label}: ${fmt(key, v, ctx)}`;
+  }
+  if ((machineOnly(v.from) || v.from == null) && (machineOnly(v.to) || v.to == null) && !NAME_KEYS.includes(key)) return null;
+  if (isRecord(v.from) && isRecord(v.to)) {
+    // An object setting (plans on or off): only the keys that changed.
+    const from = v.from;
+    const to = v.to;
+    const keys = [...new Set([...Object.keys(from), ...Object.keys(to)])].filter((k) => JSON.stringify(from[k] ?? null) !== JSON.stringify(to[k] ?? null));
+    if (!keys.length) return null;
+    return `${label}: ${keys.map((k) => `${fieldLabel(k).toLowerCase()} ${fmt(k, from[k], ctx)} → ${fmt(k, to[k], ctx)}`).join("; ")}`;
+  }
   const a = strings(v.from);
   const b = strings(v.to);
   if (Array.isArray(v.from) || Array.isArray(v.to)) {
@@ -161,6 +200,7 @@ export function exportNoun(action: string, meta: Record<string, unknown>): strin
   if (action === "export.meetings") return "meetings";
   if (action === "export.proposals") return "offers";
   if (action === "export.project_offers") return "a project's offers";
+  if (action === "export.intern_offers") return "a candidate's offers";
   if (action === "export.cgpa") return "CGPA checks";
   if (action === "export.payments") return "employer payments";
   // Older payout exports went through the candidates export and were logged as such; the type in the filters says which.
@@ -186,21 +226,62 @@ export function actorLabel(adminId: string): string | null {
   return adminId === "system" || adminId.startsWith("system:") ? "Automatic (system)" : null;
 }
 
-export function describeAudit(action: string, rawMeta: unknown, names: AuditNames = emptyNames()): string {
-  if (!isRecord(rawMeta)) return "";
+/** The opening sentence for actions whose raw fields read badly (counts, flags, titles), and the keys it already used. */
+function leadOf(action: string, m: Record<string, unknown>): { lines: string[]; used: string[] } | null {
+  const num = (k: string) => (typeof m[k] === "number" ? (m[k] as number) : 0);
+  const items = Array.isArray(m.items) ? m.items.filter(isRecord) : [];
+  const sender = items.length === 1 && typeof items[0].sender === "string" ? `From ${items[0].sender}` : null;
+  const title = typeof m.title === "string" && m.title ? `"${cap(m.title, 80)}"` : "A notification";
+  if (action === "message.mark_read" || action === "message.delete") {
+    const n = num("count") || items.length || (Array.isArray(m.ids) ? m.ids.length : 0) || 1;
+    const what = action === "message.delete" ? `Deleted ${plural(n, "message")}` : `Marked ${plural(n, "message")} as ${m.isRead === false ? "unread" : "read"}`;
+    return { lines: [what, ...(sender ? [sender] : [])], used: ["count", "isRead", "ids"] };
+  }
+  if (action === "notification.send") {
+    const kind = typeof m.type === "string" && m.type !== "custom" ? `${sentence(m.type)} notification` : "Notification";
+    const to = [num("interns") ? plural(num("interns"), "intern") : "", num("employers") ? plural(num("employers"), "employer") : ""].filter(Boolean).join(" and ") || plural(num("count"), "person", "people");
+    return { lines: [`${kind} ${title === "A notification" ? "" : `${title} `}sent to ${to}`.replace(/\s+/g, " ")], used: ["type", "title", "count", "interns", "employers"] };
+  }
+  if (action === "notification.unsend") {
+    const read = num("alreadyRead");
+    return { lines: [`${title} taken back from ${plural(num("removed"), "person", "people")}`, ...(read ? [`${read} had already read it`] : [])], used: ["type", "title", "removed", "alreadyRead"] };
+  }
+  return null;
+}
+
+/** The readable lines for one audit row: the table shows one per line, the CSV and search join them. */
+export function describeAuditParts(action: string, rawMeta: unknown, names: AuditNames = emptyNames()): string[] {
+  if (!isRecord(rawMeta)) return [];
   const m = redactMeta(rawMeta) as Record<string, unknown>;
   if (action.startsWith("export.") && typeof m.rows === "number") {
     const line = `Exported ${m.rows} ${m.rows === 1 ? "row" : "rows"} of ${exportNoun(action, m)}`;
-    return m.fullAccountNumbers === true ? `${line} · full account numbers included` : line;
+    return m.fullAccountNumbers === true ? [line, "full account numbers included"] : [line];
   }
   const ctx: Ctx = { action, meta: m, names };
-  const parts: string[] = [];
+  const lead = leadOf(action, m);
+  const parts: string[] = lead ? [...lead.lines] : [];
+  const used = new Set(lead?.used ?? []);
+  // before / after snapshots read as one diff: "Status: pending → verified".
+  if ("before" in m || "after" in m) {
+    const before = isRecord(m.before) ? m.before : {};
+    const after = isRecord(m.after) ? m.after : {};
+    for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+      const e = entry(k, { from: before[k] ?? null, to: after[k] ?? null }, ctx);
+      if (e) parts.push(e);
+    }
+    used.add("before").add("after");
+  }
   for (const [k, v] of Object.entries(m)) {
+    if (used.has(k)) continue;
     if (k === "filters" || k === "columns" || k === "items") continue; // items: describeAuditItems
     if (k === "code" && action.startsWith("promo.")) continue; // the target shows the code
     if (k === "discountType" && "changes" in m) continue; // context for the discount value only
     if (k === "orderId" && typeof v === "string" && v.startsWith("manual_")) {
       parts.push("Manual payment"); // the internal order id means nothing to staff; the reference follows
+      continue;
+    }
+    if (k === "orderId" && typeof v === "string" && v.startsWith("waiver_")) {
+      parts.push("Paid with a full waiver code");
       continue;
     }
     if (k === "changes" && isRecord(v)) {
@@ -215,7 +296,11 @@ export function describeAudit(action: string, rawMeta: unknown, names: AuditName
     const e = entry(k, v, ctx);
     if (e) parts.push(e);
   }
-  return cap(parts.join(" · "), 400);
+  return parts.map((p) => cap(p, 300));
+}
+
+export function describeAudit(action: string, rawMeta: unknown, names: AuditNames = emptyNames()): string {
+  return cap(describeAuditParts(action, rawMeta, names).join(" · "), 400);
 }
 
 /**
@@ -267,6 +352,13 @@ export function describeTarget(
     return { name: who ? `Payout to ${who}` : null, href: internId ? `/admin/interns/${internId}` : null };
   }
   if (type === "google") return { name: "Google connection", href: "/admin/settings" };
+  if (type === "message") {
+    const items = Array.isArray(m.items) ? m.items.filter(isRecord) : [];
+    const n = typeof m.count === "number" ? m.count : Array.isArray(m.ids) ? m.ids.length : 1;
+    const who = items.length === 1 && typeof items[0].sender === "string" ? items[0].sender.replace(/\s*<[^>]*>$/, "") : null;
+    return { name: n > 1 ? `${n} messages` : who ? `Message from ${who}` : "A message", href: "/admin/messages" };
+  }
+  if (type === "notification") return { name: str("title") ? `"${cap(str("title")!, 60)}"` : "Notification", href: "/admin/notifications" };
   if (type === "platform_setting" && id) return { name: SETTING_NAMES[id] ?? sentence(id.replace(/_/g, " ")), href: "/admin/settings" };
   if (!id) return { name: null, href: null };
   if (type === "intern") return { name: names.intern.get(id) ?? null, href: `/admin/interns/${id}` };

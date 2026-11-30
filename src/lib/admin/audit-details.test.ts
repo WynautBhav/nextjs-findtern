@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { diffFields } from "./audit.ts";
-import { actorLabel, auditActionLabel, describeAudit, describeAuditItems, describeTarget, emptyNames } from "./audit-details.ts";
+import { actorLabel, auditActionLabel, describeAudit, describeAuditItems, describeAuditParts, describeTarget, emptyNames } from "./audit-details.ts";
 
 const names = emptyNames();
 names.intern.set("i1", "Sana Kapoor");
@@ -39,7 +39,7 @@ test("role keys show the role's display name, money is ₹ with Indian commas", 
   assert.equal(describeAudit("staff.create", { name: "Asha", role: "exec_sales" }, names), "Name: Asha · Role: Sales");
   assert.equal(describeAudit("staff.update", { credentialsReset: true }), "Password reset: yes");
   assert.equal(describeAudit("payout.mark_paid", { internId: "i1", amountMinor: 300000, referenceId: "UTR-1" }, names), "Candidate: Sana Kapoor · Amount: ₹3,000 · Reference: UTR-1");
-  assert.equal(describeAudit("intern.marked_completed", { proposalId: "09a0510b-1111-2222-3333-444455556666", bonusMinor: 1234567 }), "Proposal: 09a0510b · Bonus: ₹12,345.67");
+  assert.equal(describeAudit("intern.marked_completed", { proposalId: "09a0510b-1111-2222-3333-444455556666", bonusMinor: 1234567 }), "Bonus: ₹12,345.67");
   assert.equal(describeAudit("settings.update", { value: { from: 49900, to: 59900 } }), "Value: ₹499 → ₹599");
   assert.equal(describeAudit("college.password_reset", { collegeId: "col1", email: "t@x.in" }, names), "College: Manipal University · Email: t@x.in");
   assert.equal(describeAudit("x.y", { employerId: "gone-id" }, names), "Company: gone-id");
@@ -139,7 +139,7 @@ test("a delete row lists what was deleted: sender, subject, excerpt and date, on
       { sender: "Ravi <ravi@acme.test>", subject: "Hiring", excerpt: "Need 3 interns", createdAt: "2026-11-19T04:00:00.000Z" },
     ],
   };
-  assert.equal(describeAudit("message.delete", meta), "Count: 2");
+  assert.equal(describeAudit("message.delete", meta), "Deleted 2 messages");
   const lines = describeAuditItems(meta);
   assert.equal(lines.length, 2);
   assert.ok(lines[0].includes("Asha Rao <asha@x.test>") && lines[0].includes("Subject: Refund") && lines[0].includes("I was charged twice") && /18 Nov|18\/11|Nov/.test(lines[0]), lines[0]);
@@ -155,7 +155,7 @@ test("item lines stay redacted", () => {
 test("the new admin actions read in plain words with names, not ids", () => {
   assert.equal(
     describeAudit("proposal.admin_close", { proposalId: "09a0510b-1111-2222-3333-444455556666", employerId: "c1", internId: "i1", from: "accepted", to: "withdrawn", reason: "Company asked" }, names),
-    "Proposal: 09a0510b · Company: Acme Pvt Ltd · Candidate: Sana Kapoor · From: accepted · To: withdrawn · Reason: Company asked",
+    "Company: Acme Pvt Ltd · Candidate: Sana Kapoor · From: accepted · To: withdrawn · Reason: Company asked",
   );
   assert.equal(
     describeAudit("interview.link_update", { internId: "i1", changes: { meetingLink: { from: null, to: "https://meet.google.com/abc" } } }, names),
@@ -173,7 +173,7 @@ test("a voided amount reads in the currency its own row recorded, and Google row
 test("an undone send reads as title, type, how many were removed and how many had already been read", () => {
   assert.equal(
     describeAudit("notification.unsend", { batchId: "3f1c2b4e-8a6d-4e0f-9b1a-2c3d4e5f6a7b", title: "Hello", type: "custom", removed: 12, alreadyRead: 3 }),
-    "Batch: 3f1c2b4e · Title: Hello · Type: custom · Removed: 12 · Already read: 3",
+    '"Hello" taken back from 12 people · 3 had already read it',
   );
 });
 
@@ -183,4 +183,50 @@ test("a completion bonus edit reads in rupees per band, against the setting's ow
   assert.match(out, /₹3,000/);
   assert.match(out, /₹3,200/);
   assert.equal(describeTarget("settings.update", "platform_setting", "completion_bonus_bands", {}, emptyNames()).name, "Completion bonus");
+});
+
+test("the rows staff found unreadable read as sentences, with no ids", () => {
+  const id = "8966312c-6210-4022-9e4a-4340a808db0b";
+  // Older rows (before the sender was kept) and newer ones.
+  assert.equal(describeAudit("message.mark_read", { ids: [id], count: 1, isRead: true }), "Marked 1 message as read");
+  assert.equal(describeAudit("message.mark_read", { count: 1, isRead: false, items: [{ sender: "Romil Gupta <r@x.test>", subject: "Hi" }] }), "Marked 1 message as unread · From Romil Gupta <r@x.test>");
+  assert.equal(describeAudit("message.delete", { ids: [id], count: 1 }), "Deleted 1 message");
+  assert.equal(describeAudit("notification.send", { type: "custom", count: 1, title: "sfsuv", interns: 1, employers: 0 }), 'Notification "sfsuv" sent to 1 intern');
+  assert.equal(describeAudit("notification.send", { type: "nudge", count: 5, title: "Finish your profile", interns: 3, employers: 2 }), 'Nudge notification "Finish your profile" sent to 3 interns and 2 employers');
+  assert.deepEqual(describeTarget("message.delete", "message", id, { ids: [id], count: 1 }, names), { name: "A message", href: "/admin/messages" });
+  assert.deepEqual(describeTarget("message.delete", "message", id, { count: 1, items: [{ sender: "Romil Gupta <r@x.test>" }] }, names), { name: "Message from Romil Gupta", href: "/admin/messages" });
+  assert.deepEqual(describeTarget("message.mark_read", "message", null, { count: 3 }, names), { name: "3 messages", href: "/admin/messages" });
+  assert.deepEqual(describeTarget("notification.send", "notification", null, { title: "sfsuv" }, names), { name: '"sfsuv"', href: "/admin/notifications" });
+});
+
+test("internal ids, hashes and keys are never shown; names that resolve still are", () => {
+  const order = "b424109f-96c6-408c-ba2b-932705d976a7";
+  const campaign = describeAudit("campaign.send", { orderId: order, campaignId: "afe58f87-afb4-490c-a8fa-0837200ea020", recipients: 1 });
+  assert.equal(campaign, "Recipients: 1");
+  const preview = describeAudit("drive_import.preview", { counts: { total: 2, valid: 1, invalid: 0, duplicate: 1 }, sha256: "e745f4dea2fa8530c631d24b0412b522d8d312a49fbc513d9684635ce8ab01cd", orderId: order, fileName: "sheet.csv" });
+  assert.equal(preview, "Counts: total 2, valid 1, duplicate 1 · File name: sheet.csv");
+  const order2 = describeAudit("drive_order.create", { slots: 300, collegeId: "col1", amountMinor: 24000000, idempotencyKey: "d09490c4-b0b0-4aae-b391-07037476ad71" }, names);
+  assert.equal(order2, "Slots: 300 · College: Manipal University · Amount: ₹2,40,000");
+  assert.equal(describeAudit("intern.completed_auto", { bonusMinor: 300000, proposalId: order, timesheetId: order, approverRole: "employer" }), "Bonus: ₹3,000 · Approver role: employer");
+  assert.equal(describeAudit("x.y", { internId: "c0f83905-deca-4215-8189-20784996d659" }), "Candidate: removed");
+  assert.equal(describeAudit("college.student_deny", { hasNote: true, studentId: "i1" }, names), "Has note: yes · Student: Sana Kapoor");
+  assert.ok(describeAudit("promo.full_waiver_redeemed", { orderId: "waiver_e945997a-9d3f-49c1-9294-eb0360dfd116", amountWaivedMinor: 100 }).startsWith("Paid with a full waiver code"));
+});
+
+test("before and after snapshots read as one diff; an object setting lists only what changed", () => {
+  assert.equal(
+    describeAudit("cgpa.verified", { after: { score: "10", status: "verified" }, before: { score: "10", status: "pending" }, offers: 0, semester: 5 }),
+    "Status: pending → verified · Offers: 0 · Semester: 5",
+  );
+  assert.equal(describeAudit("subscription.revoked", { note: "x", before: null, after: { grantedAt: null, revokedAt: "2026-11-20T11:39:46.247Z" } }).startsWith("Revoked at: none → "), true);
+  assert.equal(
+    describeAudit("settings.update", { value: { from: { assured: true, skilled: false, standard: true }, to: { assured: false, skilled: false, standard: true } }, changed: ["Latte"] }),
+    "Value: assured yes → no · Changed: Latte",
+  );
+  assert.deepEqual(describeAuditParts("cgpa.verified", { before: { status: "pending" }, after: { status: "verified" } }), ["Status: pending → verified"]);
+});
+
+test("a bulk change on candidates names them; ids that name nobody are dropped; an id inside a diff is dropped too", () => {
+  assert.equal(describeAudit("intern.status_bulk", { count: 2, ids: ["i1", "8966312c-6210-4022-9e4a-4340a808db0b"], bulk: true }, names), "Count: 2 · Who: Sana Kapoor (1 no longer found) · Bulk: yes");
+  assert.equal(describeAudit("x.y", { changes: { projectId: { from: "8966312c-6210-4022-9e4a-4340a808db0b", to: "9966312c-6210-4022-9e4a-4340a808db0b" } } }), "No fields changed");
 });

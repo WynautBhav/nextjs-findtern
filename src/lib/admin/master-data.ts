@@ -128,7 +128,8 @@ export async function loadStudentRows(now: Date): Promise<StudentRow[]> {
       offers, meetings, hired,
       lastSeenAt: s.lastSeenAt, activityHidden: s.activityHidden, online: s.online, createdAt: s.createdAt,
       stage: stageOf({ hired: isHired, offers: offers.sent, aiStatus: s.aiStatus, profileComplete: s.profileComplete }),
-      nudges: tallies.get(s.id) ?? NO_NUDGES, followUp
+      nudges: tallies.get(s.id) ?? NO_NUDGES, followUp,
+      guarantee: s.guarantee, guaranteeWhy: s.guaranteeWhy,
     };
   });
 }

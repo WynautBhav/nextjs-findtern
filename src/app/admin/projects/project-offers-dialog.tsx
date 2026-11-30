@@ -18,6 +18,7 @@ import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`;
+const NAME_LINK = "break-words text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const LINK_BTN =
   "inline-flex min-h-9 items-center rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11";
 
@@ -44,34 +45,11 @@ export function ProjectOffersTriggers({
   /** The proposal PDF route's own permission (interns:read today); the link is hidden without it. */
   canPdf: boolean;
 }) {
-  const [open, setOpen] = useState(false);
-  const [filter, setFilter] = useState<PipelineBucket | "all">("all");
-  const [state, setState] = useState<{ kind: "idle" | "loading" | "error" } | { kind: "ready"; rows: ProjectOfferRow[] }>({ kind: "idle" });
-  const [viewing, setViewing] = useState<string | null>(null);
-  const returnTo = useRef<string | null>(null);
-
-  async function load() {
-    setState({ kind: "loading" });
-    try {
-      const res = await fetch(`/api/admin/project-offers/${encodeURIComponent(projectId)}`, { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !Array.isArray(data.rows)) return setState({ kind: "error" });
-      setState({ kind: "ready", rows: data.rows as ProjectOfferRow[] });
-    } catch {
-      setState({ kind: "error" });
-    }
-  }
-
-  function openWith(f: PipelineBucket | "all") {
-    setFilter(f);
-    setViewing(null);
-    setOpen(true);
-    void load();
-  }
+  const popup = useOffersPopup(`/api/admin/project-offers/${encodeURIComponent(projectId)}`);
 
   const number = (n: number, one: string, f: PipelineBucket | "all", cls: string) =>
     n > 0 && canOpen ? (
-      <button type="button" onClick={() => openWith(f)} className={cn(LINK_BTN, "min-h-0 touch:min-h-0", cls)} aria-haspopup="dialog">
+      <button type="button" onClick={() => popup.openWith(f)} className={cn(LINK_BTN, "min-h-0 touch:min-h-0", cls)} aria-haspopup="dialog">
         {plural(n, one)}
       </button>
     ) : (
@@ -82,45 +60,125 @@ export function ProjectOffersTriggers({
     <>
       <p className="text-foreground">{number(offersSent, "offer", "all", "text-sm")}</p>
       <p className="text-[0.8125rem] text-text-subtle">{number(hires, "hire", "hired", "text-[0.8125rem]")}</p>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="flex max-h-[calc(100dvh-2rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
-          {viewing && state.kind === "ready" ? (
-            <ProposalView canPdf={canPdf} row={state.rows.find((r) => r.id === viewing)!} onBack={() => { setViewing(null); requestAnimationFrame(() => document.getElementById(returnTo.current ?? "")?.focus()); }} />
-          ) : (
-            <OffersList
-              projectId={projectId}
-              canPdf={canPdf}
-              projectName={projectName}
-              company={company}
-              state={state}
-              filter={filter}
-              setFilter={setFilter}
-              retry={() => void load()}
-              onView={(id, from) => { returnTo.current = from; setViewing(id); }}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <OffersDialog popup={popup} canPdf={canPdf} mode={{ kind: "project", projectName, company }} />
     </>
   );
 }
 
-function OffersList({
-  projectId,
+/**
+ * "View proposals" on a candidate (Pipeline, By candidate): the same pop-up as the Projects page's, listing every offer
+ * that candidate was sent, each viewable inside it.
+ */
+export function CandidateOffersButton({
+  internId,
+  candidateName,
+  initialFilter = "all",
   canPdf,
-  projectName,
-  company,
+}: {
+  internId: string;
+  candidateName: string;
+  initialFilter?: PipelineBucket | "all";
+  canPdf: boolean;
+}) {
+  const popup = useOffersPopup(`/api/admin/intern-offers/${encodeURIComponent(internId)}`);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => popup.openWith(initialFilter)}
+        aria-haspopup="dialog"
+        aria-label={`View proposals for ${candidateName}`}
+        className="inline-flex h-9 items-center whitespace-nowrap rounded-full border border-ink-200 px-3.5 text-sm font-medium text-foreground transition-colors hover:border-ink-300 hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:h-11"
+      >
+        View proposals
+      </button>
+      <OffersDialog popup={popup} canPdf={canPdf} mode={{ kind: "candidate", candidateName }} />
+    </>
+  );
+}
+
+type OffersState = { kind: "idle" | "loading" | "error" } | { kind: "ready"; rows: ProjectOfferRow[] };
+type Mode = { kind: "project"; projectName: string; company: string } | { kind: "candidate"; candidateName: string };
+
+/** The pop-up's state: open, outcome filter, the rows (fetched on every open) and which proposal is shown. */
+function useOffersPopup(endpoint: string) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<PipelineBucket | "all">("all");
+  const [state, setState] = useState<OffersState>({ kind: "idle" });
+  const [viewing, setViewing] = useState<string | null>(null);
+  const returnRef = useRef<string | null>(null);
+  // The button that opened the pop-up: focus goes back to it on close (it is not a DialogTrigger, so Radix cannot).
+  const openerRef = useRef<HTMLElement | null>(null);
+
+  async function load() {
+    setState({ kind: "loading" });
+    try {
+      const res = await fetch(endpoint, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !Array.isArray(data.rows)) return setState({ kind: "error" });
+      setState({ kind: "ready", rows: data.rows as ProjectOfferRow[] });
+    } catch {
+      setState({ kind: "error" });
+    }
+  }
+
+  function openWith(f: PipelineBucket | "all") {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setFilter(f);
+    setViewing(null);
+    setOpen(true);
+    void load();
+  }
+
+  return { open, setOpen, filter, setFilter, state, viewing, setViewing, returnRef, openerRef, load, endpoint, openWith };
+}
+
+function OffersDialog({ popup, canPdf, mode }: { popup: ReturnType<typeof useOffersPopup>; canPdf: boolean; mode: Mode }) {
+  const { state, viewing, setViewing, returnRef } = popup;
+  const viewed = viewing && state.kind === "ready" ? state.rows.find((r) => r.id === viewing) : undefined;
+  return (
+    <Dialog open={popup.open} onOpenChange={popup.setOpen}>
+      <DialogContent
+        className="flex max-h-[calc(100dvh-2rem)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
+        onCloseAutoFocus={(e) => {
+          if (!popup.openerRef.current) return;
+          e.preventDefault();
+          popup.openerRef.current.focus();
+        }}
+      >
+        {viewed ? (
+          <ProposalView canPdf={canPdf} mode={mode} row={viewed} onBack={() => { setViewing(null); requestAnimationFrame(() => document.getElementById(returnRef.current ?? "")?.focus()); }} />
+        ) : (
+          <OffersList
+            endpoint={popup.endpoint}
+            canPdf={canPdf}
+            mode={mode}
+            state={state}
+            filter={popup.filter}
+            setFilter={popup.setFilter}
+            retry={() => void popup.load()}
+            onView={(id, from) => { returnRef.current = from; setViewing(id); }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function OffersList({
+  endpoint,
+  canPdf,
+  mode,
   state,
   filter,
   setFilter,
   retry,
   onView,
 }: {
-  projectId: string;
+  endpoint: string;
   canPdf: boolean;
-  projectName: string;
-  company: string;
-  state: { kind: "idle" | "loading" | "error" } | { kind: "ready"; rows: ProjectOfferRow[] };
+  mode: Mode;
+  state: OffersState;
   filter: PipelineBucket | "all";
   setFilter: (f: PipelineBucket | "all") => void;
   retry: () => void;
@@ -135,8 +193,8 @@ function OffersList({
   return (
     <>
       <header className="border-b border-[color:var(--admin-rule)] px-5 pb-4 pt-5 pr-14 sm:px-6">
-        <DialogTitle className="text-lg font-semibold leading-snug text-foreground">Offers on {projectName}</DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-text-subtle">{company}</DialogDescription>
+        <DialogTitle className="text-lg font-semibold leading-snug text-foreground">{mode.kind === "project" ? `Offers on ${mode.projectName}` : `Proposals for ${mode.candidateName}`}</DialogTitle>
+        <DialogDescription className="mt-1 text-sm text-text-subtle">{mode.kind === "project" ? mode.company : "Every proposal sent to them, any date or company"}</DialogDescription>
         {state.kind === "ready" && rows.length ? (
           <div role="group" aria-label="Filter by outcome" className="mt-3 flex flex-wrap gap-1.5">
             {chips.map((c) => (
@@ -168,11 +226,11 @@ function OffersList({
             <button type="button" onClick={retry} className={cn(LINK_BTN, "mt-2")}>Try again</button>
           </div>
         ) : rows.length === 0 ? (
-          <p className="px-6 py-10 text-center text-sm text-text-subtle">No offers sent on this project yet.</p>
+          <p className="px-6 py-10 text-center text-sm text-text-subtle">{mode.kind === "project" ? "No offers sent on this project yet." : "No proposals sent to this candidate yet."}</p>
         ) : (
           <ul aria-label={`${plural(shown.length, "offer")} shown`}>
             {shown.map((r) => (
-              <OfferRow key={r.id} row={r} onView={onView} canPdf={canPdf} />
+              <OfferRow key={r.id} row={r} onView={onView} canPdf={canPdf} candidate={mode.kind === "candidate"} />
             ))}
           </ul>
         )}
@@ -185,7 +243,7 @@ function OffersList({
         {state.kind === "ready" && shown.length ? (
           // Built and audited on the server from the same loader and filter as these rows.
           <a
-            href={`/api/admin/project-offers/${encodeURIComponent(projectId)}${toQueryString({ format: "csv", outcome: active === "all" ? "" : active })}`}
+            href={`${endpoint}${toQueryString({ format: "csv", outcome: active === "all" ? "" : active })}`}
             download
             className={cn(buttonClass({ variant: "outline", size: "sm" }), ADMIN_PILL_SECONDARY, "max-sm:w-full")}
           >
@@ -201,16 +259,27 @@ function OffersList({
 /** One fixed template, so every column starts at the same x on every row. */
 const OFFER_GRID = "md:grid-cols-[minmax(0,1.5fr)_6rem_7.5rem_minmax(9.5rem,1fr)_16rem]";
 
-function OfferRow({ row: r, onView, canPdf }: { row: ProjectOfferRow; onView: (id: string, fromId: string) => void; canPdf: boolean }) {
+function OfferRow({ row: r, onView, canPdf, candidate }: { row: ProjectOfferRow; onView: (id: string, fromId: string) => void; canPdf: boolean; candidate: boolean }) {
   const viewId = `view-${r.id}`;
   return (
     <li className={cn("grid items-start gap-x-5 gap-y-2 border-b border-[color:var(--admin-rule)] px-5 py-3.5 last:border-b-0 sm:px-6", OFFER_GRID)}>
       <div className="min-w-0">
-        <Link href={`/admin/interns/${r.internId}`} className="break-words text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-          {r.candidate}
-        </Link>
-        <p className="truncate text-[0.8125rem] text-text-subtle" title={r.email ?? ""}>{r.email ?? "No email"}</p>
-        {r.phone ? <p className="nums text-[0.8125rem] text-text-subtle">{r.phone}</p> : null}
+        {candidate ? (
+          <>
+            <Link href={`/admin/companies/${r.drawer.employerId}`} className={NAME_LINK}>
+              {r.drawer.company}
+            </Link>
+            <p className="break-words text-[0.8125rem] text-text-subtle">{r.drawer.project}</p>
+          </>
+        ) : (
+          <>
+            <Link href={`/admin/interns/${r.internId}`} className={NAME_LINK}>
+              {r.candidate}
+            </Link>
+            <p className="truncate text-[0.8125rem] text-text-subtle" title={r.email ?? ""}>{r.email ?? "No email"}</p>
+            {r.phone ? <p className="nums text-[0.8125rem] text-text-subtle">{r.phone}</p> : null}
+          </>
+        )}
       </div>
       <p className="text-sm text-foreground">{r.kind}</p>
       <div>
@@ -249,14 +318,14 @@ function PdfLinks({ row: r, canPdf }: { row: ProjectOfferRow; canPdf: boolean })
   );
 }
 
-function ProposalView({ row: r, onBack, canPdf }: { row: ProjectOfferRow; onBack: () => void; canPdf: boolean }) {
+function ProposalView({ row: r, onBack, canPdf, mode }: { row: ProjectOfferRow; onBack: () => void; canPdf: boolean; mode: Mode }) {
   const p = r.drawer;
   return (
     <>
       <header className="border-b border-[color:var(--admin-rule)] px-5 pb-4 pt-4 pr-14 sm:px-6">
         <button type="button" onClick={onBack} className={cn(LINK_BTN, "gap-1 text-sm")} autoFocus>
           <ArrowLeft className="size-4" aria-hidden />
-          Back to offers
+          Back to {mode.kind === "project" ? "offers" : "proposals"}
         </button>
         <DialogTitle className="mt-2 text-lg font-semibold leading-snug text-foreground">
           {p.candidate} · {p.company}

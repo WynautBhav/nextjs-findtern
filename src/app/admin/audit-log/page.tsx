@@ -61,29 +61,35 @@ export default async function AdminAuditLogPage({ searchParams }: { searchParams
         </div>
       ),
     },
-    { header: "Action", cell: (r) => <span className="font-medium text-foreground max-lg:text-right">{r.actionLabel}</span> },
+    { header: "Action", cell: (r) => <span className="block font-medium text-foreground lg:min-w-40 lg:max-w-52 lg:whitespace-normal max-lg:text-right">{r.actionLabel}</span> },
     {
       header: "Target",
       cell: (r) => {
         const label = r.targetName ?? (r.targetType ? `${r.targetType.replace(/_/g, " ")}${r.targetId ? ` ${r.targetId.slice(0, 8)}` : ""}` : "-");
         return r.targetHref ? (
-          <Link href={r.targetHref} className="break-words text-foreground underline underline-offset-4 hover:text-brand-700 max-lg:text-right">{label}</Link>
+          <Link href={r.targetHref} className="block break-words text-foreground lg:max-w-44 lg:whitespace-normal underline underline-offset-4 hover:text-brand-700 max-lg:text-right">{label}</Link>
         ) : (
-          <span className="break-words max-lg:text-right">{label}</span>
+          <span className="block break-words lg:max-w-44 lg:whitespace-normal max-lg:text-right">{label}</span>
         );
       },
     },
     {
       header: "Details",
       cell: (r) => (
-        <div className="max-w-md whitespace-normal break-words text-xs text-text-subtle max-lg:text-right">
-          {r.details || !r.items.length ? <span className="block">{r.details || "-"}</span> : null}
+        <div className="max-w-md whitespace-normal break-words text-sm text-foreground lg:min-w-72 max-lg:text-right">
+          {r.detailParts.length ? (
+            <ul className="space-y-0.5">
+              {r.detailParts.map((line, i) => (
+                <li key={i} className={i === 0 ? "font-medium" : undefined}>{line}</li>
+              ))}
+            </ul>
+          ) : !r.items.length ? <span className="text-text-subtle">-</span> : null}
           {r.items.length ? (
             <details className="mt-1 text-left">
               <summary className="cursor-pointer text-foreground underline underline-offset-4 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2">
                 {r.items.length === 1 ? "See the record" : `See the ${r.items.length} records`}
               </summary>
-              <ul className="mt-1.5 space-y-1.5">
+              <ul className="mt-1.5 space-y-1.5 text-[0.8125rem] text-text-subtle">
                 {r.items.map((line, i) => (
                   <li key={i} className="whitespace-pre-wrap">{line}</li>
                 ))}

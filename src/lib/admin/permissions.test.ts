@@ -194,7 +194,7 @@ test("Pipeline: either side opens the page, but a single proposal stays interns:
 });
 
 test("a project's offers and a proposal PDF carry intern contacts and pay: interns:read, not companies:read", () => {
-  for (const path of ["/api/admin/project-offers/x", "/api/admin/proposals/x/pdf"]) {
+  for (const path of ["/api/admin/project-offers/x", "/api/admin/intern-offers/x", "/api/admin/proposals/x/pdf"]) {
     assert.equal(allows(["companies:read", "companies:write"], requiredPermissions(path)), false, path);
     assert.equal(allows(["interns:read"], requiredPermissions(path)), true, path);
   }

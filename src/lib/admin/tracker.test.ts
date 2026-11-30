@@ -59,13 +59,15 @@ test("pipeline flag matches the intern's guarantee state", () => {
   const dec = (internId: string) => p({ internId, status: "rejected", offerDetails: { declinedBy: "intern" } });
   const rows = [dec("a"), dec("a"), dec("a"), p({ internId: "a", offerDetails: { startDate: "2026-11-01" } }), dec("b"), dec("b"), dec("b"), dec("c")];
   const flagged = ineligibleInterns(rows, new Map([["c", { guaranteeEndedAt: "2026-11-01T00:00:00Z" }]]), now);
-  assert.deepEqual([...flagged].sort(), ["a", "c"]);
+  assert.deepEqual([...flagged.keys()].sort(), ["a", "c"]);
+  assert.equal(flagged.get("a"), "4 offers missed (3 turned down, 1 let lapse)");
+  assert.equal(flagged.get("c"), "Turned down or let lapse more than 3 offers");
 });
 
 test("a student who joined with a college code is flagged: no guarantee, however few offers they missed", () => {
   const rows = [p({ internId: "d", status: "rejected", offerDetails: { declinedBy: "intern" } }), p({ internId: "e" })];
   const members = new Map([["d", { status: "verified", verifiedBy: "college_code", leftAt: null }], ["e", { status: "verified", verifiedBy: "email_domain", leftAt: null }]]);
-  assert.deepEqual([...ineligibleInterns(rows, new Map(), new Date("2026-11-04T06:00:00Z"), members)], ["d"]);
+  assert.deepEqual([...ineligibleInterns(rows, new Map(), new Date("2026-11-04T06:00:00Z"), members)], [["d", "Joined with a college code"]]);
 });
 
 // ── True status on the pipeline (the owner's screenshot: "Scheduled" for meetings already over) ──

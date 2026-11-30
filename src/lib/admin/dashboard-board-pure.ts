@@ -52,6 +52,8 @@ export type BoardStudent = {
   membership: string | null;
   /** Only for students who took the AI interview; null before. */
   guarantee: Guarantee | null;
+  /** Why there is no guarantee (guaranteeReason); null while active or before the AI interview. */
+  guaranteeWhy: string | null;
   score: number | null;
 };
 

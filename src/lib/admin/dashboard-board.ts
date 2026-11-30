@@ -18,7 +18,7 @@ import { loadMeetings } from "@/lib/admin/meetings-load";
 import { isHiredProposal } from "@/lib/hire-status";
 import { getAccountType } from "@/lib/intern-account";
 import { parseOffer } from "@/lib/offer";
-import { guaranteeMisses, guaranteeState } from "@/lib/guarantee";
+import { guaranteeMisses, guaranteeReason, guaranteeState } from "@/lib/guarantee";
 import { aiLinkState } from "@/lib/admin/ai-link-queue";
 import { loadAiLinkRows } from "@/lib/admin/ai-link-queue-load";
 import {
@@ -132,6 +132,8 @@ export async function loadDashboardBoard(now: Date = new Date()) {
     const aiStatus = String(u.ai_status ?? "not_applied");
     const scored = aiStatus === "completed";
     const mine = (proposalsByIntern.get(id) ?? []).map((p) => ({ status: p.status as string | null, offerDetails: p.offer_details, currency: p.currency as string | null }));
+    const misses = guaranteeMisses(mine, now);
+    const guarantee = scored ? guaranteeState(extra, misses, memOf.get(id)) : null;
     return {
       id, name: `${u.first_name ?? ""} ${u.last_name ?? ""}`.trim() || "Unnamed student",
       email: str(u.email), phone: u.phone_number ? `${u.country_code ?? ""} ${u.phone_number}`.trim() : null,
@@ -144,7 +146,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       cgpaPending: obj(extra.cgpaVerification).status === "pending",
       openToWork: extra.openToWork !== false,
       accountType: getAccountType(extra), membership: str(u.membership),
-      guarantee: scored ? guaranteeState(extra, guaranteeMisses(mine, now), memOf.get(id)) : null,
+      guarantee, guaranteeWhy: guarantee ? guaranteeReason(guarantee, misses) : null,
       score: u.score == null ? null : Number(u.score),
     };
   });

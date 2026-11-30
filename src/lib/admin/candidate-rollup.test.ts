@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { candidateRollup } from "./candidate-rollup.ts";
+import { candidateBucketCounts, candidateRollup } from "./candidate-rollup.ts";
 
 const ft = { fullTimeOffer: { annualCtc: 600000 } };
 const p = (id: string, status: string, over: Record<string, unknown> = {}) => ({
   id,
   status,
+  bucket: (status === "sent" ? "pending" : status) as "pending" | "accepted" | "hired" | "rejected" | "withdrawn" | "expired",
   currency: "INR",
   offerDetails: {},
   createdAt: new Date("2026-10-10T10:00:00Z"),
@@ -31,4 +32,18 @@ test("candidate rollup: two candidates keep separate type counts", () => {
   const out = candidateRollup([...rows, p("d", "sent", { internId: "i2", offerDetails: ft }), p("e", "sent", { internId: "i2", offerDetails: ft })]);
   const two = out.find((c) => c.internId === "i2")!;
   assert.deepEqual([two.received, two.internship, two.fullTime], [2, 0, 2]);
+});
+
+test("status chips count candidates with at least one offer in that outcome, not offers", () => {
+  const out = candidateRollup([
+    ...rows,
+    p("d", "sent", { internId: "i2" }),
+    p("e", "sent", { internId: "i2" }),
+    p("f", "hired", { internId: "i3" }),
+    p("g", "withdrawn", { internId: "i3" }),
+  ]);
+  const one = out.find((c) => c.internId === "i1")!;
+  assert.deepEqual(one.buckets, { pending: 1, accepted: 1, hired: 0, rejected: 1, withdrawn: 0, expired: 0 });
+  // i1 and i2 both have pending offers (i2 has two): 2 candidates.
+  assert.deepEqual(candidateBucketCounts(out), { pending: 2, accepted: 1, hired: 1, rejected: 1, withdrawn: 1, expired: 0 });
 });

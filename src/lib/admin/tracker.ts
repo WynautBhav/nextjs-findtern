@@ -1,4 +1,4 @@
-import { guaranteeMisses, guaranteeState } from "../guarantee.ts";
+import { guaranteeMisses, guaranteeReason, guaranteeState } from "../guarantee.ts";
 import { interviewLifecycle, type InterviewLifecycle } from "../interview-lifecycle.ts";
 import { parseOffer } from "../offer.ts";
 import { NO_WITHDRAW_REASON, TAKEDOWN_WITHDRAW_REASON, normalizeWithdrawReason } from "../proposal-withdrawal.ts";
@@ -142,7 +142,7 @@ export function sortBy<T>(rows: T[], key: (r: T) => string | number | null, dir:
 }
 
 /**
- * Interns the pipeline flags "Not eligible for guarantee". Takes every one of
+ * Interns the pipeline flags "Not eligible for guarantee", each with why (guaranteeReason). Takes every one of
  * the intern's proposals (not the date-filtered page rows) and the same
  * `guaranteeState` the intern's offer screens use, so the two always agree: an ended guarantee, or none because the
  * student joined with a college code.
@@ -152,11 +152,15 @@ export function ineligibleInterns(
   extraByIntern: Map<string, unknown>,
   now: Date = new Date(),
   membershipByIntern: Map<string, { status: string; verifiedBy: string | null; leftAt?: Date | null }> = new Map(),
-): Set<string> {
+): Map<string, string> {
   const byIntern = new Map<string, typeof proposals>();
   for (const p of proposals) byIntern.set(p.internId, [...(byIntern.get(p.internId) ?? []), p]);
-  const out = new Set<string>();
-  for (const [id, rows] of byIntern) if (guaranteeState(extraByIntern.get(id), guaranteeMisses(rows, now), membershipByIntern.get(id)) !== "active") out.add(id);
+  const out = new Map<string, string>();
+  for (const [id, rows] of byIntern) {
+    const misses = guaranteeMisses(rows, now);
+    const why = guaranteeReason(guaranteeState(extraByIntern.get(id), misses, membershipByIntern.get(id)), misses);
+    if (why) out.set(id, why);
+  }
   return out;
 }
 

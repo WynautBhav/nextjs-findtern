@@ -9,7 +9,11 @@ import type { ToolbarFilter } from "@/components/admin/table-toolbar";
 import { toQueryString } from "@/lib/admin/params";
 import { daysSince } from "@/lib/admin/ai-interview-expiry";
 import { NO_WITHDRAW_REASON } from "@/lib/proposal-withdrawal";
-import { candidateRollup } from "@/lib/admin/candidate-rollup";
+import { candidateBucketCounts, candidateRollup } from "@/lib/admin/candidate-rollup";
+import { PIPELINE_BUCKETS, PIPELINE_LABEL, parsePipelineStatus, type PipelineBucket } from "@/lib/admin/proposal-pipeline";
+import { BUCKET_TONE } from "@/lib/admin/proposal-drawer-data";
+import { TONE_CLASS } from "@/components/admin/status-badge";
+import { CandidateOffersButton } from "@/app/admin/projects/project-offers-dialog";
 import { EXPIRED_REASONS, HEADLINE_REASONS, expiredCounts, filterExpired, headlineCount, matchesSearch, offerFacts, paginate, sortBy, type ExpiredRow } from "@/lib/admin/tracker";
 import { EXPIRY_LABEL, type ExpiryReason } from "@/lib/proposal-expiry";
 import { formatDate, formatIstStamp, formatMoney, formatNumber } from "@/lib/format";
@@ -49,6 +53,7 @@ export function ProposalTrackerView({
   proposals,
   interviews,
   noGuarantee,
+  offersAccess,
   expired,
   options,
 }: {
@@ -60,8 +65,10 @@ export function ProposalTrackerView({
   employers: EmployerItem[];
   proposals: ProposalItem[];
   interviews: InterviewItem[];
-  /** Intern ids with an ended guarantee (same function as the intern's offer page). */
-  noGuarantee: Set<string>;
+  /** Intern id → why there is no guarantee (same function as the intern's offer page). */
+  noGuarantee: Map<string, string>;
+  /** By candidate's View proposals pop-up: hidden without interns:read; the PDF link has its own permission. */
+  offersAccess: { canOpen: boolean; canPdf: boolean };
   /** Expired offers after the date range (by expiry) and the company / candidate / timezone pickers; the tab applies reason, search, sort and page. */
   expired: ExpiredRow[];
   options: { companies: Option[]; interns: Option[]; timezones: Option[] };
@@ -96,7 +103,7 @@ export function ProposalTrackerView({
 
       {tab === "proposals" ? <ProposalRecords {...{ params, page, perPage, search, pickers }} rows={proposals} /> : null}
       {tab === "companies" ? <CompaniesTab {...{ params, page, perPage, search, pickers, proposals, interviews }} employers={activeCompanies} /> : null}
-      {tab === "candidates" ? <CandidatesTab {...{ params, page, perPage, search, pickers, proposals, noGuarantee }} /> : null}
+      {tab === "candidates" ? <CandidatesTab {...{ params, page, perPage, search, pickers, proposals, noGuarantee, offersAccess }} /> : null}
       {tab === "expired" ? <ExpiredTab {...{ params, page, perPage, search, pickers }} rows={expired} /> : null}
     </div>
   );
@@ -193,57 +200,120 @@ function CompaniesTab({
   );
 }
 
-function CandidatesTab({ params, page, perPage, search, pickers: basePickers, proposals, noGuarantee }: TabProps & { proposals: ProposalItem[]; noGuarantee: Set<string> }) {
+function CandidatesTab({
+  params,
+  page,
+  perPage,
+  search,
+  pickers: basePickers,
+  proposals,
+  noGuarantee,
+  offersAccess,
+}: TabProps & { proposals: ProposalItem[]; noGuarantee: Map<string, string>; offersAccess: { canOpen: boolean; canPdf: boolean } }) {
   const pickers: ToolbarFilter[] = [
     ...basePickers,
     { key: "guarantee", label: "Guarantee", allLabel: "Any guarantee", options: [{ value: "ended", label: "Not eligible" }] },
   ];
-  const rows = candidateRollup(proposals).filter((c) => matchesSearch([c.name, c.email, c.phone, ...c.companies], search) && (params.guarantee !== "ended" || noGuarantee.has(c.internId)));
-  const sort = parseSort(params, ["name", "received", "internship", "fullTime", "won", "last"] as const, { key: "received", dir: "desc" });
-  const sorted = sortBy(rows, (r) => (sort.key === "name" ? r.name.toLowerCase() : sort.key === "last" ? time(r.last) : r[sort.key]), sort.dir);
+  // Search and guarantee first, then the status chip: each chip's number is the candidates it shows.
+  const searched = candidateRollup(proposals).filter((c) => matchesSearch([c.name, c.email, c.phone, ...c.companies], search) && (params.guarantee !== "ended" || noGuarantee.has(c.internId)));
+  const outcome = parsePipelineStatus(params.outcome);
+  const counts = candidateBucketCounts(searched);
+  const rows = outcome ? searched.filter((c) => c.buckets[outcome] > 0) : searched;
+  const sort = parseSort(params, ["name", "received", "internship", "fullTime", "won", "last", "outcome"] as const, { key: "received", dir: "desc" });
+  const sorted = sortBy(rows, (r) => (sort.key === "name" ? r.name.toLowerCase() : sort.key === "last" ? time(r.last) : sort.key === "outcome" ? (outcome ? r.buckets[outcome] : r.received) : r[sort.key]), sort.dir);
   const pg = paginate(sorted, page, perPage);
+  const chipHref = (b: PipelineBucket | "") => `${BASE}${toQueryString({ ...params, tab: "candidates", outcome: b, page: "", sort: sort.key === "outcome" && !b ? "" : params.sort ?? "" })}`;
+  const chips: { key: PipelineBucket | ""; label: string; n: number }[] = [
+    { key: "", label: "All", n: searched.length },
+    ...PIPELINE_BUCKETS.map((b) => ({ key: b, label: PIPELINE_LABEL[b], n: counts[b] })),
+  ];
 
   return (
-    <DataTable
-      basePath={BASE}
-      params={params}
-      page={pg.page}
-      pages={pg.pages}
-      total={pg.total}
-      perPage={perPage}
-      rows={pg.rows}
-      noun="candidates"
-      caption="Candidates who received proposals"
-      searchPlaceholder="Search candidate, email, phone, company…"
-      filters={pickers}
-      empty={search || params.company || params.intern || params.tz || params.guarantee ? filteredEmpty(params, "candidates") : { title: "No candidates yet", body: "Candidates appear here once a company sends them an offer." }}
-      columns={[
-        {
-          header: "Candidate",
-          sort: "name",
-          cell: (c) => (
-            <IdentityCell name={c.name} id={c.internId} href={`/admin/interns/${c.internId}`} sub={c.email ?? "-"} size="sm" className="max-w-64" />
-          ),
-        },
-        { header: "Phone", cell: (c) => <span className="nums whitespace-nowrap">{c.phone ?? "-"}</span> },
-        { header: "Received", sort: "received", align: "right", cell: (c) => c.received },
-        { header: "Internship", sort: "internship", align: "right", cell: (c) => c.internship },
-        { header: "Full-time", sort: "fullTime", align: "right", cell: (c) => c.fullTime },
-        { header: "Accepted or hired", sort: "won", align: "right", cell: (c) => c.won },
-        { header: "Declined", align: "right", cell: (c) => c.lost },
-        { header: "Open", align: "right", cell: (c) => c.open },
-        { header: "Guarantee", cell: (c) => (noGuarantee.has(c.internId) ? <span className="whitespace-nowrap text-warning">Not eligible for guarantee</span> : "Eligible") },
-        {
-          header: "From",
-          cell: (c) => (
-            <span className="block max-w-64 truncate" title={c.companies.join(", ")}>
-              {c.companies.join(", ")}
-            </span>
-          ),
-        },
-        { header: "Last offer", sort: "last", cell: (c) => <span className="nums whitespace-nowrap">{formatDate(c.last)}</span> },
-      ]}
-    />
+    <div className="space-y-3">
+      <nav aria-label="Candidates by offer status" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+        {chips.map((c) => {
+          const on = outcome === c.key;
+          return (
+            <Link
+              key={c.key || "all"}
+              href={chipHref(c.key)}
+              aria-current={on ? "page" : undefined}
+              data-testid={`candidate-outcome-${c.key || "all"}`}
+              className={cn(
+                "inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11",
+                on ? "bg-[color:var(--admin-tile)] text-[color:var(--admin-tile-ink)]" : "bg-[color:var(--admin-panel)] text-foreground hover:bg-[color:var(--admin-panel-2)]",
+              )}
+            >
+              {c.key ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_CLASS[BUCKET_TONE[c.key]].dot)} /> : null}
+              {c.label}
+              <span className={cn("nums", on ? "opacity-80" : "text-text-subtle")}>{formatNumber(c.n)}</span>
+            </Link>
+          );
+        })}
+      </nav>
+      <DataTable
+        basePath={BASE}
+        params={params}
+        page={pg.page}
+        pages={pg.pages}
+        total={pg.total}
+        perPage={perPage}
+        rows={pg.rows}
+        rowKey={(c) => c.internId}
+        noun="candidates"
+        caption={outcome ? `Candidates with a ${PIPELINE_LABEL[outcome].toLowerCase()} offer` : "Candidates who received proposals"}
+        searchPlaceholder="Search candidate, email, phone, company…"
+        filters={pickers}
+        empty={
+          search || params.company || params.intern || params.tz || params.guarantee || outcome
+            ? { ...filteredEmpty(params, "candidates"), body: outcome ? `No candidate here has a ${PIPELINE_LABEL[outcome].toLowerCase()} offer with this search and these filters.` : filteredEmpty(params, "candidates").body }
+            : { title: "No candidates yet", body: "Candidates appear here once a company sends them an offer." }
+        }
+        columns={[
+          {
+            header: "Candidate",
+            sort: "name",
+            cell: (c) => (
+              <IdentityCell name={c.name} id={c.internId} href={`/admin/interns/${c.internId}`} sub={c.email ?? "-"} size="sm" className="max-w-64" />
+            ),
+          },
+          ...(offersAccess.canOpen
+            ? [{ header: "Proposals", cell: (c: (typeof rows)[number]) => <CandidateOffersButton internId={c.internId} candidateName={c.name} initialFilter={outcome || "all"} canPdf={offersAccess.canPdf} /> }]
+            : []),
+          { header: "Phone", cell: (c) => <span className="nums whitespace-nowrap">{c.phone ?? "-"}</span> },
+          ...(outcome ? [{ header: PIPELINE_LABEL[outcome], sort: "outcome", align: "right" as const, cell: (c: (typeof rows)[number]) => <span className="font-medium text-foreground">{c.buckets[outcome]}</span> }] : []),
+          { header: "Received", sort: "received", align: "right", cell: (c) => c.received },
+          { header: "Internship", sort: "internship", align: "right", cell: (c) => c.internship },
+          { header: "Full-time", sort: "fullTime", align: "right", cell: (c) => c.fullTime },
+          { header: "Accepted or hired", sort: "won", align: "right", cell: (c) => c.won },
+          { header: "Declined", align: "right", cell: (c) => c.lost },
+          { header: "Open", align: "right", cell: (c) => c.open },
+          {
+            header: "Guarantee",
+            cell: (c) => {
+              const why = noGuarantee.get(c.internId);
+              return why ? (
+                <div className="min-w-44 max-w-56 whitespace-normal">
+                  <p className="font-medium text-warning">Not eligible</p>
+                  <p className="text-[0.8125rem] leading-snug text-foreground">{why}</p>
+                </div>
+              ) : (
+                "Eligible"
+              );
+            },
+          },
+          {
+            header: "From",
+            cell: (c) => (
+              <span className="block max-w-64 truncate" title={c.companies.join(", ")}>
+                {c.companies.join(", ")}
+              </span>
+            ),
+          },
+          { header: "Last offer", sort: "last", cell: (c) => <span className="nums whitespace-nowrap">{formatDate(c.last)}</span> },
+        ]}
+      />
+    </div>
   );
 }
 

@@ -59,8 +59,8 @@ export function offersCsv(rows: readonly OfferListRow[]): string[][] {
   return [[...OFFERS_CSV_HEAD], ...rows.map((r) => [r.candidate, r.email ?? "", r.phone ?? "", r.kind, PIPELINE_LABEL[r.bucket], r.pay, r.sent].map(csvCell))];
 }
 
-/** offers-<project>[-<outcome>].csv, ASCII letters, digits and dashes only. */
-export function offersCsvFilename(projectName: string, outcome: PipelineBucket | "all"): string {
-  const slug = projectName.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
+/** offers-<project or candidate>[-<outcome>].csv, ASCII letters, digits and dashes only. */
+export function offersCsvFilename(name: string, outcome: PipelineBucket | "all"): string {
+  const slug = name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "project";
   return `offers-${slug}${outcome !== "all" ? `-${outcome}` : ""}.csv`;
 }

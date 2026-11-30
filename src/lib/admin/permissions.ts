@@ -128,6 +128,7 @@ const RULES: Rule[] = [
   // A project's offers pop-up and its CSV carry the interns' names, contacts and pay: candidate data, so interns:read
   // (its own prefix, not under /api/admin/projects, which companies:read opens). Read only; no write rule.
   ["/api/admin/project-offers", ["interns:read"]],
+  ["/api/admin/intern-offers", ["interns:read"]],
   ["/api/admin/follow-ups", ["interns:read", "companies:read"], ["interns:write", "companies:write"]],
   // AI interviews and reports: the tab CSV export (read) next to the ratings import (write, /api/admin/interns/ratings-import).
   ["/api/admin/ai-interviews", ["interns:read"], ["interns:write"]],

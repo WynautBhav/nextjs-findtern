@@ -155,6 +155,9 @@ export default async function AdminProposalTrackerPage({
   const session = await getSession();
   const canProposals = allows(session?.permissions, PROPOSALS_VIEW);
   const canMeetings = allows(session?.permissions, requiredPermissions("/admin/meetings"));
+  // By candidate's "View proposals": the pop-up lists contacts and pay (interns:read), the PDF link has its own rule.
+  const canSeeOffers = allows(session?.permissions, requiredPermissions("/api/admin/intern-offers/x"));
+  const canPdf = allows(session?.permissions, requiredPermissions("/api/admin/proposals/x/pdf"));
   const view: "proposals" | "meetings" = (params.view === "meetings" && canMeetings) || !canProposals ? "meetings" : "proposals";
   // The same figures as the sidebar's one Pipeline badge (queue-counts.ts).
   const queue = await loadQueueCounts({ payouts: false, candidates: false, pipeline: canProposals, meetings: canMeetings });
@@ -302,6 +305,7 @@ export default async function AdminProposalTrackerPage({
         proposals={proposals}
         interviews={interviews}
         noGuarantee={data.noGuarantee}
+        offersAccess={{ canOpen: canSeeOffers, canPdf }}
         expired={expired}
         options={{ companies: companyOptions, interns: internOptions, timezones: tzOptions }}
       />

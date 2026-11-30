@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, ne, type SQL } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { loadOpenOrderIds } from "@/lib/admin/expired-load";
+import { realEmployers } from "@/lib/admin/scope";
 import { drawerOf, nameOf, payOf, type DrawerProposal } from "@/lib/admin/proposal-drawer-data";
 import { acceptedPayOf, proposalPipelineStatus, type PipelineBucket } from "@/lib/admin/proposal-pipeline";
 import { withTrueInterviewStatus } from "@/lib/admin/tracker";
@@ -30,6 +31,12 @@ export type ProjectOfferRow = {
  */
 export function loadProjectOffers(projectId: string, now: Date = new Date()): Promise<ProjectOfferRow[]> {
   return loadOfferRows(eq(schema.proposals.projectId, projectId), now);
+}
+
+/** Every offer sent to one candidate, newest first: the same rows and buckets as a project's pop-up. */
+export function loadInternOffers(internId: string, now: Date = new Date()): Promise<ProjectOfferRow[]> {
+  // The pipeline's own company scope (no test employers), so the pop-up lists what By candidate counts.
+  return loadOfferRows(and(eq(schema.proposals.internId, internId), realEmployers())!, now);
 }
 
 /** One sent offer, built exactly as the pop-up lists it (the proposal PDF renders this). Null for an unknown id or a draft. */

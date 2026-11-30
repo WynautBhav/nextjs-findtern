@@ -23,7 +23,7 @@ import {
 const student = (id: string, o: Partial<BoardStudent> = {}): BoardStudent => ({
   id, name: id, email: `${id}@x.in`, phone: null, college: null, collegeId: null, year: null, branch: null, createdAt: null,
   lastSeenAt: null, activityHidden: false, online: false, track: null, profilePct: 0, profileComplete: false, aiStatus: "not_applied",
-  pendingPayment: false, cgpaPending: false, openToWork: true, accountType: null, membership: null, guarantee: null, score: null, ...o,
+  pendingPayment: false, cgpaPending: false, openToWork: true, accountType: null, membership: null, guarantee: null, guaranteeWhy: null, score: null, ...o,
 });
 const offer = (id: string, internId: string, o: Partial<BoardOffer> = {}): BoardOffer => ({
   id, internId, employerId: "e-in", employer: "E", track: "internship", status: "sent", reply: "pending", hired: false, ppo: false, roleTitle: null, createdAt: null, ...o,

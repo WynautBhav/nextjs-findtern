@@ -96,7 +96,7 @@ const student = (id: string, p: Partial<StudentRow> = {}): StudentRow => ({
   id, name: `Student ${id}`, email: `${id}@x.edu`, phone: null, college: null, city: null,
   accountType: null, profileComplete: false, profilePct: 20, aiStatus: "not_applied", score: null, track: null, openToWork: true,
   offers: NO_OFFERS, meetings: NO_MEETS, hired: { internship: false, fullTime: false, ppo: false },
-  lastSeenAt: null, activityHidden: false, online: false, createdAt: daysAgo(5), stage: "signup", nudges: NO_NUDGES, followUp: NO_FOLLOW_UP, ...p,
+  lastSeenAt: null, activityHidden: false, online: false, createdAt: daysAgo(5), stage: "signup", nudges: NO_NUDGES, followUp: NO_FOLLOW_UP, guarantee: null, guaranteeWhy: null, ...p,
 });
 const rows = [
   student("a"),
@@ -271,4 +271,22 @@ test("every view opens newest first, and no column is called heat", () => {
     assert.ok(VIEWS[tab].every((v) => !v.columns.includes("heat")), tab);
   }
   assert.ok(!STUDENT_COLUMNS.some((c) => c.key === "heat"));
+});
+
+test("Guarantee column says why there is none, the filter splits the same states, and the CSV matches the cell", () => {
+  const list = [
+    student("g1", { guarantee: "active" }),
+    student("g2", { guarantee: "ended", guaranteeWhy: "4 offers missed (3 turned down, 1 let lapse)" }),
+    student("g3", { guarantee: "none", guaranteeWhy: "Joined with a college code" }),
+    student("g4"),
+  ];
+  const col = STUDENT_COLUMNS.find((c) => c.key === "guarantee")!;
+  assert.deepEqual(list.map((r) => col.text(r)), ["Active", "Ended: 4 offers missed (3 turned down, 1 let lapse)", "None: joined with a college code", "Starts after AI interview"]);
+  const ids = (v: string) => applyFilters(list, STUDENT_FILTERS, { guarantee: v }).map((r) => r.id).join(",");
+  assert.equal(ids("active"), "g1");
+  assert.equal(ids("ended"), "g2");
+  assert.equal(ids("none"), "g3");
+  assert.equal(ids("unset"), "g4");
+  assert.ok(rowsCsv(list, [col]).includes("None: joined with a college code"));
+  assert.ok(VIEWS.students.find((v) => v.id === "placement")!.columns.includes("guarantee"));
 });

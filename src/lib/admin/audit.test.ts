@@ -214,6 +214,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "export.proposals": { rows: 14, filters: { type: "proposals", status: "hired" } },
   "export.proposal_pdf": { internId: "i-1", outcome: "hired" },
   "export.project_offers": { rows: 9, filters: { outcome: "hired" } },
+  "export.intern_offers": { rows: 4, filters: { outcome: "all" } },
   "export.cgpa": { rows: 3, filters: { filter: "pending", q: "" } },
   "cgpa.employer_confirmed": { internId: "i-1", proposalId: "pr-1", employerId: "e-1", correctedScore: "7.9" },
   "proposal.hired": { proposalId: "pr-1", employerId: "e-1", internId: "i-1", orderId: "ord-1", paymentRowId: "pay-1" },
