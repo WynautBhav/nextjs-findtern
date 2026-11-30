@@ -10,6 +10,7 @@ import { canPayOut } from "@/lib/admin/payout-kind";
 import { payoutPatchAudit } from "@/lib/admin/payout-patch";
 import { proposalOf } from "@/lib/admin/stipend-dues";
 import { lockPlacement, queueNextMonth } from "@/lib/admin/stipend-queue";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const patchSchema = z
   .object({
@@ -79,7 +80,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   if (to === "paid") {
     // A "paid" stipend has to be traceable to an account: no bank details on file, no mark-paid.
-    const [onboarding] = await db.select({ extra: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, existing.internId)).limit(1);
+    const [onboarding] = await db.select({ extra: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, existing.internId)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1);
     const payable = canPayOut(onboarding?.extra as Record<string, unknown> | null | undefined);
     if (!payable.ok) return NextResponse.json({ error: payable.error }, { status: 409 });
   }

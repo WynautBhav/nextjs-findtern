@@ -11,6 +11,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { isInternPaid, settleInternOrder } from "@/lib/payments";
 import { getInternActivationFeeMinor } from "@/lib/platform-settings";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const bodySchema = z.object({
   reference: z.string().trim().min(3).max(120),
@@ -42,7 +43,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 
   const db = getDb();
-  const [onboarding] = await db.select({ id: schema.internOnboarding.id }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).limit(1);
+  const [onboarding] = await db.select({ id: schema.internOnboarding.id }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1);
   if (!onboarding) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const [account] = await db.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, id)).limit(1);
   const feeMinor = await getInternActivationFeeMinor();

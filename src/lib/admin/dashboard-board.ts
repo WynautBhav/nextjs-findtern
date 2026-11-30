@@ -11,6 +11,7 @@ import { ONLINE_WINDOW_MS } from "@/lib/presence-logic";
 import { getDb, schema } from "@/lib/db";
 import { aiInterviewStatus, findternScoreSql, realEmployers } from "@/lib/admin/scope";
 import { loadCompleteProfileIds } from "@/lib/admin/profile-state-load";
+import { getAiLinkExpiryDays } from "@/lib/platform-settings";
 import { profileCompletion } from "@/lib/onboarding";
 import { profileDocsOf } from "@/lib/admin/profile-state";
 import { loadMeetings } from "@/lib/admin/meetings-load";
@@ -39,13 +40,14 @@ export async function loadDashboardBoard(now: Date = new Date()) {
   const db = getDb();
   const NOW = now.getTime();
   const ex = <T,>(q: ReturnType<typeof sql>) => db.execute(q).then((r) => r.rows as T[]);
+  const aiDays = await getAiLinkExpiryDays();
 
   const [internsRaw, onboardingRows, docs, memberships, completeIds, aiLinks, proposals, meetingsLoaded, employersRaw, driveJoins, collegesRaw] = await Promise.all([
     ex<Record<string, unknown>>(sql`
-      SELECT "users".id, "users".first_name, "users".last_name, "users".email, "users".country_code, "users".phone_number, "users".created_at,
-             ${aiInterviewStatus()} AS ai_status, ${findternScoreSql()} AS score,
+      SELECT "users".id, "users".first_name, "users".last_name, "users".email, "users".country_code, "users".phone_number, ("users".created_at AT TIME ZONE 'UTC') AS created_at,
+             ${aiInterviewStatus(aiDays)} AS ai_status, ${findternScoreSql()} AS score,
              ${schema.internOnboarding.extraData} AS extra_data,
-             greatest(p.last_seen_at, cp.last_seen_at) AS last_seen_at, p.show_activity,
+             (greatest(p.last_seen_at, cp.last_seen_at) AT TIME ZONE 'UTC') AS last_seen_at, p.show_activity,
              c.name AS college, c.id AS college_id, m.year, m.branch, m.status AS membership
         FROM ${schema.users}
         LEFT JOIN ${schema.internOnboarding} ON ${schema.internOnboarding.id} = (SELECT io.id FROM intern_onboarding io WHERE io.user_id = ${schema.users.id} ORDER BY io.created_at DESC LIMIT 1)
@@ -61,7 +63,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
     loadCompleteProfileIds(),
     loadAiLinkRows(),
     ex<Record<string, unknown>>(sql`
-      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, pr.offer_details, pr.created_at, pr.hired_at, pr.currency,
+      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, pr.offer_details, (pr.created_at AT TIME ZONE 'UTC') AS created_at, (pr.hired_at AT TIME ZONE 'UTC') AS hired_at, pr.currency,
              ${schema.employers.companyName} AS company_name
         FROM proposals pr JOIN ${schema.employers} ON ${schema.employers.id} = pr.employer_id
        WHERE pr.status <> 'draft' AND ${realEmployers()}
@@ -69,7 +71,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
     // Employer meetings and drive calls, each with its one stage: the same rows /admin/meetings counts.
     loadMeetings(now),
     ex<Record<string, unknown>>(sql`
-      SELECT id, company_name, name, company_email, country_code, phone_number, city, country, company_size, international_fte_status, created_at, onboarding_completed
+      SELECT id, company_name, name, company_email, country_code, phone_number, city, country, company_size, international_fte_status, (created_at AT TIME ZONE 'UTC') AS created_at, onboarding_completed
         FROM ${schema.employers} WHERE ${realEmployers()} ORDER BY created_at`),
     // Drive joins. "Now" mirrors the campus lock (lib/college/campus-lock.ts loadActiveCampusDrives): not exited, the drive
     // not switched off, started and not ended, the college active.
@@ -177,7 +179,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
         openToWorkOff: n((r) => !r.openToWork),
         neverOnline: n((r) => !r.lastSeenAt && !r.activityHidden),
         inactive7d: n((r) => !r.activityHidden && (!r.lastSeenAt || NOW - +new Date(r.lastSeenAt) > 7 * DAY)),
-        aiPending: n((r) => ["not_applied", "applied", "scheduled", "sent"].includes(r.aiStatus)),
+        aiPending: n((r) => r.aiStatus !== "completed"),
       },
     };
   });

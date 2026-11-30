@@ -7,6 +7,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { storedFromDraft } from "@/lib/onboarding";
 import { MAX_SKILLS, validateSkills } from "@/lib/skills-limit";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 // Skill names only. An older client may still send {name, rating}; the rating
 // is dropped, because every skill is stored at the default level.
@@ -23,7 +24,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (!parsed.success) return NextResponse.json({ error: `Skills must be 1-${MAX_SKILLS}` }, { status: 400 });
 
   const db = getDb();
-  const [row] = await db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).limit(1);
+  const [row] = await db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const checked = validateSkills(parsed.data.skills, row.skills);

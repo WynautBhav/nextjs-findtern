@@ -24,6 +24,7 @@ import { isManualInvoiceRaw, notManualInvoice } from "@/lib/payroll-invoice";
 import { proGrantOrderId, proGrantRow, proposalsEarningPro } from "@/lib/full-time-pro";
 import { notifySubscriptionStarted } from "@/lib/subscription/notify";
 import { paidAmountProblem, planAmountMismatch, planDuplicatePayment, type AmountProblem, type GatewayPaid } from "@/lib/payment-flags";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * Settling a paid Razorpay order. Called by the checkout verify routes and by
@@ -277,6 +278,7 @@ export async function settleEmployerOrder(input: {
         .select({ id: schema.internOnboarding.id, extraData: schema.internOnboarding.extraData })
         .from(schema.internOnboarding)
         .where(eq(schema.internOnboarding.userId, p.internId))
+        .orderBy(...latestOnboardingOrder(schema.internOnboarding))
         .limit(1);
       if (!ob) continue;
       await tx
@@ -503,6 +505,7 @@ export async function markInternPaidFlag(internId: string, ref: { orderId?: stri
     .select({ id: schema.internOnboarding.id, extraData: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, internId))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   if (!row) return;
   const extra = (row.extraData ?? {}) as Record<string, unknown>;
@@ -544,6 +547,7 @@ export async function isInternPaid(internId: string, db: ReturnType<typeof getDb
     .select({ extraData: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, internId))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   // Same rule as feePaidSql: boolean true or the string "true" (SQL `->>` reads both as 'true').
   const flag = (row?.extraData as Record<string, any> | null)?.payment?.isPaid; // eslint-disable-line @typescript-eslint/no-explicit-any

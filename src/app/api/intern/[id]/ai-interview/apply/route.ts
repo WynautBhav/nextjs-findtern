@@ -5,6 +5,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { isInternPaid } from "@/lib/payments";
 import { AI_EMPLOYER_ID, aiInterviewPhase, isScored, joinableLink } from "@/lib/ai-interview";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * Apply for the AI interview.
@@ -70,6 +71,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     .select({ extra: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, id))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   const row = await latestAiRow(id, await aiEmployerIds());
   const phase = aiInterviewPhase(row, isScored(onboarding?.extra));

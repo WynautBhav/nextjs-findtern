@@ -7,6 +7,7 @@ import { applyRatings, holdPendingResult, type RatingUpdate } from "@/lib/admin/
 import { afterRatingsSaved } from "@/lib/admin/score-live";
 import { getDb, schema } from "@/lib/db";
 import { isInternPaid } from "@/lib/payments";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -99,6 +100,7 @@ export async function POST(req: Request) {
         .select()
         .from(schema.internOnboarding)
         .where(eq(schema.internOnboarding.userId, String(internId)))
+        .orderBy(...latestOnboardingOrder(schema.internOnboarding))
         .limit(1)
         .for("update");
       if (!onboarding) return null;

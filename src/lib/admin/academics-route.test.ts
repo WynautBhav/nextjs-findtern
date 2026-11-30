@@ -187,5 +187,5 @@ test("with several onboarding rows the edit reads the newest one (the row the hi
   const order = F().orderBy as unknown[] | undefined;
   assert.ok(order && order.length >= 1, "the onboarding read must be ordered");
   const text = order.map((c) => new PgDialect().sqlToQuery(c as never).sql).join(" ");
-  assert.match(text, /"created_at" desc/);
+  assert.match(text, /"created_at" DESC NULLS LAST/);
 });

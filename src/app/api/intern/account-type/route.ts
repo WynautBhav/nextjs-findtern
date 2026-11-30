@@ -8,6 +8,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { decideAccountType, getAccountType } from "@/lib/intern-account";
 import { isInternPaid } from "@/lib/payments";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const bodySchema = z.object({ type: z.enum(["individual", "college"]) }).strict();
 
@@ -23,7 +24,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return NextResponse.json({ error: "Choose individual or college." }, { status: 400 });
 
   const db = getDb();
-  const [row] = await db.select({ extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, uid)).limit(1);
+  const [row] = await db.select({ extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, uid)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1);
   if (!row) return NextResponse.json({ error: "Start your profile first." }, { status: 409 });
   const current = getAccountType(row.extraData);
   const decision = decideAccountType({

@@ -8,6 +8,7 @@ import { displayNameOf, toCandidateProfile } from "@/lib/employer-candidates";
 import { hiredInternIds } from "@/lib/employer-visibility";
 import { normaliseEntries } from "@/lib/employer-timesheets";
 import { buildXlsx, XLSX_MIME, type Cell } from "@/lib/xlsx";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
 
   const [[user], [onboarding], [project]] = await Promise.all([
     db.select().from(schema.users).where(eq(schema.users.id, sheet.internId)).limit(1),
-    db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, sheet.internId)).limit(1),
+    db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, sheet.internId)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1),
     sheet.proposalId
       ? db
           .select({ name: schema.projects.projectName })

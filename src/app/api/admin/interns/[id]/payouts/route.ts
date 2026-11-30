@@ -8,6 +8,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { cycleFor, payoutRefusal } from "@/lib/admin/stipend-dues";
 import { loadPlacementDue, lockPlacement } from "@/lib/admin/stipend-queue";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a payout date");
 
@@ -58,7 +59,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = getDb();
   // Findtern can't pay an account it doesn't have: refuse here, with the reason, instead of leaving a pending
   // payout that mark-paid will later refuse (and that blocks the placement meanwhile).
-  const [onboarding] = await db.select({ extra: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).limit(1);
+  const [onboarding] = await db.select({ extra: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1);
   const payable = canPayOut(onboarding?.extra as Record<string, unknown> | null | undefined);
   if (!payable.ok) return NextResponse.json({ error: payable.error }, { status: 409 });
   const result = await db.transaction(async (tx) => {

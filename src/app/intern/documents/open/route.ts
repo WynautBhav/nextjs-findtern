@@ -6,6 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { signedUrl } from "@/lib/security/sign";
 import { certificateFiles } from "@/lib/onboarding";
 import { legacyPath } from "@/lib/security/store";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +51,7 @@ async function ownsKey(uid: string, key: string): Promise<boolean> {
     .select({ extra: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, uid))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   const academics = ((onboarding?.extra ?? {}) as Record<string, unknown>).academics as Record<string, unknown> | undefined;
   const sheets = Array.isArray(academics?.marksheetUploads) ? (academics.marksheetUploads as Record<string, unknown>[]) : [];

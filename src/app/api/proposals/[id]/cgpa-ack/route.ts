@@ -10,6 +10,7 @@ import { PAY_GATE_CODE, PAY_GATE_MESSAGE } from "@/lib/pay-gate";
 import { expiryOf } from "@/lib/proposal-expiry";
 import { assertProposalActionable } from "@/lib/projects/takedown-guard-server";
 import { bucketKey, clientIp, limiters } from "@/lib/security/rate-limit";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       .select({ extraData: schema.internOnboarding.extraData })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, p.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
 
     if (expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails }, now).expired) {

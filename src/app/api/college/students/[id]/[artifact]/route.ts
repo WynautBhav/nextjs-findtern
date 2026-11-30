@@ -7,6 +7,7 @@ import { requireCollegeRead } from "@/lib/college/guard";
 import { auditCollegeView, studentForCollegeAdmin } from "@/lib/college/scope";
 import { getDb, schema } from "@/lib/db";
 import { canOpenArtifacts } from "@/lib/college/serialize";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * Open a student's AI interview recording or report. The URL never appears in
@@ -27,6 +28,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string; ar
     .select({ extra: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, id))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   const extra = (onboarding?.extra as Record<string, unknown>) ?? {};
   const links = await aiInterviewLinks(id, extra);

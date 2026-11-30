@@ -39,6 +39,7 @@ import { isProjectOpen } from "@/lib/project-locations";
 import { TAKEDOWN_BLOCKS, takedownBlock } from "@/lib/projects/takedown";
 import { MEETING_ON_OFFER_LOCK, meetingHoldsOffer } from "@/lib/employer-interview-rules";
 import { modeProblem, workPreferenceOf } from "@/lib/work-preference";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const LIVE = ["draft", "sent", "accepted", "interview_scheduled", "processing"];
 
@@ -201,7 +202,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   const [[user], [onboarding]] = await Promise.all([
     db.select().from(schema.users).where(eq(schema.users.id, b.internId)).limit(1),
-    db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, b.internId)).limit(1),
+    db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, b.internId)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1),
   ]);
   if (!user || !onboarding || user.role !== "intern" || !user.isActive) {
     return NextResponse.json({ error: "Unknown candidate" }, { status: 404 });

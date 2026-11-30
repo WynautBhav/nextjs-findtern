@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { notify } from "@/lib/notify";
 
 import { aiInterviewToClose, firstLiveScore, releasePendingResult } from "./ratings";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const AI_EMAIL = "ai-interview@findtern.ai";
 
@@ -32,6 +33,7 @@ export async function afterRatingsSaved(
         .select({ id: schema.internOnboarding.id, extraData: schema.internOnboarding.extraData })
         .from(schema.internOnboarding)
         .where(eq(schema.internOnboarding.userId, internId))
+        .orderBy(...latestOnboardingOrder(schema.internOnboarding))
         .limit(1);
       const current = (row?.extraData ?? {}) as Record<string, unknown>;
       if (row && current.approvalStatus !== "Approved" && current.approvalStatus !== "Rejected") {
@@ -84,7 +86,7 @@ export async function afterRatingsSaved(
 /** After the activation fee is paid: apply any InCruiter result held while unpaid. */
 export async function applyPendingRatings(internId: string): Promise<void> {
   const out = await getDb().transaction(async (tx) => {
-    const [row] = await tx.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, internId)).limit(1).for("update");
+    const [row] = await tx.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, internId)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1).for("update");
     const prev = (row?.extraData as Record<string, unknown> | null) ?? {};
     const next = releasePendingResult(prev);
     if (!row || !next) return null;

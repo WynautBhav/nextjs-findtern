@@ -211,7 +211,8 @@ export default async function InternLayout({ children }: { children: React.React
         />
       ) : null}
       {liveDrive ? <DismissedGuard store="session" storageKey={driveBannerKey(liveDrive.id)} name="drive" /> : null}
-      {lockedNav ? null : <PresenceHeartbeat />}
+      {/* Locked students beat too (navigation stays locked): "Never online" on admin and college screens must mean never. */}
+      <PresenceHeartbeat />
       {session.impersonator ? null : <AccountGuard role="intern" />}
       {children}
       {pendingWarning ? <WarningGate /> : null}

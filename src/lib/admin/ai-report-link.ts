@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { AI_INTERVIEW_EMAIL } from "@/lib/intern-data";
 import { mergeInterviewNotes } from "@/lib/admin/interview-notes";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * Makes a redacted report the candidate's "Feedback report".
@@ -35,6 +36,7 @@ export async function currentReportFileId(internId: string): Promise<string | nu
     .select({ extra: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, internId))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   const report = (row?.extra as Record<string, unknown> | null | undefined)?.aiReport as { driveFileId?: unknown } | undefined;
   return typeof report?.driveFileId === "string" ? report.driveFileId : null;
@@ -57,6 +59,7 @@ export async function attachAiFeedbackLink(
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, internId))
       .for("update")
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     if (!onboarding) throw new AttachError("no_profile", "This candidate has no profile yet, so there is nowhere to attach the report.");
     const prev = (onboarding.extra as Record<string, unknown> | null)?.aiReport as { driveFileId?: unknown } | undefined;

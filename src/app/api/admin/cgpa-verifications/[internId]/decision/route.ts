@@ -12,6 +12,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { notify } from "@/lib/notify";
 import { parseOffer } from "@/lib/offer";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * Admin: decide an intern's CGPA check.
@@ -46,6 +47,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ internI
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, internId))
       .for("update")
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     if (!row) return { ok: false as const, status: 404 as const, error: "Candidate not found" };
 

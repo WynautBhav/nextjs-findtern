@@ -6,6 +6,7 @@ import { getAccountType, isCodeVerifiedMembership, type AccountType } from "@/li
 import { isInternPaid } from "@/lib/payments";
 
 import { collegeHomeState, type CollegeHomeState } from "./identity-match";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /** What decides which Home an intern gets, read fresh from the database (never from the browser). */
 export type CollegeAccountState = {
@@ -19,7 +20,7 @@ export type CollegeAccountState = {
 export async function collegeAccountState(uid: string): Promise<CollegeAccountState> {
   const db = getDb();
   const [[onb], [m], paid] = await Promise.all([
-    db.select({ extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, uid)).limit(1),
+    db.select({ extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, uid)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1),
     db
       .select({ collegeId: schema.collegeMemberships.collegeId, status: schema.collegeMemberships.status, verifiedBy: schema.collegeMemberships.verifiedBy, leftAt: schema.collegeMemberships.leftAt })
       .from(schema.collegeMemberships)

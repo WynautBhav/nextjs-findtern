@@ -10,6 +10,7 @@ import { employerNames, internFirstName, notify } from "@/lib/notify";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { linkNoticeKey, validateAiLink } from "@/lib/admin/ai-link-queue";
 import { isAiInterview, mergeInterviewNotes, noteTag, statusAfterMeetingLink } from "@/lib/admin/interview-notes";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 
 /**
@@ -183,6 +184,7 @@ export async function PUT(
         .select()
         .from(schema.internOnboarding)
         .where(eq(schema.internOnboarding.userId, existing.internId))
+        .orderBy(...latestOnboardingOrder(schema.internOnboarding))
         .limit(1);
 
       if (onboarding) {

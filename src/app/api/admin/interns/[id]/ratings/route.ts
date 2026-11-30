@@ -10,6 +10,7 @@ import { isInternPaid } from "@/lib/payments";
 import { ratingsErrorSummary, ratingsFieldErrors } from "@/lib/admin/ratings-errors";
 import { requireMutation } from "@/lib/guards-mutation";
 import { isSafeLink } from "@/lib/safe-url";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * The four axes the product actually reads.
@@ -62,6 +63,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       .select()
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, id))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1)
       .for("update");
     if (!row) return null;

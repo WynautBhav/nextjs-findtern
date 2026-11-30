@@ -37,6 +37,7 @@ import { offerTimeline } from "@/components/employer/proposal-timeline";
 import { ProposalView } from "./proposal-view";
 import { BookMeetingButton } from "@/components/meetings/book-meeting-dialog";
 import { workPreferenceOf, type WorkPreference } from "@/lib/work-preference";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const metadata: Metadata = {
   title: "Proposal",
@@ -133,6 +134,7 @@ export default async function EmployerProposalDetail({
       })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, proposal.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     preference = workPreferenceOf(pref, Number(((pref?.extraData ?? {}) as Record<string, unknown>).findternScore ?? 0) || 0);
     hasLaptop = typeof pref?.hasLaptop === "boolean" ? pref.hasLaptop : null;

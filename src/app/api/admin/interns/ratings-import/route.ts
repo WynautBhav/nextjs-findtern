@@ -8,6 +8,7 @@ import { afterRatingsSaved } from "@/lib/admin/score-live";
 import { getDb, schema } from "@/lib/db";
 import { isInternPaid } from "@/lib/payments";
 import { requireMutation } from "@/lib/guards-mutation";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /** The sheet template (legacy column names): Excel by default, `?format=csv` for CSV. */
 export async function GET(req: Request) {
@@ -76,6 +77,7 @@ export async function POST(req: Request) {
         .select()
         .from(schema.internOnboarding)
         .where(eq(schema.internOnboarding.userId, uid))
+        .orderBy(...latestOnboardingOrder(schema.internOnboarding))
         .limit(1)
         .for("update");
       const prev = (onb?.extraData as Record<string, unknown>) ?? {};

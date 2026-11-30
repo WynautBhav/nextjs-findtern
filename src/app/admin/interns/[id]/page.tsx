@@ -23,7 +23,9 @@ import { loadInternActivity, type ActivityEntry } from "@/lib/admin/record-activ
 import { getDb, schema, withoutPassword } from "@/lib/db";
 import { openOrderProposalIds } from "@/lib/employer-payable";
 import { effectiveProposalStatus } from "@/lib/proposal-expiry";
+import { approvalOf } from "@/lib/approval-status";
 import { perfScope } from "@/lib/perf/timing";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -137,7 +139,7 @@ async function AdminInternDetailImpl({
       controls={
         canWrite
           ? {
-              review: onboarding ? <InternApprovalCell internId={user.id} value={String(extra.approvalStatus ?? "Pending")} /> : undefined,
+              review: onboarding ? <InternApprovalCell internId={user.id} value={approvalOf(extra)} /> : undefined,
               visibility: <InternVisibilityCell internId={user.id} live={user.profileVisibility !== "hidden"} />,
               account: <AccountActiveCell id={user.id} kind="intern" active={user.isActive} />,
             }
@@ -156,7 +158,7 @@ async function load(id: string) {
   // One wave: the user lookup no longer gates the rest (an unknown id wastes six cheap indexed reads and 404s).
   const [[user], [onboarding], [documents], interviews, proposals, timesheets, payouts, [paidFee], [membership]] = await Promise.all([
     db.select(withoutPassword(getTableColumns(schema.users))).from(schema.users).where(eq(schema.users.id, id)).limit(1),
-    db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).limit(1),
+    db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1),
     db.select().from(schema.internDocuments).where(eq(schema.internDocuments.userId, id)).orderBy(desc(schema.internDocuments.createdAt)).limit(1),
     db.select().from(schema.interviews).where(eq(schema.interviews.internId, id)).orderBy(desc(schema.interviews.createdAt)),
     db.select().from(schema.proposals).where(eq(schema.proposals.internId, id)).orderBy(desc(schema.proposals.createdAt)),

@@ -35,6 +35,7 @@ import { contactPhoneTaken, employerHasPhone } from "@/lib/onboarding-phone";
 import { openToWorkPatch } from "@/lib/open-to-work";
 import { sameSkills, skillsLocked } from "@/lib/skills-lock";
 import { validateSkills } from "@/lib/skills-limit";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const upload = z.object({
   name: z.string().min(1).max(300),
@@ -265,6 +266,7 @@ export async function POST(req: Request) {
       .select({ id: schema.internOnboarding.id })
       .from(schema.internOnboarding)
       .where(and(sql`upper(regexp_replace(${col}, '[[:space:]]', '', 'g')) = ${value}`, ne(schema.internOnboarding.userId, session.uid)))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     if (clash) return conflict(`This ${label} number is already linked to another account.`, 0, label === "PAN" ? "panNumber" : "aadhaarNumber");
   }
