@@ -221,7 +221,7 @@ export const STUDENT_FILTERS: FilterDef<StudentRow>[] = [
   { key: "openToWork", label: "Open to work", options: opts([["yes", "Open to work"], ["no", "Not open to work"]]), test: (r, v) => yesNo(r.openToWork, v) },
   { key: "offers", label: "Offers", options: opts(OFFER_STATUS.map(([k, l]) => [k, `Offer: ${l}`])), test: (r, v) => hasOffer(r.offers, v) },
   { key: "meetings", label: "Meetings", options: opts(MEET_STATUS.map(([k, l]) => [k, `Meeting: ${l}`])), test: (r, v) => hasMeeting(r.meetings, v) },
-  { key: "hired", label: "Hired", options: opts([["internship", "Hired: internship"], ["ppo", "Hired: PPO"]]), test: (r, v) => (v === "internship" ? r.hired.internship : v === "ppo" ? r.hired.ppo : v === "any" ? anyHired(r.hired) : v === "none" ? !anyHired(r.hired) : v === "full_time" ? r.hired.fullTime || r.hired.ppo : false) },
+  { key: "hired", label: "Hired", options: opts([["internship", "Hired: internship"], ["full_time", "Hired: full-time (incl. PPO)"]]), test: (r, v) => (v === "internship" ? r.hired.internship : v === "ppo" ? r.hired.ppo : v === "any" ? anyHired(r.hired) : v === "none" ? !anyHired(r.hired) : v === "full_time" ? r.hired.fullTime || r.hired.ppo : false) },
   { key: "guarantee", label: "Guarantee", options: opts([["active", "Guarantee active"], ["ended", "Guarantee ended"], ["none", "No guarantee (college code)"], ["unset", "Before AI interview"]]), test: (r, v) => (v === "unset" ? r.guarantee === null : r.guarantee === v) },
   { key: "city", label: "City", options: (rows) => distinct(rows.map((r) => r.city), "City not given"), test: (r, v) => eqOrNone(r.city, v) },
 ];

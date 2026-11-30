@@ -299,26 +299,29 @@ test("Offers, Meetings and Hired filters: one option per status, each matching t
   const opts = (key: string) => STUDENT_FILTERS.find((d) => d.key === key)!.options([]).map((o) => o.value);
   assert.deepEqual(opts("offers"), ["pending", "accepted", "hired", "rejected", "withdrawn", "expired"]);
   assert.deepEqual(opts("meetings"), ["sent", "accepted", "completed", "expired", "withdrawn"]);
-  assert.deepEqual(opts("hired"), ["internship", "ppo"]);
+  assert.deepEqual(opts("hired"), ["internship", "full_time"]);
   const list = [
     student("p", { offers: offerTally([{ bucket: "pending", pay: null, type: "internship" }, { bucket: "withdrawn", pay: null, type: "fulltime" }]) }),
     student("h", { offers: offerTally([{ bucket: "hired", pay: null, type: "internship" }]), hired: { internship: true, fullTime: false, ppo: false } }),
     student("x", { offers: offerTally([{ bucket: "hired", pay: null, type: "fulltime" }]), hired: { internship: false, fullTime: false, ppo: true }, meetings: meetTally(["sent", "completed"]) }),
+    student("f", { offers: offerTally([{ bucket: "hired", pay: null, type: "fulltime" }]), hired: { internship: false, fullTime: true, ppo: false } }),
     student("n"),
   ];
   const ids = (f: Record<string, string>) => applyFilters(list, STUDENT_FILTERS, f).map((r) => r.id).join(",");
   assert.equal(ids({ offers: "pending" }), "p");
   assert.equal(ids({ offers: "withdrawn" }), "p");
-  assert.equal(ids({ offers: "hired" }), "h,x");
+  assert.equal(ids({ offers: "hired" }), "h,x,f");
   assert.equal(ids({ offers: "expired" }), "");
   assert.equal(ids({ meetings: "sent" }), "x");
   assert.equal(ids({ meetings: "completed" }), "x");
   assert.equal(ids({ meetings: "upcoming" }), "", "an unknown value matches nobody");
   assert.equal(ids({ hired: "internship" }), "h");
   assert.equal(ids({ hired: "ppo" }), "x");
+  // The menu's full-time option: a direct full-time hire and a PPO both count (bug 30 Nov: PPO alone hid 4 drive hires).
+  assert.equal(ids({ hired: "full_time" }), "x,f");
   // The saved "Waiting on payment" view still opens accepted offers.
   assert.equal(VIEWS.students.find((v) => v.id === "money")!.filters.offers, "accepted");
   // The new column: Internship / Full-time / Both from the offers, blank without one.
   const col = STUDENT_COLUMNS.find((c) => c.key === "offerType")!;
-  assert.deepEqual(list.map((r) => col.text(r)), ["Both", "Internship", "Full-time", ""]);
+  assert.deepEqual(list.map((r) => col.text(r)), ["Both", "Internship", "Full-time", "Full-time", ""]);
 });
