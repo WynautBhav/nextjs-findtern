@@ -7,7 +7,7 @@ test("conversionRows: every step is a share of the cohort that signed up, in the
   const rows = conversionRows([
     { label: "Signed up", count: 40 },
     { label: "Profile complete", count: 30 },
-    { label: "Applied / has a proposal", count: 12 },
+    { label: "Received an offer", count: 12 },
     { label: "Hired", count: 4 },
     { label: "Paid activation", count: 18 },
   ]);

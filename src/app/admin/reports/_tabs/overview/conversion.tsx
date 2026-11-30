@@ -34,7 +34,7 @@ export default async function Conversion({ window: w }: TabProps) {
   const i = conversionRows([
     { label: "Signed up", count: co.interns.signups },
     { label: "Profile complete", count: co.interns.profileComplete },
-    { label: "Applied / has a proposal", count: co.interns.applied },
+    { label: "Received an offer", count: co.interns.applied },
     { label: "Hired", count: co.interns.hired },
     { label: "Paid the activation fee (money received)", count: co.interns.paid },
   ]);

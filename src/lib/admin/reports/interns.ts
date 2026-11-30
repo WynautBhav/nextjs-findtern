@@ -18,8 +18,8 @@ export const STAGE_LABEL: Record<InternStage, string> = {
   profile_started: "Profile started",
   profile_complete: "Profile complete",
   activated: "Paid activation",
-  interviewed: "AI interview scored",
-  in_pipeline: "Applied / has a proposal",
+  interviewed: "AI interviewed, no offer yet",
+  in_pipeline: "Has an offer, not hired",
   hired: "Hired",
 };
 
