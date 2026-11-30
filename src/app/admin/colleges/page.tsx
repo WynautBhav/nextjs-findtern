@@ -14,8 +14,14 @@ import { getSession } from "@/lib/auth";
 import { q } from "@/lib/college/sql";
 import { getDb, schema } from "@/lib/db";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { loadDashboardBoard, type BoardCollege } from "@/lib/admin/dashboard-board";
+import { COLLEGE_HEALTH, collegeJourney, weeklyReportRows } from "@/lib/admin/college-journey";
+import { WeeklyCollegeReportButton } from "@/components/admin/weekly-college-report-button";
 
 export const dynamic = "force-dynamic";
+
+/** Headers for the journey columns, from the dashboard's own stop names. */
+const collegeJourneyLabels = collegeJourney({ funnel: { onboarded: [], verified: [], profile80: [], aiScored: [], gotOffer: [], hired: [] } }).map((s) => s.label);
 
 type View = "" | "students" | "withdrawals";
 
@@ -50,6 +56,12 @@ export default async function AdminCollegesPage({
 
   let loaded;
   try {
+    // The dashboard's per-college journey and health (one source with the dashboard's Colleges tab and its weekly report).
+    // Never takes the page down: on a failure the new columns show "-" and the rest of the list still loads.
+    const boardPromise = loadDashboardBoard().catch((error) => {
+      console.error("[admin/colleges] dashboard board", error);
+      return null;
+    });
     const [[{ total }], [{ partners }], [{ withStudents }], [{ withdrawals }]] = await Promise.all([
       db.select({ total: count() }).from(c).where(where),
       db.select({ partners: count() }).from(c).where(viewWhere[""]),
@@ -81,7 +93,8 @@ export default async function AdminCollegesPage({
         .from(schema.collegeAdmins)
         .where(sql`${schema.collegeAdmins.isActive} AND ${inArray(schema.collegeAdmins.collegeId, ids)}`),
     ]);
-    loaded = { total, partners, withStudents, withdrawals, page, rows, seatCodes, officers };
+    const lines = new Map<string, BoardCollege>(((await boardPromise)?.colleges ?? []).map((l) => [l.id, l]));
+    loaded = { total, partners, withStudents, withdrawals, page, rows, seatCodes, officers, lines };
   } catch (error) {
     console.error("[admin/colleges]", error);
     loaded = null;
@@ -102,7 +115,25 @@ export default async function AdminCollegesPage({
     );
   }
 
-  const { rows, seatCodes, officers } = loaded;
+  const { rows, seatCodes, officers, lines } = loaded;
+  // One journey stop as a column: who got this far, and under it who is still there (as on the dashboard).
+  const stopCol = (i: number) => ({
+    header: collegeJourneyLabels[i],
+    align: "right" as const,
+    cell: (r: (typeof rows)[number]) => {
+      const line = lines.get(r.college.id);
+      if (!line) return i === 0 ? formatNumber(r.members) : <span className="text-text-subtle">-</span>;
+      const s = collegeJourney(line)[i];
+      const last = i === collegeJourneyLabels.length - 1;
+      return (
+        <div className="nums whitespace-nowrap">
+          <span className="block font-medium text-foreground">{formatNumber(s.reached.length)}</span>
+          {!last ? <span className="block text-xs text-text-subtle">{s.waiting.length ? `${formatNumber(s.waiting.length)} still here` : "none here"}</span> : null}
+          {s.skipped.length ? <span className="block text-xs text-text-subtle">{formatNumber(s.skipped.length)} moved on without it</span> : null}
+        </div>
+      );
+    },
+  });
   const pg = toPage(rows, loaded.total, loaded.page, req.perPage);
   const viewHref = (v: View) => `/admin/colleges${toQueryString({ ...params, view: v, q: "", page: "" })}`;
   const tabs: AdminTabItem[] = [
@@ -166,7 +197,10 @@ export default async function AdminCollegesPage({
               </div>
             ),
           },
-          { header: "Students", align: "right", cell: (r) => formatNumber(r.members) },
+          // Students is the dashboard's Onboarded stop (the college's active memberships); the rest follow it.
+          { ...stopCol(0), header: "Students" },
+          { header: "On roster", align: "right", cell: (r) => { const line = lines.get(r.college.id); return line ? formatNumber(line.roster) : <span className="text-text-subtle">-</span>; } },
+          ...[1, 2, 3, 4, 5].map(stopCol),
           {
             header: "Seats used",
             align: "right",
@@ -176,8 +210,37 @@ export default async function AdminCollegesPage({
               return r.college.isPartner ? <span className="text-text-subtle">Awaiting payment</span> : <span className="text-text-subtle">-</span>;
             },
           },
-          { header: "Drives", align: "right", cell: (r) => formatNumber(r.drives) },
+          {
+            header: "Drives",
+            align: "right",
+            cell: (r) => {
+              const line = lines.get(r.college.id);
+              return (
+                <div className="nums whitespace-nowrap">
+                  <span className="block text-foreground">{formatNumber(r.drives)}</span>
+                  {line ? <span className="block text-xs text-text-subtle">{formatNumber(line.activeDrives)} active of {formatNumber(line.drives)} not turned off</span> : null}
+                </div>
+              );
+            },
+          },
           { header: "Wallet", align: "right", cell: (r) => <span className="nums">{formatMoney(r.balance, "INR", { zeroLabel: false })}</span> },
+          {
+            header: "Health",
+            cell: (r) => {
+              const line = lines.get(r.college.id);
+              if (!line) return <span className="text-text-subtle">-</span>;
+              return (
+                <dl className="grid grid-cols-[auto_auto] gap-x-2 text-xs whitespace-nowrap">
+                  {COLLEGE_HEALTH.map((h) => (
+                    <div key={h.k} className="contents">
+                      <dt className="text-text-subtle">{h.l}</dt>
+                      <dd className="nums text-right text-foreground">{formatNumber(line.health[h.k].length)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              );
+            },
+          },
           {
             header: "Placement officer",
             cell: (r) => {
@@ -186,13 +249,21 @@ export default async function AdminCollegesPage({
               const [first] = mine;
               return (
                 <div className="min-w-0">
-                  <p className="font-medium text-foreground">
+                  <span className="block font-medium text-foreground">
                     {first.name}
                     {mine.length > 1 ? <span className="font-normal text-text-subtle"> +{mine.length - 1} more</span> : null}
-                  </p>
-                  <p className="text-xs text-text-subtle">{first.lastLoginAt ? `Signed in ${formatDate(first.lastLoginAt)}` : "Never signed in"}</p>
+                  </span>
+                  <span className="block text-xs text-text-subtle">{first.lastLoginAt ? `Signed in ${formatDate(first.lastLoginAt)}` : "Never signed in"}</span>
                 </div>
               );
+            },
+          },
+          {
+            header: "Weekly report",
+            align: "right",
+            cell: (r) => {
+              const line = lines.get(r.college.id);
+              return line ? <WeeklyCollegeReportButton name={line.name} rows={weeklyReportRows(line)} label="Download" /> : <span className="text-text-subtle">-</span>;
             },
           },
           ...(viewAs

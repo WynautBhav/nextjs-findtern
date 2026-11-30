@@ -1,6 +1,5 @@
 "use client";
 
-import { Download } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -26,6 +25,8 @@ import {
 import type { BoardCollege, DashboardBoard } from "@/lib/admin/dashboard-board";
 import { cn } from "@/lib/utils";
 
+import { COLLEGE_HEALTH, collegeJourney, weeklyReportRows } from "@/lib/admin/college-journey";
+import { WeeklyCollegeReportButton } from "@/components/admin/weekly-college-report-button";
 import { Metro, type Station } from "./metro";
 import { PeopleDrawer, type DrawerRow, type DrawerSpec } from "./people-drawer";
 import { BoardMotion, Breakdown, CountUp, DotField, FacePile, initials, Versus, type Face } from "./visuals";
@@ -787,38 +788,6 @@ function EmployersView({ data, open }: { data: DashboardBoard; open: Open }) {
 
 // ---------- Colleges (Design 07, as it was) ----------
 
-const COLLEGE_STOPS: { k: keyof BoardCollege["funnel"]; l: string }[] = [
-  { k: "onboarded", l: "Onboarded" },
-  { k: "verified", l: "Verified" },
-  { k: "profile80", l: "Profile 80%+" },
-  { k: "aiScored", l: "AI scored" },
-  { k: "gotOffer", l: "Got offer" },
-  { k: "hired", l: "Hired" },
-];
-const HEALTH: { k: keyof BoardCollege["health"]; l: string }[] = [
-  { k: "openToWorkOff", l: "Open to work off" },
-  { k: "neverOnline", l: "Never online" },
-  { k: "inactive7d", l: "Inactive 7 days" },
-  { k: "aiPending", l: "AI pending" },
-];
-
-function weeklyReport(c: BoardCollege) {
-  const rows: (string | number)[][] = [
-    ["Measure", "Count"],
-    ["Students on the roster", c.roster],
-    ...COLLEGE_STOPS.map((s) => [s.l, c.funnel[s.k].length]),
-    ...HEALTH.map((h) => [h.l, c.health[h.k].length]),
-    ["Active drives", c.activeDrives],
-    ["Drives not turned off", c.drives],
-  ];
-  const blob = new Blob(["﻿" + rows.map((r) => r.join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `weekly-report-${c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-
 function CollegesView({ colleges, open, links }: { colleges: BoardCollege[]; open: Open; links: BoardLinks }) {
   const live = colleges.filter((c) => c.funnel.onboarded.length > 0).sort((a, b) => b.funnel.onboarded.length - a.funnel.onboarded.length);
   const idle = colleges.filter((c) => c.funnel.onboarded.length === 0);
@@ -838,10 +807,10 @@ function CollegesView({ colleges, open, links }: { colleges: BoardCollege[]; ope
         {fmt(live.length)} of {fmt(colleges.length)} colleges have students on Findtern.{idle.length ? ` ${fmt(idle.length)} have none yet.` : ""}
       </p>
       {live.map((c) => {
-        const path = funnel(COLLEGE_STOPS.map((s) => c.funnel[s.k]));
-        const stations: Station[] = COLLEGE_STOPS.map((s, i) => {
-          const f = path[i];
-          const last = i === COLLEGE_STOPS.length - 1;
+        const journey = collegeJourney(c);
+        const stations: Station[] = journey.map((f, i) => {
+          const s = { k: f.key, l: f.label };
+          const last = i === journey.length - 1;
           return {
             key: s.k, label: s.l, reached: f.reached.length, waiting: last ? undefined : f.waiting.length, tone: last ? "end" : "line",
             onOpen: () => open(`${c.name} · ${s.l}`, list(f.reached), last ? undefined : list(f.waiting)),
@@ -860,21 +829,14 @@ function CollegesView({ colleges, open, links }: { colleges: BoardCollege[]; ope
                   {[c.city, `${fmt(c.roster)} on roster`, `${c.activeDrives} active drives of ${c.drives} not turned off`].filter(Boolean).join(" · ")}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => weeklyReport(c)}
-                className="inline-flex h-10 items-center gap-2 rounded-full border border-ink-300 px-4 text-sm text-foreground transition-colors hover:border-ink-400 hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:h-11"
-              >
-                <Download className="size-4" aria-hidden />
-                Weekly college report
-              </button>
+              <WeeklyCollegeReportButton name={c.name} rows={weeklyReportRows(c)} />
             </header>
             <div className="mt-5 overflow-x-auto pb-1">
               <Metro stations={stations} className="md:min-w-[46rem]" />
             </div>
             <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[color:var(--admin-rule)] pt-4 text-sm">
               <span className="text-text-subtle">Health</span>
-              {HEALTH.map((h) => (
+              {COLLEGE_HEALTH.map((h) => (
                 <button
                   key={h.k}
                   type="button"
