@@ -6,6 +6,7 @@ import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
+import { approvalOf } from "@/lib/approval-status";
 
 /** Legacy key and values (admin-interns.tsx): extraData.approvalStatus. */
 const bodySchema = z.object({ approvalStatus: z.enum(["Pending", "Approved", "Rejected"]) });
@@ -24,6 +25,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
   const extra = (row.extraData as Record<string, unknown>) ?? {};
   await db.update(schema.internOnboarding).set({ extraData: { ...extra, approvalStatus: parsed.data.approvalStatus } }).where(eq(schema.internOnboarding.id, row.id));
-  await recordAdminAudit(db, { adminId: guard.session.uid, action: "intern.approval_update", targetType: "intern", targetId: id, meta: { approvalStatus: { from: extra.approvalStatus ?? "Pending", to: parsed.data.approvalStatus } } });
+  await recordAdminAudit(db, { adminId: guard.session.uid, action: "intern.approval_update", targetType: "intern", targetId: id, meta: { approvalStatus: { from: approvalOf(extra), to: parsed.data.approvalStatus } } });
   return NextResponse.json({ ok: true });
 }
