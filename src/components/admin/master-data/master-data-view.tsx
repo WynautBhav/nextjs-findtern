@@ -269,7 +269,7 @@ export function MasterDataView({
           {def.filters.map((d) => {
             const v = filters[d.key] ?? "";
             return (
-              <select key={d.key} aria-label={d.label} value={v} onChange={(e) => setFilter(d.key, e.target.value)} className={cn(SELECT, "max-w-[16rem] pr-8 [field-sizing:content]", v && SELECT_ON)}>
+              <select key={d.key} aria-label={d.label} value={v} onChange={(e) => setFilter(d.key, e.target.value)} className={cn(SELECT, "max-w-full pr-8 [field-sizing:content] sm:max-w-[22rem]", v && SELECT_ON)}>
                 <option value="">{d.label}: any</option>
                 {d.options(rows).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>

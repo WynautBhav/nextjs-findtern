@@ -73,7 +73,7 @@ function Ring({ s, theme, small = false }: { s: Pick<Station, "label" | "reached
       type="button"
       onClick={s.onOpen}
       disabled={!s.onOpen}
-      aria-label={`${s.label}: ${fmt(s.reached)}${s.waiting ? `, ${fmt(s.waiting)} waiting` : ""}. Open the list`}
+      aria-label={`${s.label}: ${fmt(s.reached)}${s.waiting ? `, ${fmt(s.waiting)} still at this step` : ""}. Open the list`}
       className={cn(
         "relative z-10 grid shrink-0 place-items-center rounded-full outline-none transition-transform duration-300 ease-out motion-safe:hover:scale-[1.08] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-default",
         small ? "size-11" : end ? "size-[4.5rem]" : "size-16",

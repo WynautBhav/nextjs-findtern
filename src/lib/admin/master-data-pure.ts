@@ -113,6 +113,17 @@ export function meetTally(stages: string[]): MeetTally {
 
 export type Stage = "signup" | "profile" | "interviewed" | "offer" | "hired";
 export const STAGE_LABEL: Record<Stage, string> = { signup: "Signed up", profile: "Profile complete", interviewed: "AI interviewed", offer: "Has an offer", hired: "Hired" };
+/**
+ * The Furthest step filter says what each step leaves out, so "AI interviewed" here (no offer yet) is not read as the
+ * dashboard's "AI interviewed" stop (everyone who got that far, offers and hires included) or "AI interview: completed".
+ */
+export const STAGE_FILTER_LABEL: Record<Stage, string> = {
+  signup: "Furthest step: signed up, profile not done",
+  profile: "Furthest step: profile done, no AI interview",
+  interviewed: "Furthest step: AI interviewed, no offer yet",
+  offer: "Furthest step: has an offer, not hired",
+  hired: "Furthest step: hired",
+};
 /** The furthest step a student reached, the dashboard funnel's order. */
 export function stageOf(s: { hired: boolean; offers: number; aiStatus: string; profileComplete: boolean }): Stage {
   return s.hired ? "hired" : s.offers > 0 ? "offer" : s.aiStatus === "completed" ? "interviewed" : s.profileComplete ? "profile" : "signup";
@@ -186,7 +197,7 @@ export const anyHired = (h: HiredKinds) => h.internship || h.fullTime || h.ppo;
 
 export const STUDENT_FILTERS: FilterDef<StudentRow>[] = [
   FU_FILTER as FilterDef<StudentRow>,
-  { key: "stage", label: "Stage", options: opts(Object.entries(STAGE_LABEL)), test: (r, v) => r.stage === v },
+  { key: "stage", label: "Furthest step", options: opts(Object.entries(STAGE_FILTER_LABEL)), test: (r, v) => r.stage === v },
   { key: "accountType", label: "Account type", options: opts([["college", "College"], ["individual", "Individual"], ["unset", "Not chosen"]]), test: (r, v) => (v === "unset" ? r.accountType === null : r.accountType === v) },
   { key: "college", label: "College", options: (rows) => distinct(rows.map((r) => r.college), "No college"), test: (r, v) => eqOrNone(r.college, v) },
   { key: "profile", label: "Profile", options: opts([["complete", "Profile complete"], ["incomplete", "Profile incomplete"]]), test: (r, v) => yesNo(r.profileComplete, v === "complete" ? "yes" : "no") },
@@ -312,7 +323,7 @@ export const STUDENT_COLUMNS: ColumnDef<StudentRow>[] = [
   txt("city", "City", "Student", (r) => r.city),
   txt("accountType", "Account type", "Student", (r) => (r.accountType ? ACCOUNT_LABEL[r.accountType] : "Not chosen")),
   { key: "profile", label: "Profile", group: "Journey", kind: "text", text: (r) => (r.profileComplete ? "Complete" : `${r.profilePct}%`), sort: (r) => (r.profileComplete ? 101 : r.profilePct) },
-  txt("stage", "Stage", "Journey", (r) => STAGE_LABEL[r.stage]),
+  txt("stage", "Furthest step", "Journey", (r) => STAGE_LABEL[r.stage]),
   txt("aiStatus", "AI interview", "Journey", (r) => aiStatusLabel(r.aiStatus)),
   { key: "score", label: "Findtern score", group: "Journey", kind: "number", text: (r) => (r.score === null ? "" : r.score.toFixed(1)), sort: (r) => r.score },
   txt("track", "Tech or non-tech", "Journey", (r) => (r.track ? TRACK_LABEL[r.track] : "")),

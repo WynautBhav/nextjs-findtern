@@ -44,7 +44,7 @@ export type DrawerSpec = {
   sub: string;
   kind: "students" | "employers";
   rows: DrawerRow[];
-  /** A station's list also has "Waiting here": the ones who have not reached the next stop. */
+  /** A station's list also has "Still at this step": the ones who have not reached the next stop. */
   waitingIds?: Set<string>;
   filename: string;
 };
@@ -108,7 +108,7 @@ function DrawerBody({ spec: full, canNudge, onToast: pageToast }: { spec: Drawer
   }, [full, tab, q]);
   // The header counts the tab (not the search), in words that match it.
   const tabCount = tab === "wait" && full.waitingIds ? full.waitingIds.size : full.rows.length;
-  const tabLabel = full.waitingIds ? (tab === "wait" ? "waiting here" : "reached this point") : full.sub.replace(/^[\d,]+\s/, "");
+  const tabLabel = full.waitingIds ? (tab === "wait" ? "still at this step" : "reached this step (some have moved on)") : full.sub.replace(/^[\d,]+\s/, "");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(PAGE);
   // Reason and Feedback only when some row has one (a completed meeting has no reason, a withdrawn one no feedback).
@@ -217,8 +217,8 @@ function DrawerBody({ spec: full, canNudge, onToast: pageToast }: { spec: Drawer
           <div role="group" aria-label="Which people" className="relative mt-4 inline-flex rounded-full bg-white/10 p-1">
             {(
               [
-                ["wait", "Waiting here", full.waitingIds.size],
-                ["all", "Everyone", full.rows.length],
+                ["wait", "Still at this step", full.waitingIds.size],
+                ["all", "Reached this step", full.rows.length],
               ] as const
             ).map(([k, l, c]) => (
               <button

@@ -185,7 +185,7 @@ export function DashboardBoardView({
       }
       const noun = kind === "employers" ? (rows.length === 1 ? "company" : "companies") : list.kind === "offers" ? (rows.length === 1 ? "offer" : "offers") : list.kind === "meetings" ? (rows.length === 1 ? "meeting" : "meetings") : rows.length === 1 ? "student" : "students";
       const waitingIds = waiting ? new Set(waiting.ids) : undefined;
-      const sub = waitingIds ? `${fmt(rows.length)} reached, ${fmt(waitingIds.size)} waiting here` : `${fmt(rows.length)} ${noun}`;
+      const sub = waitingIds ? `${fmt(rows.length)} reached, ${fmt(waitingIds.size)} still at this step` : `${fmt(rows.length)} ${noun}`;
       setDrawer({ title, sub, kind, rows, waitingIds, filename: `findtern-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.csv` });
     },
     [ix, offerIx, meetIx, empIx, offersBy, meetsBy, links, data.offers],
