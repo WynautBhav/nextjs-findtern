@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
 
 import { tryPublicOrigin } from "@/lib/origin";
 import { requireCollegeMutation } from "@/lib/college/guard";
 import { driveShareUrl } from "@/lib/college/drive-input";
 import { driveForCollegeAdmin } from "@/lib/college/scope";
 import { generateDriveToken } from "@/lib/college/tokens";
-import { reissueDriveLink } from "@/lib/college/link";
+import { reissueDriveLink, revokeDriveLink } from "@/lib/college/link";
 import { sendAndRecordInvites } from "@/lib/college/drive-invite-send";
 import { invitesToSend } from "@/lib/college/drive-invite";
 import { closeDriveCalls } from "@/lib/college/meetings";
 import { driveDataOpen } from "@/lib/college/serialize";
-import { getDb, schema } from "@/lib/db";
+import { getDb } from "@/lib/db";
 
 /**
  * POST: issue a fresh link for a running drive (the old one stops working), to replace a leaked one. To add a company
@@ -44,11 +43,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (!drive) return NextResponse.json({ error: "Not found" }, { status: 404 });
   // One transaction: the drive goes off and its open calls close with it, so no student accepts one afterwards.
   await getDb().transaction(async (tx) => {
-    await tx
-      .update(schema.collegeDrives)
-      // The link can no longer be shown: drop its key too.
-      .set({ revokedAt: new Date(), linkKey: null, updatedAt: new Date() })
-      .where(eq(schema.collegeDrives.id, drive.id));
+    await revokeDriveLink(tx, drive.id);
     await closeDriveCalls(tx, drive.id);
   });
   return NextResponse.json({ ok: true });

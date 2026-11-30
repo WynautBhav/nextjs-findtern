@@ -45,7 +45,7 @@ test("the page shows the current link only while the drive is open, and only whe
   assert.equal(shownDriveLink({ ...d, tokenHash: generateDriveToken().hash }, "https://app.test", S, NOW), null, "link was reissued without a key");
 });
 
-test("the link key never reaches the browser: only the two routes that write it and the page's derive helper know it", async () => {
+test("the link key never reaches the browser: only the create route and the link helpers that write it and the page's derive helper know it", async () => {
   const { readdirSync, readFileSync } = await import("node:fs");
   const { join } = await import("node:path");
   const SRC = join(import.meta.dirname, "../..");
@@ -58,5 +58,5 @@ test("the link key never reaches the browser: only the two routes that write it 
     }
   };
   walk(SRC);
-  assert.deepEqual(hits.sort(), ["app/api/college/drives/[id]/link/route.ts", "app/api/college/drives/route.ts", "lib/college/drive-link.ts", "lib/college/link.ts", "lib/db/schema.ts"]);
+  assert.deepEqual(hits.sort(), ["app/api/college/drives/route.ts", "lib/college/drive-link.ts", "lib/college/link.ts", "lib/db/schema.ts"]);
 });

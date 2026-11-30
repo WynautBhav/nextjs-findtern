@@ -1,4 +1,4 @@
-import { eq, and, ne } from "drizzle-orm";
+import { eq, and, ne, isNull } from "drizzle-orm";
 
 import type { getDb } from "../db/index.ts";
 import { collegeDriveEmployers, collegeDrives } from "../db/schema.ts";
@@ -32,4 +32,16 @@ export async function reissueDriveLink(
     // sign-in must not put it back under the lock and the drive pricing.
     await tx.delete(collegeDriveEmployers).where(and(eq(collegeDriveEmployers.driveId, driveId), ne(collegeDriveEmployers.status, "exited")));
   });
+}
+
+/**
+ * Close a drive for good. Only the first close counts (B17): a second DELETE, a double click or a retry must not move
+ * `revoked_at` later, because the drive's real end is min(revoked_at, ends_at) in about eight places. The link can no
+ * longer be shown, so its key goes too.
+ */
+export async function revokeDriveLink(tx: Pick<ReturnType<typeof getDb>, "update">, driveId: string, now: Date = new Date()): Promise<void> {
+  await tx
+    .update(collegeDrives)
+    .set({ revokedAt: now, linkKey: null, updatedAt: now })
+    .where(and(eq(collegeDrives.id, driveId), isNull(collegeDrives.revokedAt)));
 }
