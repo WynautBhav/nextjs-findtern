@@ -10,7 +10,8 @@ import { AdminEmpty } from "@/components/admin/panel";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { ADMIN_PILL_PRIMARY, ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { buttonClass } from "@/components/ui/button";
-import { contactQueryTypeLabel, type ContactFile, type ContactMeta, type ContactRole } from "@/lib/admin/contact-meta";
+import { cleanContactBody, contactQueryTypeLabel, shortPageUrl, type ContactFile, type ContactMeta, type ContactRole } from "@/lib/admin/contact-meta";
+import { keepTouchedRows } from "@/lib/admin/inbox-rows";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatNumber, shortDate, shortDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -73,11 +74,14 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
   const [seen, setSeen] = useState(messages);
   const [openId, setOpenId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // Rows read (or unread) in this view stay put, so the Unread filter doesn't drop a message the moment it is opened.
+  // The page remounts this component on a filter or page change (key), which clears them.
+  const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
   if (seen !== messages) {
-    // A new page or filter brings different rows; a selection kept from the
+    // A refresh brings the server's rows; a selection kept from the
     // old ones would let a bulk delete hit messages that are no longer shown.
     setSeen(messages);
-    setRows(messages);
+    setRows(keepTouchedRows(messages, rows, touched));
     setSelected(new Set());
   }
   const paneRef = useRef<HTMLDivElement>(null);
@@ -124,6 +128,7 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
 
   async function setRead(ids: string[], isRead: boolean) {
     if (!(await send("PATCH", ids, isRead))) return;
+    setTouched((t) => new Set([...t, ...ids]));
     setRows((prev) => prev.map((m) => (ids.includes(m.id) ? { ...m, isRead } : m)));
     setSelected(new Set());
     router.refresh();
@@ -137,6 +142,7 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
     });
     if (!ok) return;
     if (!(await send("DELETE", ids))) return;
+    setTouched((t) => new Set([...t].filter((id) => !ids.includes(id))));
     setRows((prev) => prev.filter((m) => !ids.includes(m.id)));
     setSelected(new Set());
     if (openId && ids.includes(openId)) setOpenId(null);
@@ -160,6 +166,7 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
             setError(data?.error ?? "Couldn't mark this message as read.");
             return;
           }
+          setTouched((t) => new Set([...t, m.id]));
           setRows((prev) => prev.map((x) => (x.id === m.id ? { ...x, isRead: true } : x)));
           router.refresh();
         })
@@ -275,7 +282,7 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
                       <span className="nums shrink-0 text-xs text-text-subtle">{when(m.createdAt)}</span>
                     </span>
                     <span className={cn("mt-0.5 block truncate text-sm text-foreground", m.isRead ? "" : "font-medium")}>{m.subject || "No subject"}</span>
-                    <span className="mt-0.5 block truncate text-sm text-text-subtle">{m.meta.body || "(no text)"}</span>
+                    <span className="mt-0.5 block truncate text-sm text-text-subtle">{cleanContactBody(m.meta.body).text || "(no text)"}</span>
                     {qtype || m.meta.files.length ? (
                       <span className="mt-1.5 flex items-center gap-3 text-xs text-text-subtle">
                         {qtype ? (
@@ -347,6 +354,7 @@ function MessageDetail({
   const role = roleLabel(m);
   const qtype = queryTypeLabel(m);
   const name = m.sender?.name ?? m.name;
+  const body = cleanContactBody(m.meta.body);
   const pageHref = m.meta.pageUrl && /^(https?:\/\/|\/)/i.test(m.meta.pageUrl) ? m.meta.pageUrl : null;
   return (
     <article aria-label={`Message from ${name}`} className="space-y-5 p-[var(--admin-pad-panel)]">
@@ -429,10 +437,10 @@ function MessageDetail({
                 <dd className="min-w-0 truncate">
                   {pageHref ? (
                     <a href={pageHref} target="_blank" rel="noreferrer noopener" className="rounded-sm text-brand-700 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring" title={m.meta.pageUrl}>
-                      {m.meta.pageUrl}
+                      {shortPageUrl(m.meta.pageUrl)}
                     </a>
                   ) : (
-                    m.meta.pageUrl
+                    shortPageUrl(m.meta.pageUrl)
                   )}
                 </dd>
               </div>
@@ -454,9 +462,26 @@ function MessageDetail({
         <div className="flex items-end gap-2.5">
           <AdminAvatar name={name} id={m.email} size="sm" className="mb-0.5" />
           <p className="max-w-[min(100%,40rem)] rounded-[1.25rem] rounded-bl-md bg-[color:var(--admin-panel-2)] px-4 py-3 text-[0.9375rem] leading-relaxed whitespace-pre-wrap break-words text-foreground">
-            {m.meta.body || "(no text)"}
+            {body.text || "(no text)"}
           </p>
         </div>
+        {body.links.length ? (
+          <ul className="flex flex-wrap gap-2 pl-10">
+            {body.links.map((l) => (
+              <li key={l.href}>
+                <a
+                  href={l.href}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className={cn("inline-flex min-h-11 items-center gap-2 rounded-full bg-[color:var(--admin-panel-2)] px-4 py-2 text-sm font-medium text-foreground hover:bg-[color:var(--admin-bar-tint)]", FOCUS)}
+                >
+                  <FileText className="size-4 shrink-0" aria-hidden />
+                  {l.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </section>
 
       {m.meta.files.length ? (

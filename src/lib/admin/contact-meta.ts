@@ -257,3 +257,59 @@ export function cleanPageUrl(raw: unknown): string | null {
     return null;
   }
 }
+
+/* ── Display cleaning: the stored text keeps its ids, the screen does not ── */
+
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const UUID_AFTER_NAME = new RegExp(`\\s*\\(${UUID}\\)`, "gi");
+const UUID_ONLY_LINE = new RegExp(`^[\\w ]{1,40}:\\s*${UUID}\\s*$`, "i");
+const CAMPUS_DRIVE_LINE = new RegExp(`^campusDrive:\\s*${UUID}\\s*\\(([^)]*)\\)\\s*$`, "i");
+const OFFER_LETTER_LINE = /^offerLetter:\s*(\S+)\s*$/i;
+const OFFER_LETTER_PATH = new RegExp(`^/api/proposals/${UUID}/offer-letter$`, "i");
+
+export type CleanContactBody = { text: string; links: { label: string; href: string }[] };
+
+/** Same-origin path of our own offer-letter route, or null. Anything else (other hosts, other paths) is never a href. */
+function offerLetterHref(raw: string): string | null {
+  let path = raw.trim();
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      path = new URL(path).pathname;
+    } catch {
+      return null;
+    }
+    // shortcut: any host is accepted because only the path is kept; the link then opens on the admin's own origin.
+  }
+  return OFFER_LETTER_PATH.test(path) ? path : null;
+}
+
+/**
+ * The message body as shown to staff (list preview and reading pane; stored text and search are untouched):
+ * " (uuid)" after a name is dropped, a line whose value is only a uuid is dropped, the campus-drive line keeps just
+ * its hiring fee, and the offer-letter URL becomes a short "Offer letter" link.
+ */
+export function cleanContactBody(body: string): CleanContactBody {
+  const links: CleanContactBody["links"] = [];
+  const lines: string[] = [];
+  for (const line of String(body ?? "").split("\n")) {
+    const letter = OFFER_LETTER_LINE.exec(line.trim());
+    const href = letter ? offerLetterHref(letter[1]) : null;
+    if (href) {
+      links.push({ label: "Offer letter", href });
+      continue;
+    }
+    const drive = CAMPUS_DRIVE_LINE.exec(line.trim());
+    if (drive) {
+      lines.push(`Campus drive: ${drive[1].trim()}`);
+      continue;
+    }
+    if (UUID_ONLY_LINE.test(line.trim())) continue;
+    lines.push(line.replace(UUID_AFTER_NAME, ""));
+  }
+  return { text: lines.join("\n").trim(), links };
+}
+
+/** A page URL with each uuid segment shortened to an ellipsis, for display only; the link keeps the full URL. */
+export function shortPageUrl(url: string): string {
+  return url.replace(new RegExp(UUID, "gi"), "…");
+}

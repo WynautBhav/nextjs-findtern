@@ -4,6 +4,8 @@ import { getDb, schema } from "@/lib/db";
 import { flattenParams, parsePageRequest, searchAny, toPage } from "@/lib/admin/params";
 import { AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel";
 import { Pagination } from "@/components/admin/pagination";
+import { DateRangeForm } from "@/components/admin/date-range-form";
+import { dateRangeConditions } from "@/lib/admin/date-range";
 import { TableToolbar } from "@/components/admin/table-toolbar";
 import { MessagesInbox, type InboxMessage } from "@/components/admin/messages-inbox";
 import { parseContactMessage, QUERY_TYPE_LABEL, QUERY_TYPE_VALUES, ROLE_RULES, type ContactRole } from "@/lib/admin/contact-meta";
@@ -69,6 +71,8 @@ export default async function AdminMessagesPage({
     KIND_SQL[params.kind ?? ""],
     ROLE_SQL.get(params.role ?? ""),
     QTYPE_SQL.get(params.qtype ?? ""),
+    // Both days inclusive, India days (lib/admin/date-range.ts).
+    ...dateRangeConditions(t.createdAt, params),
   ].filter((c): c is SQL => Boolean(c));
   const where = conditions.length ? sql.join(conditions, sql` and `) : undefined;
 
@@ -198,7 +202,7 @@ export default async function AdminMessagesPage({
   }
 
   const page = loaded ? toPage(loaded.rows, loaded.total, req.page, req.perPage) : null;
-  const filtering = Boolean(req.search || params.status || params.kind || params.role || params.qtype);
+  const filtering = Boolean(req.search || params.status || params.kind || params.role || params.qtype || params.from || params.to);
 
   return (
     <div className="space-y-6">
@@ -214,10 +218,14 @@ export default async function AdminMessagesPage({
       />
 
       <Panel>
-        <div className="flex flex-wrap items-center gap-2.5 px-[var(--admin-pad-panel)] pt-[var(--admin-pad-panel)] pb-2">{filters}</div>
+        <div className="flex flex-wrap items-end gap-2.5 px-[var(--admin-pad-panel)] pt-[var(--admin-pad-panel)] pb-2">
+          {filters}
+          <DateRangeForm params={params} />
+        </div>
         {loaded && page ? (
           <>
-            <MessagesInbox messages={page.rows} filtering={filtering} />
+            {/* Keyed by the query, so a filter or page change starts fresh and only a refresh keeps the rows read in this view. */}
+            <MessagesInbox key={JSON.stringify(params)} messages={page.rows} filtering={filtering} />
             <Pagination
               page={page.page}
               pages={page.pages}

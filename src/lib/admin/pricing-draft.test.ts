@@ -11,6 +11,7 @@ import {
   rupeesEq,
   wholeRupeesEq,
   validateActivationFee,
+  validateBonuses,
   validatePlanDraft,
   validateStipends,
 } from "./pricing-draft.ts";
@@ -130,4 +131,12 @@ test("rupeesEq / wholeRupeesEq: equal amounts match, unparsable text only matche
   assert.equal(rupeesEq("abc", "abd"), false);
   assert.equal(wholeRupeesEq("8000", "8000"), true);
   assert.equal(wholeRupeesEq("8000", "80.5"), false);
+});
+
+test("bonus amounts are whole rupees above 0, sent as paise for all three bands", () => {
+  assert.deepEqual(validateBonuses({ standard: "2000", skilled: "2750", assured: "3000" }), { ok: true, bands: { standard: 200000, skilled: 275000, assured: 300000 } });
+  for (const bad of ["", "0", "25.5", "-3", "abc", "100001"]) {
+    const r = validateBonuses({ standard: "2000", skilled: bad, assured: "3000" });
+    assert.ok(!r.ok && r.field === "skilled" && r.message.length > 0, bad);
+  }
 });

@@ -2,10 +2,10 @@ import { rawScore } from "./employer-candidates.ts";
 import { engagementPeriods, uncoveredParts, type Period } from "./employer-timesheets.ts";
 import { addDaysIso } from "./admin/payout-run.ts";
 import { postpaidAnchor } from "./billing-plan.ts";
+import { COMPLETION_BONUS_DEFAULT, type BandId, type CompletionBonusBands } from "./pricing-config.ts";
 
-/** Findtern-paid cash on completion, INR paise, by the score BEFORE the +1. Constants, not settings. */
-export const BONUS_MINOR = { standard: 200000, skilled: 250000, assured: 300000 } as const;
-export type BonusBand = keyof typeof BONUS_MINOR;
+/** Findtern-paid cash on completion, INR paise, by the score BEFORE the +1: the admin-editable `completion_bonus_bands` (callers pass the live bands; these are the defaults). */
+export type BonusBand = BandId;
 
 /** Below 6 standard, 6 up to (not including) 8 skilled, 8 and up assured. */
 export function bonusBand(scoreBefore: number | null): BonusBand {
@@ -19,10 +19,14 @@ export function bonusBand(scoreBefore: number | null): BonusBand {
  * Once a bonus payout exists for the offer (the completion already ran, using the score before the +1), its amount
  * wins over today's score, which has since gone up.
  */
-export function offerBonusMinor(score: number | null, opts: { fullTime: boolean; scheduledMinor?: number | null }): number | null {
+export function offerBonusMinor(
+  score: number | null,
+  opts: { fullTime: boolean; scheduledMinor?: number | null },
+  bands: CompletionBonusBands = COMPLETION_BONUS_DEFAULT,
+): number | null {
   if (opts.scheduledMinor != null && opts.scheduledMinor > 0) return opts.scheduledMinor;
   if (opts.fullTime || score === null || !Number.isFinite(score) || score < 6) return null;
-  return BONUS_MINOR[bonusBand(score)];
+  return bands[bonusBand(score)];
 }
 
 export const bonusDueDate = (todayIst: string) => addDaysIso(todayIst, 7);
@@ -33,11 +37,11 @@ export function completionBonusPlan(i: {
   fullTime: boolean;
   ended: boolean;
   extra: Record<string, unknown>;
-}): { bandId: BonusBand; amountMinor: number; scoreBefore: number | null } | null {
+}, bands: CompletionBonusBands = COMPLETION_BONUS_DEFAULT): { bandId: BonusBand; amountMinor: number; scoreBefore: number | null } | null {
   if (i.alreadyGranted || i.fullTime || i.ended) return null;
   const scoreBefore = rawScore(i.extra);
   const bandId = bonusBand(scoreBefore);
-  return { bandId, amountMinor: BONUS_MINOR[bandId], scoreBefore };
+  return { bandId, amountMinor: bands[bandId], scoreBefore };
 }
 
 /**

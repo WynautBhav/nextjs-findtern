@@ -20,16 +20,19 @@ import {
   rupeesEq,
   toRupees,
   validateActivationFee,
+  validateBonuses,
+  BONUS_LABEL,
   validatePlanDraft,
   validateStipends,
   wholeRupeesEq,
+  type BonusDraft,
   type PlanDraft,
   type StipendDraft,
 } from "@/lib/admin/pricing-draft";
 import { csrfFetch } from "@/lib/client-fetch";
 import { FEE_BANDS, FEE_BAND_LABEL, type FeeBand, type PerHireFeeSetting } from "@/lib/per-hire-fee";
 import { INR_PER_USD, inrMinorToUsdMinor, savingsPercent } from "@/lib/currency";
-import type { StipendBands } from "@/lib/pricing-config";
+import type { CompletionBonusBands, StipendBands } from "@/lib/pricing-config";
 import { formatMoney } from "@/lib/format";
 import type { CmsPlanFeature } from "@/lib/content/types";
 import { cn } from "@/lib/utils";
@@ -71,6 +74,7 @@ const planMachine = createAutosave<PlanDraft>(planDraftEq);
 const feeMachine = createAutosave<string>(rupeesEq);
 const hireFeeMachine = createAutosave<PerHireFeeSetting>((a, b) => FEE_BANDS.every((k) => a[k] === b[k]));
 const stipendMachine = createAutosave<StipendDraft>((a, b) => wholeRupeesEq(a.skilled, b.skilled) && wholeRupeesEq(a.assured, b.assured));
+const bonusMachine = createAutosave<BonusDraft>((a, b) => wholeRupeesEq(a.standard, b.standard) && wholeRupeesEq(a.skilled, b.skilled) && wholeRupeesEq(a.assured, b.assured));
 const featuredMachine = createAutosave<string | null>((a, b) => a === b);
 const subscriptionMachine = createAutosave<SubscriptionDraft>(subscriptionDraftEq);
 const upfrontMachine = createAutosave<UpfrontDiscountDraft>(upfrontDraftEq);
@@ -98,6 +102,7 @@ export function AdminPricingEditor({
   activationFeeMinor,
   perHireFee,
   stipendBands,
+  completionBonus,
   subscription,
   mayEditSubscription = false,
   upfrontDiscount,
@@ -106,6 +111,7 @@ export function AdminPricingEditor({
   activationFeeMinor: number;
   perHireFee: PerHireFeeSetting;
   stipendBands: StipendBands;
+  completionBonus: CompletionBonusBands;
   /** Findtern Pro as saved; the block is hidden when absent. */
   subscription?: SubscriptionConfig;
   /** Saving it needs the Accounts permission on top of this page's; without it the block is read-only. */
@@ -152,6 +158,7 @@ export function AdminPricingEditor({
       <PerHireFeePanel initial={perHireFee} />
       {upfrontDiscount ? <UpfrontDiscountPanel initial={upfrontDiscount} /> : null}
       <StipendPanel initial={stipendBands} />
+      <BonusPanel initial={completionBonus} />
       {subscription ? <SubscriptionPanel initial={subscription} editable={mayEditSubscription} /> : null}
 
       {plans.length === 0 ? (
@@ -520,6 +527,79 @@ function StipendPanel({ initial }: { initial: StipendBands }) {
           <SaveNowButton enabled={auto.state.sending === null && auto.status === "pending"} />
         </div>
         {bad ? <p id="stipend-error" role="alert" className="text-sm text-danger">{bad.message}</p> : null}
+        <AutosaveStatus auto={auto} />
+      </form>
+    </Panel>
+  );
+}
+
+/**
+ * The Findtern-paid completion bonus per score band, typed in whole rupees and sent as paise. The offer page
+ * shows it from a score of 6; below 6 it is still paid at completion but not promised on the offer.
+ */
+function BonusPanel({ initial }: { initial: CompletionBonusBands }) {
+  const router = useRouter();
+  const auto = useAutosave(
+    bonusMachine,
+    { standard: toRupees(initial.standard), skilled: toRupees(initial.skilled), assured: toRupees(initial.assured) },
+    async (d) => {
+      const r = validateBonuses(d);
+      return r.ok ? send("PUT", { completionBonusBands: r.bands }) : { ok: false, error: r.message };
+    },
+    () => router.refresh(),
+  );
+  const draft = auto.state.draft;
+  const check = validateBonuses(draft);
+  const bad = auto.status === "invalid" && !check.ok ? check : null;
+
+  return (
+    <Panel>
+      <PanelHeader
+        title="Completion bonus"
+        description="Paid by Findtern when an internship completes. Below 6 isn't shown on the offer."
+        icon={IndianRupee}
+      />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          auto.flush();
+        }}
+        noValidate
+        className="space-y-4 px-5 py-4"
+      >
+        <ul className="divide-y divide-[color:var(--admin-rule)]">
+          {(["standard", "skilled", "assured"] as const).map((band) => {
+            const id = `bonus-${band}`;
+            return (
+              <li key={band} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+                <label htmlFor={id} className="text-sm font-medium text-ink-800">
+                  {BONUS_LABEL[band]}
+                  <span className="block text-xs font-normal text-text-subtle">{FEE_BAND_LABEL[band].plan}, in whole rupees</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-ink-600" aria-hidden>₹</span>
+                  <input
+                    id={id}
+                    inputMode="numeric"
+                    value={draft[band]}
+                    onChange={(e) => {
+                      const next = { ...draft, [band]: e.target.value.replace(/\D/g, "") };
+                      const c = validateBonuses(next);
+                      auto.edit(next, c.ok ? null : c.message);
+                    }}
+                    aria-invalid={bad?.field === band ? true : undefined}
+                    aria-describedby={bad?.field === band ? "bonus-error" : undefined}
+                    className={cn(inputClass, "mt-0 w-36")}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="flex justify-end border-t border-[color:var(--admin-rule)] pt-4">
+          <SaveNowButton enabled={auto.state.sending === null && auto.status === "pending"} />
+        </div>
+        {bad ? <p id="bonus-error" role="alert" className="text-sm text-danger">{bad.message}</p> : null}
         <AutosaveStatus auto={auto} />
       </form>
     </Panel>

@@ -18,16 +18,16 @@ import type { UpfrontDiscount } from "@/lib/upfront-discount";
 import type { SubscriptionConfig } from "@/lib/employer-subscription";
 import type { PerHireFeeSetting } from "@/lib/per-hire-fee";
 import { singleFeatured } from "@/lib/pricing-featured";
-import { INTERN_STIPEND_KEY, parseStipendBands, type StipendBands } from "@/lib/pricing-config";
+import { COMPLETION_BONUS_KEY, INTERN_STIPEND_KEY, parseCompletionBonusBands, parseStipendBands, type CompletionBonusBands, type StipendBands } from "@/lib/pricing-config";
 
 export const metadata: Metadata = {
   title: "Pricing & Fees | Admin",
   robots: { index: false, follow: false },
 };
 
-async function loadPricing(): Promise<{ plans: EditablePlan[]; activationFeeMinor: number; perHireFee: PerHireFeeSetting; stipendBands: StipendBands; subscription: SubscriptionConfig; upfrontDiscount: UpfrontDiscount } | null> {
+async function loadPricing(): Promise<{ plans: EditablePlan[]; activationFeeMinor: number; perHireFee: PerHireFeeSetting; stipendBands: StipendBands; completionBonus: CompletionBonusBands; subscription: SubscriptionConfig; upfrontDiscount: UpfrontDiscount } | null> {
   try {
-    const [rows, activationFeeMinor, perHireFee, stipendRaw, subscription, upfrontDiscount] = await Promise.all([
+    const [rows, activationFeeMinor, perHireFee, stipendRaw, bonusRaw, subscription, upfrontDiscount] = await Promise.all([
       getDb()
         .select()
         .from(schema.pricingPlans)
@@ -36,6 +36,7 @@ async function loadPricing(): Promise<{ plans: EditablePlan[]; activationFeeMino
       getInternActivationFeeMinor(),
       getPerHireFeeSetting(),
       getSetting(INTERN_STIPEND_KEY),
+      getSetting(COMPLETION_BONUS_KEY),
       getEmployerSubscriptionConfig(),
       getUpfrontDiscount(),
     ]);
@@ -45,6 +46,7 @@ async function loadPricing(): Promise<{ plans: EditablePlan[]; activationFeeMino
       perHireFee,
       subscription,
       stipendBands: parseStipendBands(stipendRaw),
+      completionBonus: parseCompletionBonusBands(bonusRaw),
       // More than one row can be flagged (old writes, the seed, two saves at once): show the
       // most recently updated one as the choice, the way the next save will settle it.
       plans: singleFeatured(rows).map((r) => ({
@@ -212,7 +214,7 @@ export default async function AdminSettingsPage({ searchParams }: { searchParams
       {pricing && !mayEdit ? (
         <p className="text-sm text-text-subtle">Editing prices needs the Accounts permission (transactions:write).</p>
       ) : pricing ? (
-        <AdminPricingEditor plans={pricing.plans} activationFeeMinor={pricing.activationFeeMinor} perHireFee={pricing.perHireFee} stipendBands={pricing.stipendBands} subscription={pricing.subscription} mayEditSubscription={mayEditSubscription} upfrontDiscount={pricing.upfrontDiscount} />
+        <AdminPricingEditor plans={pricing.plans} activationFeeMinor={pricing.activationFeeMinor} perHireFee={pricing.perHireFee} stipendBands={pricing.stipendBands} completionBonus={pricing.completionBonus} subscription={pricing.subscription} mayEditSubscription={mayEditSubscription} upfrontDiscount={pricing.upfrontDiscount} />
       ) : (
         <Panel>
           <AdminLoadError what="the rate card" retryHref="/admin/settings" />

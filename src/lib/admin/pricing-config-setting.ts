@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FEE_BAND_LABEL } from "../per-hire-fee.ts";
 import {
   BAND_IDS,
+  MAX_BONUS_MINOR,
   MAX_MINOR,
   parseStipendBands,
   validatePricingConfig,
@@ -42,6 +43,32 @@ export const stipendBandsSchema = z.strictObject(
 );
 
 export const stipendBodySchema = z.strictObject({ internStipendBands: stipendBandsSchema }, { message: "Invalid input" });
+
+const bonusAmount = (what: string) =>
+  z
+    .number({ message: `${what} must be a number.` })
+    .int(`${what} must be a whole number of paise.`)
+    .min(1, `${what} must be more than 0.`)
+    .max(MAX_BONUS_MINOR, `${what} is too large.`);
+
+/** The admin PUT body for the completion bonus: `{ completionBonusBands: { standard, skilled, assured } }`, INR paise, all three required. */
+export const completionBonusBodySchema = z.strictObject(
+  {
+    completionBonusBands: z.strictObject(
+      {
+        standard: bonusAmount("The bonus below a score of 6"),
+        skilled: bonusAmount("The bonus for 6 to under 8"),
+        assured: bonusAmount("The bonus for 8 and up"),
+      },
+      { message: "Send all three bands: standard, skilled and assured." },
+    ),
+  },
+  { message: "Invalid input" },
+);
+
+export function isCompletionBonusBody(body: unknown): boolean {
+  return Boolean(body) && typeof body === "object" && !Array.isArray(body) && "completionBonusBands" in (body as object);
+}
 
 /** True when the body is the stipend shape (so the route picks this schema over the others). */
 export function isStipendBody(body: unknown): boolean {

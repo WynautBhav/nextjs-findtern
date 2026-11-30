@@ -79,3 +79,21 @@ test("offer page: a scheduled bonus wins over today's higher score", () => {
   assert.equal(offerBonusMinor(null, { fullTime: false, scheduledMinor: 200000 }), 200000);
   assert.equal(offerBonusMinor(8, { fullTime: false, scheduledMinor: null }), 300000);
 });
+
+const EDITED = { standard: 150000, skilled: 275000, assured: 400000 };
+
+test("a completion pays the edited amount for its band, below 6 included", () => {
+  const p = (score: number | null) => completionBonusPlan({ alreadyGranted: false, fullTime: false, ended: false, extra: score === null ? {} : { findternScore: score } }, EDITED);
+  assert.equal(p(5)?.amountMinor, 150000);
+  assert.equal(p(null)?.amountMinor, 150000);
+  assert.equal(p(7)?.amountMinor, 275000);
+  assert.equal(p(9)?.amountMinor, 400000);
+});
+
+test("the offer promises the edited amount from 6 up and still nothing below 6", () => {
+  assert.equal(offerBonusMinor(6, { fullTime: false }, EDITED), 275000);
+  assert.equal(offerBonusMinor(8, { fullTime: false }, EDITED), 400000);
+  assert.equal(offerBonusMinor(5.9, { fullTime: false }, EDITED), null);
+  assert.equal(offerBonusMinor(null, { fullTime: false }, EDITED), null);
+  assert.equal(offerBonusMinor(9, { fullTime: true }, EDITED), null);
+});

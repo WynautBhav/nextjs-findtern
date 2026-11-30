@@ -3,12 +3,14 @@ import { test } from "node:test";
 
 import { CONTACT_TYPES } from "../contact-types.ts";
 import {
+  cleanContactBody,
   cleanPageUrl,
   contactQueryTypeLabel,
   contactRoleOf,
   filesInText,
   formatSupportMessage,
   parseContactMessage,
+  shortPageUrl,
   QUERY_TYPE_LABEL,
   QUERY_TYPE_VALUES,
   ROLE_RULES,
@@ -153,4 +155,48 @@ test("query type filter values: each type matches itself, hiring also the legacy
   assert.deepEqual(QUERY_TYPE_VALUES.hiring, ["hiring", "employer"]);
   assert.deepEqual(QUERY_TYPE_VALUES.college, ["college"]);
   for (const type of CONTACT_TYPES) for (const v of QUERY_TYPE_VALUES[type]) assert.equal(contactQueryTypeLabel(v, null), QUERY_TYPE_LABEL[type]);
+});
+
+const OFFER_SAMPLE =
+  "employer: Kesar & Co. Home (7b4e4549-8888-4fb9-97e1-add4b4c7a936)\ncandidate: Kunal Trivedi (e5f6bdee-a321-4136-92ff-2030be6ca672)\ncandidateEmail: qa.narmada.s06@example.edu\nproposal: f9503b05-2547-4a16-b72a-b88679513b96\njobTitle: dvsd\njobMode: remote\ntimezone: Asia/Kolkata\nshift: 09:00 - 18:00\nannualCtc: INR 6000000\ncampusDrive: 0daeb2d0-b2ef-496f-bb76-7b9bac25175b (hiring fee 1%)\nofferLetter: https://findtern.vercel.app/api/proposals/f9503b05-2547-4a16-b72a-b88679513b96/offer-letter";
+
+test("an offer message loses its ids, keeps its facts, and offers the letter as a link", () => {
+  const c = cleanContactBody(parseContactMessage(OFFER_SAMPLE, "hiring").body);
+  assert.equal(
+    c.text,
+    "employer: Kesar & Co. Home\ncandidate: Kunal Trivedi\ncandidateEmail: qa.narmada.s06@example.edu\njobTitle: dvsd\njobMode: remote\ntimezone: Asia/Kolkata\nshift: 09:00 - 18:00\nannualCtc: INR 6000000\nCampus drive: hiring fee 1%",
+  );
+  assert.deepEqual(c.links, [{ label: "Offer letter", href: "/api/proposals/f9503b05-2547-4a16-b72a-b88679513b96/offer-letter" }]);
+  assert.doesNotMatch(c.text, /[0-9a-f]{8}-[0-9a-f]{4}/);
+});
+
+test("an in-app report body loses the ids after names and keeps the rest", () => {
+  const report =
+    "kind: report\nuserType: employer\nuserId: a453151f-5769-46fd-958e-9993930113e2\npageUrl: /employer/projects/b5c679ee-1193-4c61-9c92-02b415dc0e62\ntopic: takedown\nmessage:\nProject: interns (b5c679ee-1193-4c61-9c92-02b415dc0e62)\nCompany: Amazon (a453151f-5769-46fd-958e-9993930113e2)\nReason on record: my choice";
+  const meta = parseContactMessage(report, null);
+  assert.equal(cleanContactBody(meta.body).text, "Project: interns\nCompany: Amazon\nReason on record: my choice");
+  assert.deepEqual(cleanContactBody(meta.body).links, []);
+  // Sender linking reads the parsed id, which the display cleaner never touches.
+  assert.equal(meta.userId, "a453151f-5769-46fd-958e-9993930113e2");
+  assert.match(meta.body, /b5c679ee-1193-4c61-9c92-02b415dc0e62/);
+});
+
+test("the cleaner leaves plain text alone, and never turns an unsafe link into a href", () => {
+  assert.equal(cleanContactBody("Hi, my id is not here (thanks)").text, "Hi, my id is not here (thanks)");
+  assert.equal(cleanContactBody("").text, "");
+  for (const bad of ["offerLetter: javascript:alert(1)", "offerLetter: /api/proposals/../x/offer-letter"]) {
+    assert.deepEqual(cleanContactBody(bad).links, [], bad);
+    assert.equal(cleanContactBody(bad).text, bad, "an unusable link stays as text");
+  }
+});
+
+test("the offer-letter link keeps only the path, so another host in the text can never be the destination", () => {
+  const c = cleanContactBody("offerLetter: https://evil.example/api/proposals/f9503b05-2547-4a16-b72a-b88679513b96/offer-letter");
+  assert.deepEqual(c.links, [{ label: "Offer letter", href: "/api/proposals/f9503b05-2547-4a16-b72a-b88679513b96/offer-letter" }]);
+});
+
+test("a page URL shows without uuid segments", () => {
+  assert.equal(shortPageUrl("/employer/projects/b5c679ee-1193-4c61-9c92-02b415dc0e62"), "/employer/projects/\u2026");
+  assert.equal(shortPageUrl("https://findtern.in/admin/interns/e5f6bdee-a321-4136-92ff-2030be6ca672?tab=x"), "https://findtern.in/admin/interns/\u2026?tab=x");
+  assert.equal(shortPageUrl("/contact"), "/contact");
 });
