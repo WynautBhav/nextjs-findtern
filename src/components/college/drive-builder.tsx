@@ -7,6 +7,7 @@ import { Download, FileUp, Search } from "lucide-react";
 import { handPicksThatFit, normDegree } from "@/lib/college/eligibility";
 import { driveReach } from "@/lib/college/drive-reach";
 import { driveMiss, type DriveMiss } from "@/lib/college/drive-miss";
+import { cutoffProblem } from "@/lib/college/cutoff-input";
 import { DriveReachView } from "./drive-reach-view";
 import { fromLocalInput } from "@/lib/college/ist";
 import { cgpaText } from "@/lib/college/master-row";
@@ -120,6 +121,9 @@ export function DriveBuilder({
       return { ...next, includeUserIds: handPicksThatFit(students, { collegeId, kind: next.kind, eligibility: eligibilityOf(next), includeUserIds: next.includeUserIds, excludeUserIds: next.excludeUserIds }) };
     });
 
+  // A cut-off box that is not a number says so (B20) and blocks Save, instead of silently meaning "no rule".
+  const cgpaProblem = cutoffProblem(d.minCgpa, "CGPA");
+  const scoreProblem = cutoffProblem(d.minScore, "score");
   const rules = useMemo(() => ({ collegeId, kind: d.kind, eligibility: eligibilityOf(d), includeUserIds: d.includeUserIds, excludeUserIds: d.excludeUserIds }), [d, collegeId]);
 
   const split = useMemo(() => {
@@ -169,6 +173,11 @@ export function DriveBuilder({
       setAudienceError(true);
       setError("Pick Tech or Non-tech.");
       document.getElementById("audience-tech")?.focus();
+      return;
+    }
+    if (cgpaProblem || scoreProblem) {
+      setError(cgpaProblem ?? scoreProblem);
+      document.getElementById(cgpaProblem ? "min-cgpa" : "min-score")?.focus();
       return;
     }
     const invited = (d.invitedEmployers ?? []).filter((r) => r.company.trim() || r.email.trim() || (r.name ?? "").trim() || !isBlankPhone(r.phone));
@@ -316,13 +325,13 @@ export function DriveBuilder({
         <div className="grid gap-5 px-5 py-5 md:grid-cols-2">
           <label className="block">
             <span className="text-sm font-medium text-ink-800">Minimum CGPA</span>
-            <input inputMode="decimal" className={cn(field, "mt-1.5")} value={d.minCgpa} onChange={(e) => setFilter("minCgpa", e.target.value)} placeholder="Any" />
-            <span className="mt-1 block text-xs text-text-subtle">Students who reported a percentage, not a CGPA, are left out unless you add them by hand.</span>
+            <input id="min-cgpa" inputMode="decimal" className={cn(field, "mt-1.5")} value={d.minCgpa} onChange={(e) => setFilter("minCgpa", e.target.value)} placeholder="Any" aria-invalid={cgpaProblem ? true : undefined} aria-describedby="min-cgpa-hint" />
+            <span id="min-cgpa-hint" className={cn("mt-1 block text-xs", cgpaProblem ? "font-medium text-danger" : "text-text-subtle")}>{cgpaProblem ?? "Students who reported a percentage, not a CGPA, are left out unless you add them by hand."}</span>
           </label>
           <label className="block">
             <span className="text-sm font-medium text-ink-800">Minimum Findtern score</span>
-            <input inputMode="decimal" className={cn(field, "mt-1.5")} value={d.minScore} onChange={(e) => setFilter("minScore", e.target.value)} placeholder="Any" />
-            <span className="mt-1 block text-xs text-text-subtle">Out of 10, from the AI interview. No interview means no score.</span>
+            <input id="min-score" inputMode="decimal" className={cn(field, "mt-1.5")} value={d.minScore} onChange={(e) => setFilter("minScore", e.target.value)} placeholder="Any" aria-invalid={scoreProblem ? true : undefined} aria-describedby="min-score-hint" />
+            <span id="min-score-hint" className={cn("mt-1 block text-xs", scoreProblem ? "font-medium text-danger" : "text-text-subtle")}>{scoreProblem ?? "Out of 10, from the AI interview. No interview means no score."}</span>
           </label>
 
           <fieldset>
