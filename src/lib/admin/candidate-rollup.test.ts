@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { candidateBucketCounts, candidateRollup } from "./candidate-rollup.ts";
+import { candidateBucketTotals, candidateRollup } from "./candidate-rollup.ts";
 
 const ft = { fullTimeOffer: { annualCtc: 600000 } };
 const p = (id: string, status: string, over: Record<string, unknown> = {}) => ({
@@ -34,7 +34,7 @@ test("candidate rollup: two candidates keep separate type counts", () => {
   assert.deepEqual([two.received, two.internship, two.fullTime], [2, 0, 2]);
 });
 
-test("status chips count candidates with at least one offer in that outcome, not offers", () => {
+test("tiles add up offers per outcome over the candidates shown, so each tile is its column's total", () => {
   const out = candidateRollup([
     ...rows,
     p("d", "sent", { internId: "i2" }),
@@ -44,6 +44,9 @@ test("status chips count candidates with at least one offer in that outcome, not
   ]);
   const one = out.find((c) => c.internId === "i1")!;
   assert.deepEqual(one.buckets, { pending: 1, accepted: 1, hired: 0, rejected: 1, withdrawn: 0, expired: 0 });
-  // i1 and i2 both have pending offers (i2 has two): 2 candidates.
-  assert.deepEqual(candidateBucketCounts(out), { pending: 2, accepted: 1, hired: 1, rejected: 1, withdrawn: 1, expired: 0 });
+  // i1 has one pending offer and i2 has two: 3 offers, not 2 candidates.
+  const totals = candidateBucketTotals(out);
+  assert.deepEqual(totals, { pending: 3, accepted: 1, hired: 1, rejected: 1, withdrawn: 1, expired: 0 });
+  // The six outcomes add up to Total sent (every offer once).
+  assert.equal(Object.values(totals).reduce((a, b) => a + b, 0), out.reduce((a, c) => a + c.received, 0));
 });

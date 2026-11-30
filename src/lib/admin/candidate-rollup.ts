@@ -14,7 +14,7 @@ export type CandidateRollup = {
   open: number;
   companies: string[];
   last: Date | null;
-  /** Offers per pipeline outcome (the Proposals tab's cards), so the status chips and their columns use its one rule. */
+  /** Offers per pipeline outcome (the Proposals tab's cards), so the tiles and the status columns use its one rule. */
   buckets: Record<PipelineBucket, number>;
 };
 
@@ -54,7 +54,7 @@ export function candidateRollup(proposals: Source[]): CandidateRollup[] {
   return [...byIntern.values()];
 }
 
-/** The By candidate status chips: candidates with at least one offer in each outcome, counted over the rows given. */
-export function candidateBucketCounts(rows: readonly CandidateRollup[]): Record<PipelineBucket, number> {
-  return Object.fromEntries(PIPELINE_BUCKETS.map((b) => [b, rows.filter((r) => r.buckets[b] > 0).length])) as Record<PipelineBucket, number>;
+/** The By candidate tiles: offers per outcome over the candidates shown, so each tile is the total of its column. */
+export function candidateBucketTotals(rows: readonly CandidateRollup[]): Record<PipelineBucket, number> {
+  return Object.fromEntries(PIPELINE_BUCKETS.map((b) => [b, rows.reduce((n, r) => n + r.buckets[b], 0)])) as Record<PipelineBucket, number>;
 }

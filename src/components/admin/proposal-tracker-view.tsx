@@ -3,16 +3,14 @@ import Link from "next/link";
 import { isHiredProposal } from "@/lib/hire-status";
 import { AdminTabs } from "@/components/admin/admin-tabs";
 import { DataTable, IdentityCell, parseSort } from "@/components/admin/data-table";
-import { ProposalRecords, type PipelineItem } from "@/components/admin/proposal-pipeline-records";
+import { OutcomeCards, ProposalRecords, type PipelineItem } from "@/components/admin/proposal-pipeline-records";
 import { StatusBadge } from "@/components/admin/status-badge";
 import type { ToolbarFilter } from "@/components/admin/table-toolbar";
 import { toQueryString } from "@/lib/admin/params";
 import { daysSince } from "@/lib/admin/ai-interview-expiry";
 import { NO_WITHDRAW_REASON } from "@/lib/proposal-withdrawal";
-import { candidateBucketCounts, candidateRollup } from "@/lib/admin/candidate-rollup";
+import { candidateBucketTotals, candidateRollup } from "@/lib/admin/candidate-rollup";
 import { PIPELINE_BUCKETS, PIPELINE_LABEL, parsePipelineStatus, type PipelineBucket } from "@/lib/admin/proposal-pipeline";
-import { BUCKET_TONE } from "@/lib/admin/proposal-drawer-data";
-import { TONE_CLASS } from "@/components/admin/status-badge";
 import { CandidateOffersButton } from "@/app/admin/projects/project-offers-dialog";
 import { EXPIRED_REASONS, HEADLINE_REASONS, expiredCounts, filterExpired, headlineCount, matchesSearch, offerFacts, paginate, sortBy, type ExpiredRow } from "@/lib/admin/tracker";
 import { EXPIRY_LABEL, type ExpiryReason } from "@/lib/proposal-expiry";
@@ -42,6 +40,7 @@ const BASE = "/admin/proposal-tracker";
 const nameOf = (r: { internFirstName: string | null; internLastName: string | null; internEmail: string | null }) =>
   `${r.internFirstName ?? ""} ${r.internLastName ?? ""}`.trim() || r.internEmail || "Candidate";
 const time = (d: Date | null) => (d ? d.getTime() : null);
+const isBucket = (k: string): k is PipelineBucket => (PIPELINE_BUCKETS as readonly string[]).includes(k);
 
 export function ProposalTrackerView({
   tab,
@@ -214,43 +213,26 @@ function CandidatesTab({
     ...basePickers,
     { key: "guarantee", label: "Guarantee", allLabel: "Any guarantee", options: [{ value: "ended", label: "Not eligible" }] },
   ];
-  // Search and guarantee first, then the status chip: each chip's number is the candidates it shows.
+  // Search and guarantee first, then the outcome card. The cards count offers over those candidates (the same seven cards
+  // as Proposals), so each card is the total of its column below; a pressed card keeps candidates with such an offer.
   const searched = candidateRollup(proposals).filter((c) => matchesSearch([c.name, c.email, c.phone, ...c.companies], search) && (params.guarantee !== "ended" || noGuarantee.has(c.internId)));
   const outcome = parsePipelineStatus(params.outcome);
-  const counts = candidateBucketCounts(searched);
+  const totals = candidateBucketTotals(searched);
   const rows = outcome ? searched.filter((c) => c.buckets[outcome] > 0) : searched;
-  const sort = parseSort(params, ["name", "received", "internship", "fullTime", "won", "last", "outcome"] as const, { key: "received", dir: "desc" });
-  const sorted = sortBy(rows, (r) => (sort.key === "name" ? r.name.toLowerCase() : sort.key === "last" ? time(r.last) : sort.key === "outcome" ? (outcome ? r.buckets[outcome] : r.received) : r[sort.key]), sort.dir);
+  const sort = parseSort(params, ["name", "received", "internship", "fullTime", "last", ...PIPELINE_BUCKETS] as const, { key: outcome || "received", dir: "desc" });
+  const sorted = sortBy(rows, (r) => (sort.key === "name" ? r.name.toLowerCase() : sort.key === "last" ? time(r.last) : isBucket(sort.key) ? r.buckets[sort.key] : r[sort.key]), sort.dir);
   const pg = paginate(sorted, page, perPage);
-  const chipHref = (b: PipelineBucket | "") => `${BASE}${toQueryString({ ...params, tab: "candidates", outcome: b, page: "", sort: sort.key === "outcome" && !b ? "" : params.sort ?? "" })}`;
-  const chips: { key: PipelineBucket | ""; label: string; n: number }[] = [
-    { key: "", label: "All", n: searched.length },
-    ...PIPELINE_BUCKETS.map((b) => ({ key: b, label: PIPELINE_LABEL[b], n: counts[b] })),
-  ];
+  const keep = ["from", "to", "company", "intern", "tz", "q", "guarantee", "per"].filter((k) => params[k]);
 
   return (
-    <div className="space-y-3">
-      <nav aria-label="Candidates by offer status" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-        {chips.map((c) => {
-          const on = outcome === c.key;
-          return (
-            <Link
-              key={c.key || "all"}
-              href={chipHref(c.key)}
-              aria-current={on ? "page" : undefined}
-              data-testid={`candidate-outcome-${c.key || "all"}`}
-              className={cn(
-                "inline-flex min-h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11",
-                on ? "bg-[color:var(--admin-tile)] text-[color:var(--admin-tile-ink)]" : "bg-[color:var(--admin-panel)] text-foreground hover:bg-[color:var(--admin-panel-2)]",
-              )}
-            >
-              {c.key ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_CLASS[BUCKET_TONE[c.key]].dot)} /> : null}
-              {c.label}
-              <span className={cn("nums", on ? "opacity-80" : "text-text-subtle")}>{formatNumber(c.n)}</span>
-            </Link>
-          );
-        })}
-      </nav>
+    <div className="space-y-4">
+      <OutcomeCards
+        name="outcome"
+        active={outcome}
+        total={searched.reduce((n, c) => n + c.received, 0)}
+        counts={totals}
+        hidden={{ tab: "candidates", ...Object.fromEntries(keep.map((k) => [k, params[k]])) }}
+      />
       <DataTable
         basePath={BASE}
         params={params}
@@ -281,13 +263,16 @@ function CandidatesTab({
             ? [{ header: "Proposals", cell: (c: (typeof rows)[number]) => <CandidateOffersButton internId={c.internId} candidateName={c.name} initialFilter={outcome || "all"} canPdf={offersAccess.canPdf} /> }]
             : []),
           { header: "Phone", cell: (c) => <span className="nums whitespace-nowrap">{c.phone ?? "-"}</span> },
-          ...(outcome ? [{ header: PIPELINE_LABEL[outcome], sort: "outcome", align: "right" as const, cell: (c: (typeof rows)[number]) => <span className="font-medium text-foreground">{c.buckets[outcome]}</span> }] : []),
           { header: "Received", sort: "received", align: "right", cell: (c) => c.received },
           { header: "Internship", sort: "internship", align: "right", cell: (c) => c.internship },
           { header: "Full-time", sort: "fullTime", align: "right", cell: (c) => c.fullTime },
-          { header: "Accepted or hired", sort: "won", align: "right", cell: (c) => c.won },
-          { header: "Declined", align: "right", cell: (c) => c.lost },
-          { header: "Open", align: "right", cell: (c) => c.open },
+          // One column per outcome card; the pressed card's column is in bold.
+          ...PIPELINE_BUCKETS.map((b) => ({
+            header: PIPELINE_LABEL[b],
+            sort: b,
+            align: "right" as const,
+            cell: (c: (typeof rows)[number]) => <span className={cn("nums", b === outcome ? "font-semibold text-foreground" : c.buckets[b] ? undefined : "text-text-subtle")}>{c.buckets[b]}</span>,
+          })),
           {
             header: "Guarantee",
             cell: (c) => {

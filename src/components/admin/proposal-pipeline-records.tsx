@@ -92,10 +92,6 @@ export function ProposalRecords({
 
   // The cards are one GET form: each is a real button that sets `status` (the pressed one clears it), keeping every other filter.
   const keep = ["from", "to", "company", "intern", "tz", "q", "sort", "dir", "per", "type", "heat"].filter((k) => params[k]);
-  const cards: { key: PipelineBucket | ""; label: string; hint: string; n: number }[] = [
-    { key: "", label: "Total sent", hint: PIPELINE_HINT.all, n: view.total },
-    ...PIPELINE_BUCKETS.map((b) => ({ key: b, label: PIPELINE_LABEL[b], hint: PIPELINE_HINT[b], n: view.counts[b] })),
-  ];
   const typeHref = (t: string) => `${BASE}${toQueryString({ ...params, type: t, page: "" })}`;
   const segments = [{ key: "", label: "All", n: byType.counts.all }, ...PIPELINE_TYPES.map((t) => ({ key: t as string, label: PIPELINE_TYPE_LABEL[t], n: byType.counts[t] }))];
 
@@ -123,40 +119,7 @@ export function ProposalRecords({
         })}
       </nav>
 
-      <form method="get" action={BASE} aria-label="Filter by outcome">
-        {keep.map((k) => (
-          <input key={k} type="hidden" name={k} value={params[k]} />
-        ))}
-        <div className="grid grid-cols-2 gap-[var(--admin-gap)] sm:grid-cols-4 xl:grid-cols-7">
-          {cards.map((c) => {
-            const on = status === c.key;
-            return (
-              <button
-                key={c.key || "all"}
-                type="submit"
-                name="status"
-                value={on && c.key ? "" : c.key}
-                aria-pressed={on}
-                data-testid={`pipeline-card-${c.key || "all"}`}
-                className={cn(
-                  "flex min-w-0 flex-col items-start rounded-[var(--radius-admin-card)] p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring xl:p-[var(--admin-pad-panel)]",
-                  c.key === "" && "col-span-2 xl:col-span-1",
-                  on
-                    ? "bg-[color:var(--admin-tile)] text-[color:var(--admin-tile-ink)]"
-                    : "border border-[color:var(--admin-panel-edge)] bg-[color:var(--admin-panel)] shadow-[var(--admin-shadow)] hover:bg-[color:var(--admin-panel-2)]",
-                )}
-              >
-                <span className={cn("flex items-center gap-2 text-sm font-medium", on ? "text-[color:var(--admin-tile-ink)]" : "text-text-subtle")}>
-                  {c.key ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_CLASS[BUCKET_TONE[c.key]].dot)} /> : null}
-                  {c.label}
-                </span>
-                <span className={cn(statValueClass(false, on), "mt-3 text-[2rem] sm:text-[2.25rem] xl:text-[2rem] leading-none")}>{formatNumber(c.n)}</span>
-                <span className={cn("mt-2 text-[0.8125rem] leading-snug", on ? "text-[color:var(--admin-tile-ink)]" : "text-text-subtle")}>{c.hint}</span>
-              </button>
-            );
-          })}
-        </div>
-      </form>
+      <OutcomeCards name="status" active={status} total={view.total} counts={view.counts} hidden={Object.fromEntries(keep.map((k) => [k, params[k]]))} />
 
       {/* What heat means sits right above the table; the waiting-on-payment tag (from the badge links) follows it. */}
       <div className="flex flex-col items-start gap-2">
@@ -257,5 +220,64 @@ export function ProposalRecords({
         ]}
       />
     </div>
+  );
+}
+
+/**
+ * The seven outcome cards (Total sent + one per outcome), one GET form: each card is a real button that sets `name` (the
+ * pressed one clears it) and keeps the `hidden` fields. Used by the Proposals view (`status`) and By candidate (`outcome`).
+ */
+export function OutcomeCards({
+  name,
+  active,
+  total,
+  counts,
+  hidden,
+}: {
+  name: string;
+  active: PipelineBucket | "";
+  total: number;
+  counts: Record<PipelineBucket, number>;
+  hidden: Record<string, string>;
+}) {
+  const cards: { key: PipelineBucket | ""; label: string; hint: string; n: number }[] = [
+    { key: "", label: "Total sent", hint: PIPELINE_HINT.all, n: total },
+    ...PIPELINE_BUCKETS.map((b) => ({ key: b, label: PIPELINE_LABEL[b], hint: PIPELINE_HINT[b], n: counts[b] })),
+  ];
+  return (
+    <form method="get" action={BASE} aria-label="Filter by outcome">
+      {Object.entries(hidden).map(([k, v]) => (
+        <input key={k} type="hidden" name={k} value={v} />
+      ))}
+      <div className="grid grid-cols-2 gap-[var(--admin-gap)] sm:grid-cols-4 xl:grid-cols-7">
+        {cards.map((c) => {
+          const on = active === c.key;
+          return (
+            <button
+              key={c.key || "all"}
+              type="submit"
+              name={name}
+              value={on && c.key ? "" : c.key}
+              aria-pressed={on}
+              data-testid={`pipeline-card-${c.key || "all"}`}
+              className={cn(
+                "flex min-w-0 flex-col items-start rounded-[var(--radius-admin-card)] p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring xl:p-[var(--admin-pad-panel)]",
+                c.key === "" && "col-span-2 xl:col-span-1",
+                on
+                  ? "bg-[color:var(--admin-tile)] text-[color:var(--admin-tile-ink)]"
+                  : "border border-[color:var(--admin-panel-edge)] bg-[color:var(--admin-panel)] shadow-[var(--admin-shadow)] hover:bg-[color:var(--admin-panel-2)]",
+              )}
+            >
+              <span className={cn("flex items-center gap-2 text-sm font-medium", on ? "text-[color:var(--admin-tile-ink)]" : "text-text-subtle")}>
+                {c.key ? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_CLASS[BUCKET_TONE[c.key]].dot)} /> : null}
+                {c.label}
+              </span>
+              <span className={cn(statValueClass(false, on), "mt-3 text-[2rem] sm:text-[2.25rem] xl:text-[2rem] leading-none")}>{formatNumber(c.n)}</span>
+              <span className={cn("mt-2 text-[0.8125rem] leading-snug", on ? "text-[color:var(--admin-tile-ink)]" : "text-text-subtle")}>{c.hint}</span>
+            </button>
+          );
+        })}
+      </div>
+    </form>
   );
 }
