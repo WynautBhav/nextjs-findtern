@@ -46,7 +46,9 @@ export const driveInput = z
     kind: z.enum(["internship", "full_time"]).optional(),
     // Tech / Non-tech label. Optional so an edit that leaves it out keeps the saved one; a new drive must pick one (the create route checks).
     audience: z.enum(AUDIENCES).optional(),
-    description: z.string().trim().max(2000).optional().default(""),
+    // No defaults on description, eligibility and the two lists (B18): an edit that leaves one out keeps the saved value instead
+    // of wiping it. A new drive gets the same empty values from the create route and the column defaults.
+    description: z.string().trim().max(2000).optional(),
     startsAt: sensibleDate,
     endsAt: sensibleDate,
     eligibility: z
@@ -57,9 +59,9 @@ export const driveInput = z
         branches: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
         degrees: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
       })
-      .default({}),
-    includeUserIds: z.array(z.string().min(1)).max(2000).default([]),
-    excludeUserIds: z.array(z.string().min(1)).max(2000).default([]),
+      .optional(),
+    includeUserIds: z.array(z.string().min(1)).max(2000).optional(),
+    excludeUserIds: z.array(z.string().min(1)).max(2000).optional(),
     invitedEmployers: z
       .array(invitedEmployer)
       .max(50, "Invite at most 50 companies per drive")
