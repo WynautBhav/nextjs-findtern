@@ -35,7 +35,7 @@ export default async function Glance({ window: w }: TabProps) {
         label="Adjustments and tax"
         stats={[
           { label: "Promo discounts given", value: inr(f.discountMinor.total), note: "on paid orders and fees, waived ones included" },
-          { label: "Waived orders", value: formatNumber(f.waived.count), note: "fully waived by a promo code; not in collected" },
+          { label: "Waived orders and fees", value: formatNumber(f.waived.count), note: `${formatNumber(f.waived.employer)} employer orders · ${formatNumber(f.waived.intern)} intern fees; not in collected` },
           { label: "GST collected", value: inr(f.gstMinor), note: "18% inside rupee orders and fees (college seats not included)" },
           { label: "Dollar payments", value: formatMoney(f.currency.USD.minor, "USD", { zeroLabel: "$0" }), note: `${formatNumber(f.currency.USD.count)} payments · ${inr(f.currency.USD.inrEquivalentMinor)} at ₹100 per $1` },
         ]}
