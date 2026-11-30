@@ -212,8 +212,9 @@ export async function loadCollegeRows(now: Date): Promise<CollegeRow[]> {
              (SELECT count(*) FILTER (WHERE (d.revoked_at IS NULL OR d.revoked_at > now()) AND d.ends_at > now())::int FROM ${schema.collegeDrives} d WHERE d.college_id = c.id) AS active_drives,
              (SELECT count(*) FILTER (WHERE NOT ((d.revoked_at IS NULL OR d.revoked_at > now()) AND d.ends_at > now()))::int FROM ${schema.collegeDrives} d WHERE d.college_id = c.id) AS past_drives,
              (SELECT count(*)::int FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active) AS tpo_count,
-             (SELECT a.name FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1) AS tpo_name,
-             (SELECT a.email FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1) AS tpo_email,
+             -- The officer's login wins; a college added with only a TPO contact (colleges.tpo_*, no login yet) still shows it.
+             coalesce((SELECT a.name FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1), c.tpo_name) AS tpo_name,
+             coalesce((SELECT a.email FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1), c.tpo_email) AS tpo_email,
              greatest(
                (SELECT max(a.last_login_at) FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id),
                (SELECT max(n.created_at) FROM ${schema.collegeNudges} n WHERE n.college_id = c.id),
