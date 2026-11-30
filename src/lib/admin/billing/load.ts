@@ -10,6 +10,7 @@ import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
 import { gatewayLabel, hasTaxInvoice } from "@/lib/admin/invoice-rows";
 import { isMoneyReceived, istDayKey } from "@/lib/admin/revenue";
+import { isTestEmployer } from "@/lib/admin/scope";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 
 import {
@@ -197,8 +198,7 @@ export async function buildEmployer(): Promise<Built> {
     loadSubscriptionRows().catch(() => ({ rows: [], enabled: false })),
   ]);
   const real = orders.filter((o) => !uncounted.has(o.id));
-  const testIds = new Set(orders.filter((o) => uncounted.has(o.id)).map((o) => o.partyId));
-  const realEmployers = employers.filter((e) => !testIds.has(e.id) && e.id !== "admin");
+  const realEmployers = employers.filter((e) => !isTestEmployer({ id: e.id, companyEmail: e.email }));
   const cohortOf = (o: (typeof real)[number]) => classifyOrder({ status: o.status, refundedMinor: o.refundedMinor ?? 0, waived: o.gateway === "promo_full_waiver" || o.amountMinor === 0, discountMinor: o.discountMinor ?? 0, promoCode: o.promoCode ?? null });
   const moneyIn = (o: (typeof real)[number]) => o.status === "paid" && isMoneyReceived(o) && o.amountMinor > 0;
 
