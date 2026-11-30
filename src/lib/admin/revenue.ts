@@ -62,6 +62,13 @@ export const DRIVE_WAIVER_GATEWAY = "college_drive";
  * counted as an order collected: they are reported apart, as "Waived" (the list value the code took off).
  */
 export const isMoneyReceived = (p: { gateway?: string | null }) => p.gateway !== DRIVE_WAIVER_GATEWAY && p.gateway !== WAIVER_GATEWAY;
+/**
+ * A RECEIPT is money that arrived: a paid row that is not a waiver and is above zero. A 100% college or promo code
+ * writes a paid ₹0 row (gateway "free", lib/college/promo-redeem.ts): paid, but not a receipt, so it is never counted
+ * as one (Transactions said "99 paid receipts" while Billing said 59 for the same money). SQL twin: paidReceipts()
+ * in receivables-load.ts.
+ */
+export const isReceipt = (p: { gateway?: string | null; amountMinor: number }) => isMoneyReceived(p) && p.amountMinor > 0;
 export const isFullWaiverGateway = (p: { gateway?: string | null }) => p.gateway === WAIVER_GATEWAY;
 
 /**

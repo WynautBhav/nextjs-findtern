@@ -9,7 +9,7 @@ import { loadOrders } from "@/lib/admin/employer-orders-load";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
 import { gatewayLabel, hasTaxInvoice } from "@/lib/admin/invoice-rows";
-import { isMoneyReceived, istDayKey } from "@/lib/admin/revenue";
+import { isMoneyReceived, isReceipt, istDayKey } from "@/lib/admin/revenue";
 import { isTestEmployer } from "@/lib/admin/scope";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 
@@ -145,7 +145,7 @@ export async function buildIntern(): Promise<Built> {
     });
   };
 
-  const received = payments.filter((p) => p.status === "paid" && isMoneyReceived(p) && p.amountMinor > 0);
+  const received = payments.filter((p) => p.status === "paid" && isReceipt(p));
   const revenue = received.reduce((acc, p) => addMoney(acc, p.amountMinor, p.currency), NO_MONEY);
   const stipendMoney = stipends.reduce((acc, p) => addMoney(acc, p.amountMinor, p.currency), NO_MONEY);
   const paidCount = students.filter((s) => s.settled).length;
@@ -203,7 +203,7 @@ export async function buildEmployer(): Promise<Built> {
   const real = orders.filter((o) => !uncounted.has(o.id));
   const realEmployers = employers.filter((e) => !isTestEmployer({ id: e.id, companyEmail: e.email }));
   const cohortOf = (o: (typeof real)[number]) => classifyOrder({ status: o.status, refundedMinor: o.refundedMinor ?? 0, waived: o.gateway === "promo_full_waiver" || o.amountMinor === 0, discountMinor: o.discountMinor ?? 0, promoCode: o.promoCode ?? null });
-  const moneyIn = (o: (typeof real)[number]) => o.status === "paid" && isMoneyReceived(o) && o.amountMinor > 0;
+  const moneyIn = (o: (typeof real)[number]) => o.status === "paid" && isReceipt(o);
 
   const orderRecord = (o: (typeof real)[number]): BillingRecord => {
     const invoice: InvoiceLink = hasTaxInvoice(o) && (o.displayNumber || o.invoiceNumber) ? { kind: "employer", id: o.id } : { reason: o.status !== "paid" ? "No invoice: not paid" : "No invoice: nothing was charged" };

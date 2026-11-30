@@ -133,20 +133,20 @@ export async function loadReceivables(
 // ----------------------------------------------------------------------
 // The one money layer, over the database (definitions: lib/admin/revenue.ts).
 
-/** Every paid employer order (a refunded one stays: the refund is a separate contra record), intern fee and college seat batch as (source, inr_minor, received_at); test employers excluded. */
+/** Receipts (isReceipt in revenue.ts): every paid, non-waiver, above-₹0 employer order (a refunded one stays: the refund is a separate contra record), intern fee and college seat batch as (source, inr_minor, received_at); test employers excluded. */
 function paidReceipts(): SQL {
   const ep = schema.employerPayments;
   const ip = schema.internPayments;
   const csb = schema.collegeSeatBatches;
   return sql`(
     SELECT 'employer' AS source, ${inrMinorSql(revenueAmountSql(ep.amountMinor, ep.raw), ep.currency)} AS inr_minor, ${receivedAtSql(ep.paidAt, ep.createdAt)} AS received_at
-      FROM ${ep} WHERE ${ep.status} IN (${sql.join(SETTLED_STATUSES.map((x) => sql`${x}`), sql`, `)}) AND ${realEmployerId(ep.employerId)} AND ${ep.gateway} <> ${WAIVER_GATEWAY}
+      FROM ${ep} WHERE ${ep.status} IN (${sql.join(SETTLED_STATUSES.map((x) => sql`${x}`), sql`, `)}) AND ${realEmployerId(ep.employerId)} AND ${ep.gateway} <> ${WAIVER_GATEWAY} AND ${ep.amountMinor} > 0
     UNION ALL
     SELECT 'intern', ${inrMinorSql(ip.amountMinor, ip.currency)}, ${receivedAtSql(ip.paidAt, ip.createdAt)}
-      FROM ${ip} WHERE ${ip.status} = ${PAID_STATUS} AND ${ip.gateway} <> ${DRIVE_WAIVER_GATEWAY} AND ${ip.gateway} <> ${WAIVER_GATEWAY}
+      FROM ${ip} WHERE ${ip.status} = ${PAID_STATUS} AND ${ip.gateway} <> ${DRIVE_WAIVER_GATEWAY} AND ${ip.gateway} <> ${WAIVER_GATEWAY} AND ${ip.amountMinor} > 0
     UNION ALL
     SELECT 'college', ${csb.amountMinor}, ${receivedAtSql(csb.paidAt, csb.createdAt)}
-      FROM ${csb} WHERE ${csb.status} = ${PAID_STATUS}
+      FROM ${csb} WHERE ${csb.status} = ${PAID_STATUS} AND ${csb.amountMinor} > 0
   ) receipts`;
 }
 

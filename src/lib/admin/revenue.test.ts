@@ -204,3 +204,21 @@ test("ledgerTotals collects only the revenue part of a payroll invoice", () => {
   assert.equal(t.collectedMinor, 1_000 + 5_00 * 100);
   assert.equal(t.collectedCount, 2);
 });
+
+// Cross-check 30 Nov 2026: Transactions said "99 paid receipts" and Billing "59 receipts" for the same ₹21,38,949; the
+// 40 extra were ₹0 college-code activations (gateway "free"). A receipt is money that arrived.
+test("a receipt is a paid row that is not a waiver and is above ₹0 (isReceipt)", async () => {
+  const { isReceipt } = await import("./revenue.ts");
+  assert.equal(isReceipt({ gateway: "razorpay", amountMinor: 249900 }), true);
+  assert.equal(isReceipt({ gateway: "manual", amountMinor: 1 }), true);
+  assert.equal(isReceipt({ gateway: "free", amountMinor: 0 }), false, "100% college code: paid, not a receipt");
+  assert.equal(isReceipt({ gateway: "promo_full_waiver", amountMinor: 0 }), false);
+  assert.equal(isReceipt({ gateway: "college_drive", amountMinor: 0 }), false);
+});
+
+test("the SQL twin (paidReceipts) drops ₹0 rows in every branch, like isReceipt", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./receivables-load.ts", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("function paidReceipts"), src.indexOf(") receipts`"));
+  for (const col of ["ep.amountMinor", "ip.amountMinor", "csb.amountMinor"]) assert.match(body, new RegExp(`\\$\\{${col.replace(".", "\\.")}\\} > 0`), `${col} > 0 missing`);
+});
