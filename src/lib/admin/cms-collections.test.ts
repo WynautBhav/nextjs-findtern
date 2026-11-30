@@ -22,6 +22,7 @@ test("FAQ category: legacy chips need exactly Intern / Employer (DB-25)", () => 
   assert.equal(normaliseFaqCategory("interns"), "Intern");
   assert.equal(normaliseFaqCategory(" Employer "), "Employer");
   assert.equal(normaliseFaqCategory("COMPANIES"), "Employer");
+  assert.equal(normaliseFaqCategory("Colleges"), "College");
   assert.equal(normaliseFaqCategory("general"), null);
   const ok = validateCmsValues("faq", { category: "employers", question: "Q?", answer: "A." }, { partial: false });
   assert.deepEqual(ok.ok && ok.values.category, "Employer");

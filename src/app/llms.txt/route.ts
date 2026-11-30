@@ -1,4 +1,5 @@
 import { getBlogPosts, getFaqItems, getPlans } from "@/lib/content";
+import { splitFaqByAudience } from "@/lib/content/faq-audience";
 import { SITE } from "@/lib/content/site";
 import { formatMoney, formatRate } from "@/lib/format";
 import { perHireFreeForNow } from "@/lib/plan-offer";
@@ -21,9 +22,9 @@ export const revalidate = 3600;
 export async function GET() {
   const [plans, posts, faqs, config] = await Promise.all([getPlans(true), getBlogPosts().catch(() => []), getFaqItems(), getPricingConfig()]);
   const feeSetting = feeSettingOf(config);
-  const isEmployerFaq = (f: (typeof faqs)[number]) => f.category.trim().toLowerCase().startsWith("employer");
-  const employerFaqs = llmsFaqs(faqs.filter(isEmployerFaq));
-  const internFaqs = llmsFaqs(faqs.filter((f) => !isEmployerFaq(f)));
+  const byAudience = splitFaqByAudience(faqs);
+  const employerFaqs = llmsFaqs(byAudience.employer);
+  const internFaqs = llmsFaqs(byAudience.intern);
 
   const lines: string[] = [
     `# ${SITE.name}`,

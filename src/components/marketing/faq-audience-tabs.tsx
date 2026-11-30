@@ -1,46 +1,54 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Building2, GraduationCap } from "lucide-react";
+import { Building2, GraduationCap, School } from "lucide-react";
 
 import { FaqExplorer } from "@/components/marketing/faq-explorer";
 import { SITE } from "@/lib/content/site";
 import type { CmsFaqItem } from "@/lib/content/types";
 import { cn } from "@/lib/utils";
 
-type Audience = "intern" | "employer";
+type Audience = "intern" | "employer" | "college";
+
+const HASH: Record<Audience, string> = { intern: "interns", employer: "employers", college: "colleges" };
 
 const COPY: Record<Audience, { label: string; hint: string; Icon: typeof GraduationCap }> = {
   intern: { label: "I'm looking for an internship", hint: "Assessment, scoring, fees and the guarantee.", Icon: GraduationCap },
   employer: { label: "I'm hiring", hint: "Screening, hiring, timesheets and payment.", Icon: Building2 },
+  college: { label: "I'm a college", hint: "Placement drives, student invites and reports.", Icon: School },
 };
 
 /**
- * Two doors instead of one long scroll. The questions are genuinely
+ * Doors instead of one long scroll. The questions are genuinely
  * different for the two sides, so the visitor picks theirs and sees only
- * those. The choice is mirrored in the URL hash (#interns / #employers) so a
+ * those. The choice is mirrored in the URL hash (#interns / #employers / #colleges) so a
  * link from an email or the chatbot can open the right set.
  */
-export function FaqAudienceTabs({ intern, employer }: { intern: CmsFaqItem[]; employer: CmsFaqItem[] }) {
+export function FaqAudienceTabs({ intern, employer, college = [] }: { intern: CmsFaqItem[]; employer: CmsFaqItem[]; college?: CmsFaqItem[] }) {
   const [audience, setAudience] = useState<Audience>("intern");
+  // The College door only exists once an admin has published a college question.
+  const hasCollege = college.length > 0;
+  const audiences = (Object.keys(COPY) as Audience[]).filter((a) => a !== "college" || hasCollege);
 
   useEffect(() => {
     const fromHash = () => {
       const h = window.location.hash.replace("#", "");
       if (h === "employers") setAudience("employer");
+      else if (h === "colleges" && hasCollege) setAudience("college");
       else if (h === "interns") setAudience("intern");
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
-  }, []);
+  }, [hasCollege]);
 
   function choose(a: Audience) {
     setAudience(a);
-    window.history.replaceState(null, "", a === "employer" ? "#employers" : "#interns");
+    window.history.replaceState(null, "", `#${HASH[a]}`);
   }
 
-  const items = audience === "intern" ? intern : employer;
+  const lists: Record<Audience, CmsFaqItem[]> = { intern, employer, college };
+  const items = lists[audience];
 
   return (
     <div className="relative">
@@ -48,11 +56,12 @@ export function FaqAudienceTabs({ intern, employer }: { intern: CmsFaqItem[]; em
           so the browser lands on the tabs, not the top of the hero. */}
       <span id="interns" aria-hidden className="absolute top-0 scroll-mt-28" />
       <span id="employers" aria-hidden className="absolute top-0 scroll-mt-28" />
-      <div role="tablist" aria-label="Who is asking" className="grid gap-3 sm:grid-cols-2">
-        {(Object.keys(COPY) as Audience[]).map((a) => {
+      {hasCollege ? <span id="colleges" aria-hidden className="absolute top-0 scroll-mt-28" /> : null}
+      <div role="tablist" aria-label="Who is asking" className={cn("grid gap-3", hasCollege ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+        {audiences.map((a) => {
           const { label, hint, Icon } = COPY[a];
           const active = audience === a;
-          const count = a === "intern" ? intern.length : employer.length;
+          const count = lists[a].length;
           return (
             <button
               key={a}
@@ -94,7 +103,7 @@ export function FaqAudienceTabs({ intern, employer }: { intern: CmsFaqItem[]; em
           key={audience}
           items={items}
           showCategory={false}
-          email={audience === "employer" ? SITE.adminEmail : SITE.email}
+          email={audience === "intern" ? SITE.email : SITE.adminEmail}
         />
       </div>
     </div>

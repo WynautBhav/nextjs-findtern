@@ -119,7 +119,7 @@ function columnsFor(type: CmsType, mayEdit: boolean): Column<CmsItem>[] {
         titled("Question"),
         {
           header: "Shown to",
-          cell: (row) => <StatusBadge tone={row.category === "Employer" ? "info" : "success"} dot={false} label={String(row.category ?? "-").trim() || "-"} />,
+          cell: (row) => <StatusBadge tone={row.category === "Employer" ? "info" : row.category === "College" ? "neutral" : "success"} dot={false} label={String(row.category ?? "-").trim() || "-"} />,
         },
         order,
         status,

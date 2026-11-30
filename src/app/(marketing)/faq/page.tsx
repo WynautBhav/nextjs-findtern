@@ -5,45 +5,41 @@ import { PageHero, PageSection } from "@/components/marketing/page-hero";
 import { ButtonLink } from "@/components/ui/button";
 import { FaqAudienceTabs } from "@/components/marketing/faq-audience-tabs";
 import { getFaqItems } from "@/lib/content";
+import { splitFaqByAudience } from "@/lib/content/faq-audience";
 import { JsonLd } from "@/components/seo/json-ld";
 import { breadcrumbJsonLd, faqJsonLd, webPageJsonLd } from "@/lib/seo";
 import { EmailLink } from "@/components/marketing/email-link";
 
-/** Admin-managed FAQs, split by audience. Anything not filed under
-    Employer is treated as an intern question, so a mistyped category in the
-    CMS still shows up rather than vanishing. */
+/** Admin-managed FAQs, split by audience (src/lib/content/faq-audience.ts). */
 async function getFaqsByAudience() {
-  const items = await getFaqItems();
-  const employer = items.filter((f) => f.category.trim().toLowerCase().startsWith("employer"));
-  const intern = items.filter((f) => !employer.includes(f));
-  return { intern, employer };
+  return splitFaqByAudience(await getFaqItems());
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { intern, employer } = await getFaqsByAudience();
+  const { intern, employer, college } = await getFaqsByAudience();
   return {
     title: "Internship FAQ for Employers and Interns",
-    description: `${intern.length + employer.length} answers on intern screening, the Findtern Score, the rate card, the placement guarantee, timesheets and payment - split by whether you are hiring or looking.`,
+    description: `${intern.length + employer.length + college.length} answers on intern screening, the Findtern Score, the rate card, the placement guarantee, timesheets and payment - split by whether you are hiring or looking.`,
     alternates: { canonical: "/faq" },
   };
 }
 
 export default async function FaqPage() {
-  const [{ intern, employer }, metadata] = await Promise.all([getFaqsByAudience(), generateMetadata()]);
+  const [{ intern, employer, college }, metadata] = await Promise.all([getFaqsByAudience(), generateMetadata()]);
   return (
     <>
       <JsonLd
         data={[
           webPageJsonLd({ path: "/faq", name: "Findtern FAQ", description: String(metadata.description), type: "FAQPage" }),
           breadcrumbJsonLd([{ name: "FAQ", path: "/faq" }]),
-          faqJsonLd([...employer, ...intern]),
+          faqJsonLd([...employer, ...intern, ...college]),
         ]}
       />
       <PageHero
         eyebrow="FAQ"
         title={
           <>
-            {intern.length + employer.length} answers,{" "}
+            {intern.length + employer.length + college.length} answers,{" "}
             <span className="text-primary">no asterisks</span>.
           </>
         }
@@ -56,7 +52,7 @@ export default async function FaqPage() {
       </PageHero>
 
       <PageSection>
-        <FaqAudienceTabs intern={intern} employer={employer} />
+        <FaqAudienceTabs intern={intern} employer={employer} college={college} />
       </PageSection>
 
       <PageSection className="text-center">

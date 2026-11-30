@@ -20,8 +20,8 @@ export type CmsField = {
   hint?: string;
 };
 
-/** Legacy FAQ chips filter on exactly these two strings (DB-25). */
-export const FAQ_CATEGORIES = ["Intern", "Employer"] as const;
+/** The FAQ page filters on exactly these strings (DB-25); College is read by src/lib/content/faq-audience.ts. */
+export const FAQ_CATEGORIES = ["Intern", "Employer", "College"] as const;
 
 export const CMS_COLLECTIONS = {
   testimonial: {
@@ -173,6 +173,7 @@ export function normaliseFaqCategory(raw: unknown): (typeof FAQ_CATEGORIES)[numb
   const v = String(raw ?? "").trim().toLowerCase();
   if (v === "intern" || v === "interns" || v === "candidate" || v === "candidates") return "Intern";
   if (v === "employer" || v === "employers" || v === "company" || v === "companies") return "Employer";
+  if (v === "college" || v === "colleges") return "College";
   return null;
 }
 
