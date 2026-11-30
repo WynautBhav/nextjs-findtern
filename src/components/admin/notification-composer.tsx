@@ -55,7 +55,6 @@ export function NotificationComposer({
   const [message, setMessage] = useState("");
   const [type, setType] = useState("custom");
   const [link, setLink] = useState("");
-  const [dataJson, setDataJson] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** The field the current error is about (its id), so it can be marked invalid and focused. */
@@ -104,10 +103,7 @@ export function NotificationComposer({
     setError(message);
     setErrorField(field);
     if (field) {
-      const el = document.getElementById(field);
-      // The JSON box sits in a closed <details>; focus does nothing on a hidden element.
-      el?.closest("details")?.setAttribute("open", "");
-      el?.focus();
+      document.getElementById(field)?.focus();
     }
   }
 
@@ -130,17 +126,8 @@ export function NotificationComposer({
       fail("A title and a message are both required.", title.trim() ? "notif-message" : "notif-title");
       return;
     }
+    // Only the link travels as data: the raw-JSON "data for developers" box was removed (owner, 30 Nov 2026).
     let data: Record<string, unknown> = {};
-    if (dataJson.trim()) {
-      try {
-        const parsed: unknown = JSON.parse(dataJson);
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
-        data = parsed as Record<string, unknown>;
-      } catch {
-        fail('Extra data must be a JSON object, for example {"proposalId": "…"}.', "notif-data");
-        return;
-      }
-    }
     if (link.trim()) {
       if (!isSafeNotificationLink(link.trim())) {
         fail(NOTIFICATION_LINK_RULE, "notif-link");
@@ -189,7 +176,6 @@ export function NotificationComposer({
       setTitle("");
       setMessage("");
       setLink("");
-      setDataJson("");
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not send the notification.");
@@ -367,21 +353,6 @@ export function NotificationComposer({
         <input id="notif-link" {...bad("notif-link")} value={link} onChange={(e) => setLink(e.target.value)} placeholder="/intern/proposals" className={field} />
         <p className="mt-1 text-xs text-text-subtle">Where tapping the notification takes them: a page on this site.</p>
 
-        <details className="mt-4 rounded-2xl bg-[color:var(--admin-panel-2)] px-4 py-2.5">
-          <summary className="cursor-pointer text-sm font-medium text-foreground">Advanced: data for developers</summary>
-          <textarea
-            id="notif-data"
-            {...bad("notif-data")}
-            aria-label="Extra data as JSON"
-            value={dataJson}
-            onChange={(e) => setDataJson(e.target.value)}
-            rows={3}
-            placeholder='{"proposalId": "…"}'
-            className={cn(field, area)}
-          />
-          <p className="mt-1 text-xs text-text-subtle">Stored on the notification as legacy did. Leave empty if unsure.</p>
-        </details>
-
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button type="button" onClick={send} disabled={busy} className={buttonClass({ variant: "primary", className: ADMIN_PILL_PRIMARY })}>
             {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}
@@ -396,15 +367,18 @@ export function NotificationComposer({
           </p>
         ) : null}
         {sent ? (
-          <p role="status" className="mt-3 flex flex-wrap items-center gap-x-3 text-sm font-medium text-success">
-            {sent.text}
+          <div role="status" className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--admin-panel-edge)] bg-[color:var(--admin-panel-2)] px-4 py-3">
+            <p className="text-sm">
+              <span className="font-medium text-success">{sent.text}</span>
+              {sent.batchId ? <span className="text-text-subtle"> Wrong message? Take it back from every inbox.</span> : null}
+            </p>
             {sent.batchId ? (
-              <button type="button" onClick={undoSent} disabled={undoing} className={buttonClass({ variant: "outline", size: "sm", className: "rounded-full" })}>
+              <button type="button" onClick={undoSent} disabled={undoing} className={buttonClass({ variant: "outline", size: "sm", className: "rounded-full max-sm:w-full" })}>
                 {undoing ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <Undo2 className="size-4" aria-hidden />}
-                Undo
+                Undo send
               </button>
             ) : null}
-          </p>
+          </div>
         ) : null}
       </Panel>
     </div>
