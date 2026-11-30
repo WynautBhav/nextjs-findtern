@@ -1,0 +1,181 @@
+"use client";
+
+import { useEffect, useId, useState } from "react";
+import { Loader2 } from "lucide-react";
+
+import { buttonClass } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import type { ManualStipend } from "@/lib/admin/billing/types";
+import { csrfFetch } from "@/lib/client-fetch";
+import { formatMoney } from "@/lib/format";
+
+type Candidate = { id: string; name: string; email: string };
+
+const FIELD = "h-10 w-full rounded-md border border-ink-300 bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 md:text-sm touch:h-11 disabled:opacity-60";
+const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+
+/** "12,500.50" → 1250050 minor units; null when it is not a plain amount with at most two decimals. */
+function toMinor(text: string): number | null {
+  const t = text.replace(/[,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const minor = Math.round(Number(t) * 100);
+  return minor > 0 ? minor : null;
+}
+
+function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="text-sm font-medium text-foreground">
+        {label}
+      </label>
+      {children}
+      {hint ? <p className="text-xs text-text-subtle">{hint}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Log (or correct) a stipend paid outside the app. The server validates everything again; this form only helps. A saved
+ * entry is an ordinary paid payout, so it shows on the candidate's own Stipend page straight away.
+ */
+export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend | null; onClose: () => void; onSaved: (message: string) => void }) {
+  const uid = useId();
+  const [candidate, setCandidate] = useState<Candidate | null>(null);
+  const [search, setSearch] = useState("");
+  const [found, setFound] = useState<Candidate[]>([]);
+  const [amount, setAmount] = useState(edit ? (edit.amountMinor / 100).toString() : "");
+  const [currency, setCurrency] = useState<"INR" | "USD">(edit?.currency ?? "INR");
+  const [reference, setReference] = useState(edit?.referenceId ?? "");
+  const [paymentId, setPaymentId] = useState(edit?.paymentId ?? "");
+  const [paidOn, setPaidOn] = useState(edit?.paidOn || todayIst());
+  const [notes, setNotes] = useState(edit?.notes ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Candidate search by name, email or ID, after a pause in typing.
+  useEffect(() => {
+    if (edit || candidate || search.trim().length < 2) {
+      setFound([]);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      csrfFetch(`/api/admin/billing/candidates?q=${encodeURIComponent(search.trim())}`)
+        .then((res) => res.json())
+        .then((b: { candidates?: Candidate[] }) => live && setFound(b.candidates ?? []))
+        .catch(() => live && setFound([]));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [search, candidate, edit]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!edit && !candidate) return setError("Pick a candidate");
+    const amountMinor = toMinor(amount);
+    if (amountMinor === null) return setError("Enter the amount as a number, for example 12500 or 12500.50");
+    setBusy(true);
+    try {
+      const body = { amountMinor, currency, referenceId: reference.trim(), paymentId: paymentId.trim(), paidOn, notes: notes.trim() };
+      const res = edit
+        ? await csrfFetch(`/api/admin/billing/stipends/${encodeURIComponent(edit.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+        : await csrfFetch("/api/admin/billing/stipends", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, internId: candidate?.id }) });
+      const out = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) return setError(out.error ?? "It could not be saved. Try again.");
+      const shown = formatMoney(amountMinor, currency, { zeroLabel: false });
+      onSaved(edit ? `Updated: ${shown} reference ${reference.trim()}. The candidate's Stipend page shows the change.` : `Logged ${shown} for ${candidate?.name}. It is on their Stipend page now.`);
+    } catch {
+      setError("It could not be saved. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent className="max-w-[calc(100%-1rem)] sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>{edit ? "Edit a logged stipend" : "Log a stipend payment"}</DialogTitle>
+          <DialogDescription>A transfer made outside the app. The candidate sees it under their Stipend page.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          {edit ? null : (
+            <Field id={`${uid}-who`} label="Candidate" hint="Search by name, email or candidate ID.">
+              {candidate ? (
+                <div className="flex items-center justify-between gap-3 rounded-md border border-ink-300 px-3 py-2">
+                  <span className="min-w-0 text-sm">
+                    <span className="block truncate font-medium">{candidate.name}</span>
+                    <span className="block truncate text-xs text-text-subtle">{candidate.email}</span>
+                  </span>
+                  <button type="button" onClick={() => setCandidate(null)} className={buttonClass({ variant: "outline", size: "sm" })}>
+                    Change
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <input id={`${uid}-who`} type="search" autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} className={FIELD} />
+                  {found.length ? (
+                    <ul className="max-h-44 divide-y divide-ink-100 overflow-y-auto rounded-md border border-ink-200">
+                      {found.map((c) => (
+                        <li key={c.id}>
+                          <button type="button" onClick={() => setCandidate(c)} className="block w-full px-3 py-2 text-left hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring touch:min-h-11">
+                            <span className="block text-sm font-medium">{c.name}</span>
+                            <span className="block break-all text-xs text-text-subtle">{c.email} · {c.id}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : search.trim().length >= 2 ? (
+                    <p className="text-xs text-text-subtle">No candidate found yet.</p>
+                  ) : null}
+                </>
+              )}
+            </Field>
+          )}
+          <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+            <Field id={`${uid}-amt`} label="Amount" hint="In rupees or dollars, not paise or cents.">
+              <input id={`${uid}-amt`} inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} className={FIELD} />
+            </Field>
+            <Field id={`${uid}-cur`} label="Currency">
+              <select id={`${uid}-cur`} value={currency} onChange={(e) => setCurrency(e.target.value as "INR" | "USD")} className={FIELD}>
+                <option value="INR">INR</option>
+                <option value="USD">USD</option>
+              </select>
+            </Field>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field id={`${uid}-ref`} label="Reference ID" hint="The bank reference (UTR).">
+              <input id={`${uid}-ref`} autoComplete="off" maxLength={64} value={reference} onChange={(e) => setReference(e.target.value)} className={FIELD} />
+            </Field>
+            <Field id={`${uid}-pay`} label="Payment ID (optional)">
+              <input id={`${uid}-pay`} autoComplete="off" maxLength={64} value={paymentId} onChange={(e) => setPaymentId(e.target.value)} className={FIELD} />
+            </Field>
+          </div>
+          <Field id={`${uid}-date`} label="Payment date">
+            <input id={`${uid}-date`} type="date" max={todayIst()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={FIELD} />
+          </Field>
+          <Field id={`${uid}-notes`} label="Notes (optional)" hint="For the team only. The candidate does not see this.">
+            <textarea id={`${uid}-notes`} rows={2} maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${FIELD} h-auto py-2`} />
+          </Field>
+          {error ? (
+            <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button type="button" onClick={onClose} disabled={busy} className={buttonClass({ variant: "outline", size: "md" })}>
+              Cancel
+            </button>
+            <button type="submit" disabled={busy} className={buttonClass({ variant: "primary", size: "md" })}>
+              {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+              {edit ? "Save changes" : "Log payment"}
+            </button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

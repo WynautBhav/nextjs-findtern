@@ -12,7 +12,7 @@ import type { PayoutRow } from "@/lib/journey";
 import type { HireBonus } from "./bonus";
 import { Engagement } from "./engagement-row";
 import type { StipendPlan } from "./months";
-import { PaymentLedger } from "./payment-ledger";
+import { PaymentLedger, type PayoutReceipts } from "./payment-ledger";
 
 export const BANK_HREF = "/intern/settings#bank";
 /** Internships shown before "Show all N": the running and next ones, not sixteen identical rows. */
@@ -32,6 +32,7 @@ export function EarningsView({
   withBonus,
   waitingOnPayment,
   payouts,
+  receipts,
 }: {
   lede: React.ReactNode;
   bankButton: string;
@@ -42,6 +43,7 @@ export function EarningsView({
   withBonus: string | null;
   waitingOnPayment: number;
   payouts: PayoutRow[];
+  receipts?: PayoutReceipts;
 }) {
   return (
     <div>
@@ -138,7 +140,7 @@ export function EarningsView({
           </Tile>
         ) : (
           <Tile title="Every payment" description="Newest first, in the currency it was paid in.">
-            <PaymentLedger payouts={payouts} />
+            <PaymentLedger payouts={payouts} receipts={receipts} />
           </Tile>
         )}
       </div>

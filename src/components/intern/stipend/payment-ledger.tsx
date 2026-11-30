@@ -4,6 +4,10 @@ import { cn } from "@/lib/utils";
 import { payoutState, readScheduledForDate, type PayoutRow } from "@/lib/journey";
 
 import { STIPEND_CURRENCY, totalsByCurrency } from "./months";
+import { ReceiptButton } from "./receipt-button";
+
+/** A paid payout's downloadable payment advice, rendered on the server (html) for that payout only. */
+export type PayoutReceipts = Record<string, { html: string; fileName: string }>;
 
 /** A failed transfer reads as a problem, in the same red as the alert above the list. */
 const FAILED = "bg-danger-soft text-danger ring-danger/25";
@@ -20,7 +24,7 @@ const STATE = {
  * amount in its own currency. On a phone the reference sits under the date
  * and the status under the amount, so nothing scrolls sideways.
  */
-export function PaymentLedger({ payouts }: { payouts: PayoutRow[] }) {
+export function PaymentLedger({ payouts, receipts = {} }: { payouts: PayoutRow[]; receipts?: PayoutReceipts }) {
   const paidTotals = totalsByCurrency(payouts, "paid");
   return (
     <div className="overflow-hidden">
@@ -48,13 +52,20 @@ export function PaymentLedger({ payouts }: { payouts: PayoutRow[] }) {
             const scheduled = readScheduledForDate(p);
             const when =
               state === "paid" ? date(p.paidAt ?? p.createdAt) : state === "pending" ? (scheduled ? date(scheduled) : "Date to be set") : date(p.createdAt);
-            const ref = state === "failed" ? p.notes || "The transfer did not go through" : p.referenceId ? `Ref ${p.referenceId}` : "No reference yet";
+            // A payment id (from a transfer logged by hand) rides along after the bank reference.
+            const paymentId = (p.raw as { paymentId?: unknown } | null | undefined)?.paymentId;
+            const ref =
+              state === "failed"
+                ? p.notes || "The transfer did not go through"
+                : [p.referenceId ? `Ref ${p.referenceId}` : "No reference yet", typeof paymentId === "string" && paymentId ? `Payment ${paymentId}` : ""].filter(Boolean).join(" · ");
+            const receipt = receipts[p.id];
             return (
               <tr key={p.id} className="align-top">
                 <td className="py-3 pr-3">
                   <p className="nums font-medium text-ink-900">{when}</p>
                   {p.kind === "completion_bonus" ? <p className="mt-0.5 text-xs font-medium text-brand-800">Completion bonus</p> : null}
                   <p className="mt-1 break-all text-xs text-text-subtle sm:hidden">{ref}</p>
+                  {receipt ? <ReceiptButton html={receipt.html} fileName={receipt.fileName} /> : null}
                 </td>
                 <td className="nums hidden break-all px-3 py-3 text-ink-700 sm:table-cell">{ref}</td>
                 <td className="hidden px-3 py-3 sm:table-cell">

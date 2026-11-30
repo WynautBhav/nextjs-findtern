@@ -23,6 +23,7 @@ import {
   Undo2,
   Users,
   Video,
+  Wallet,
 } from "lucide-react";
 
 import { CommandPalette } from "@/components/admin/command-palette";
@@ -77,6 +78,7 @@ const NAV: { title: string; items: NavEntry[] }[] = [
   {
     title: "Finance",
     items: [
+      { href: "/admin/billing", label: "Billing", icon: <Wallet /> },
       { href: "/admin/orders", label: "Orders", icon: <ShoppingBag /> },
       { href: "/admin/subscriptions", label: "Subscriptions", icon: <BadgeCheck /> },
       { href: "/admin/intern-invoices", label: "Intern invoices", icon: <Receipt /> },

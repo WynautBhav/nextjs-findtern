@@ -2,13 +2,18 @@ import type { Metadata } from "next";
 import { EmptyScene, PageHead } from "@/components/app/primitives";
 import { bonusTotals, completionBonusesByHire, totalWithBonusLine } from "@/components/intern/stipend/bonus";
 import { EarningsView } from "@/components/intern/stipend/earnings-view";
+import type { PayoutReceipts } from "@/components/intern/stipend/payment-ledger";
 import { orderEngagements, stipendPlan, stipendTotalsLine, totalsByCurrency } from "@/components/intern/stipend/months";
 import { requireRole } from "@/lib/auth";
 import { bankPrompt, earningsEngagements, earningsView } from "@/lib/earnings-view";
 import { isHiredProposal } from "@/lib/hire-status";
+import { getDb, schema } from "@/lib/db";
+import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { loadInternData } from "@/lib/intern-data";
 import { isAcceptedStatus, payoutState, type PayoutRow } from "@/lib/journey";
 import { parseOffer } from "@/lib/offer";
+import { payoutReceiptHtml, payoutReceiptNumber } from "@/lib/payout-receipt";
+import { eq } from "drizzle-orm";
 
 export const metadata: Metadata = {
   title: "Stipend",
@@ -85,6 +90,19 @@ export default async function InternEarnings() {
     bonusTotals(data.payouts),
   );
 
+  // A payment advice per paid payout, rendered here from this intern's own rows (loadInternData filters by the session uid).
+  const [me] = await getDb().select({ firstName: schema.users.firstName, lastName: schema.users.lastName }).from(schema.users).where(eq(schema.users.id, session.uid)).limit(1);
+  const sellerName = getInvoiceSeller().name;
+  const receipts: PayoutReceipts = {};
+  for (const p of data.payouts) {
+    if (payoutState(p.status) !== "paid") continue;
+    const paymentId = (p.raw as { paymentId?: unknown } | null | undefined)?.paymentId;
+    receipts[p.id] = {
+      html: payoutReceiptHtml({ id: p.id, internName: `${me?.firstName ?? ""} ${me?.lastName ?? ""}`.trim() || "Candidate", amountMinor: p.amountMinor ?? 0, currency: p.currency, paidAt: p.paidAt ?? p.createdAt, referenceId: p.referenceId, paymentId: typeof paymentId === "string" ? paymentId : null, label: p.kind === "completion_bonus" ? "Completion bonus" : "Stipend", sellerName }),
+      fileName: `${payoutReceiptNumber(p.id)}.pdf`,
+    };
+  }
+
   const rows = orderEngagements(cards.map((card, i) => ({ card, plan: plans[i], startDate: card.startDate, months: card.months })));
 
   return (
@@ -106,6 +124,7 @@ export default async function InternEarnings() {
       withBonus={withBonus}
       waitingOnPayment={waitingOnPayment.length}
       payouts={data.payouts}
+      receipts={receipts}
     />
   );
 }
