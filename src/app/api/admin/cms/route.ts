@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
+import { rowSnapshot } from "@/lib/admin/audit-snapshots";
 import { CMS_COLLECTIONS, CMS_TYPES, sanitizeCmsValues, validateCmsValues, type CmsType, type CmsValues } from "@/lib/admin/cms-collections";
 import { CMS_TABLES } from "@/lib/admin/cms-tables";
 import { getDb, schema } from "@/lib/db";
@@ -136,11 +137,12 @@ export async function DELETE(req: Request) {
   const table = TABLES[b.type];
   const db = getDb();
   try {
+    const [before] = await db.select().from(table).where(eq(table.id, id)).limit(1);
     await db.delete(table).where(eq(table.id, id));
     revalidatePath("/", "layout");
     revalidateContentFeeds();
     purgeServerCache(CACHE_TAGS.skills);
-    await recordAdminAudit(db, { adminId: guard.session.uid, action: "cms.delete", targetType: "cms", targetId: id, meta: { type: b.type } });
+    await recordAdminAudit(db, { adminId: guard.session.uid, action: "cms.delete", targetType: "cms", targetId: id, meta: { type: b.type, ...(before ? { items: [rowSnapshot(before as Record<string, unknown>)] } : {}) } });
     return NextResponse.json({ ok: true });
   } catch (e) {
     return failed(e);

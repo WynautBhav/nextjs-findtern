@@ -110,6 +110,17 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!updated) {
     return NextResponse.json({ error: "Timesheet was already decided" }, { status: 409 });
   }
+  if (session.role === "admin") {
+    const day = (d: Date) => d.toISOString().slice(0, 10);
+    const period = sheet.periodStart && sheet.periodEnd ? `${day(sheet.periodStart)} to ${day(sheet.periodEnd)}` : undefined;
+    await recordAdminAudit(db, {
+      adminId: session.uid,
+      action: "timesheet.decide",
+      targetType: "intern",
+      targetId: sheet.internId,
+      meta: { timesheetId: id, proposalId: sheet.proposalId, employerId: sheet.employerId, decision, ...(period ? { period } : {}), ...(reason?.trim() ? { note: reason.trim() } : {}) },
+    });
+  }
   if (completion?.completed) {
     // Who tripped the automatic completion (the approving employer or admin), so the bonus and score change have an author.
     await recordAdminAudit(db, {

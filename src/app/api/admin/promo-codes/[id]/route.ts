@@ -157,6 +157,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const blocked = promoDeleteProblem({ usedCount: row.usedCount, usageRows, openOrders: await openPromoOrders(db, row.code) });
   if (blocked) return NextResponse.json({ error: blocked }, { status: 409 });
   await db.delete(schema.promoCodes).where(eq(schema.promoCodes.id, id));
-  await recordAdminAudit(db, { adminId: guard.session.uid, action: "promo.delete", targetType: "promo_code", targetId: id, meta: isFullWaiver(row) ? { codeTail: waiverCodeTail(row.code), fullWaiver: true } : { code: row.code } });
+  await recordAdminAudit(db, { adminId: guard.session.uid, action: "promo.delete", targetType: "promo_code", targetId: id, meta: { ...(isFullWaiver(row) ? { codeTail: waiverCodeTail(row.code), fullWaiver: true } : { code: row.code }), discountType: row.discountType, discountValue: row.discountValue, appliesTo: row.appliesTo } });
   return NextResponse.json({ ok: true });
 }

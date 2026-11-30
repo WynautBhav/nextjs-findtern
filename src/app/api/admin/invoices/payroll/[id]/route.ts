@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
+import { rowSnapshot } from "@/lib/admin/audit-snapshots";
 import { allows } from "@/lib/admin/permissions";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
@@ -42,7 +43,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const P = schema.employerPayments;
   const result = await getDb().transaction(async (tx) => {
     const [row] = await tx
-      .select({ id: P.id, status: P.status, invoiceNumber: P.invoiceNumber })
+      .select({ id: P.id, status: P.status, invoiceNumber: P.invoiceNumber, employerId: P.employerId, amountMinor: P.amountMinor, currency: P.currency, createdAt: P.createdAt })
       .from(P)
       .where(and(eq(P.id, id), sql`${P.raw}->>'kind' = ${MANUAL_INVOICE_KIND}`))
       .for("update")
@@ -60,7 +61,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
           raw: sql`${P.raw} || ${JSON.stringify({ voidedAt: now.toISOString(), voidedBy: guard.session.uid })}::jsonb`,
         })
         .where(eq(P.id, id));
-      await recordAdminAudit(tx, { adminId: guard.session.uid, action: "invoice.payroll_voided", targetType: "employer_payments", targetId: id, meta: { invoiceNumber: row.invoiceNumber } }, { strict: true });
+      await recordAdminAudit(tx, { adminId: guard.session.uid, action: "invoice.payroll_voided", targetType: "employer_payments", targetId: id, meta: { invoiceNumber: row.invoiceNumber, employerId: row.employerId, items: [rowSnapshot(row, ["invoiceNumber", "employerId", "status"])] } }, { strict: true });
       return { ok: true, invoiceStatus: "void" } as const;
     }
 

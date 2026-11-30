@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
+import { rowSnapshot } from "@/lib/admin/audit-snapshots";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { sanitizeRichText } from "@/lib/richtext";
@@ -41,8 +42,9 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const guard = await requireMutation({ req, roles: ["admin"] });
   if (!guard.ok) return guard.response;
   const db = getDb();
+  const [before] = await db.select().from(schema.internNonDisclosureClauses).where(eq(schema.internNonDisclosureClauses.id, id)).limit(1);
   await db.delete(schema.internNonDisclosureClauses).where(eq(schema.internNonDisclosureClauses.id, id));
   revalidatePath("/", "layout"); // the public NDA page reads these
-  await recordAdminAudit(db, { adminId: guard.session.uid, action: "ndc.delete", targetType: "ndc_clause", targetId: id });
+  await recordAdminAudit(db, { adminId: guard.session.uid, action: "ndc.delete", targetType: "ndc_clause", targetId: id, meta: before ? { items: [rowSnapshot(before)] } : {} });
   return NextResponse.json({ ok: true });
 }

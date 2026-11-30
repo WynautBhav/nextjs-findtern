@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { discountedMonthlyMinor } from "@/lib/college/drive-pricing";
+import { diffFields, recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { assertProposalActionable } from "@/lib/projects/takedown-guard-server";
@@ -128,7 +129,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (Boolean(before.fullTime) !== Boolean(parsed.data.fullTimeOffer)) {
     return NextResponse.json({ error: before.fullTime ? "This is a full-time offer. Edit its full-time terms." : "This is an internship offer." }, { status: 400 });
   }
-  if (parsed.data.fullTimeOffer) return editFullTime({ proposal, current, edits: parsed.data.fullTimeOffer, employerId: proposal.employerId });
+  if (parsed.data.fullTimeOffer) return editFullTime({ proposal, current, edits: parsed.data.fullTimeOffer, employerId: proposal.employerId, adminId: session.role === "admin" ? session.uid : null });
 
   const { message, ...edits } = parsed.data.offer!;
   // The offer's zone is the project's (feedback sheet 2, row 7): an edit cannot move it elsewhere.
@@ -305,12 +306,22 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     return NextResponse.json({ error: "This offer changed a moment ago. Refresh and try again." }, { status: 409 });
   }
 
+  if (session.role === "admin") {
+    // The edit's fields as the offer reads them before and after ("message" is stored as the job description).
+    const keys = Object.keys(edits).concat(message !== undefined ? ["jd"] : []) as (keyof typeof o)[];
+    const changes = diffFields(Object.fromEntries(keys.map((k) => [k, before[k]])), Object.fromEntries(keys.map((k) => [k, o[k]])));
+    await auditAdminEdit(session.uid, proposal, { changes, ...(reopen ? { reopened: true } : {}) });
+  }
   await tellInternToReview(proposal, updated.updatedAt, reopen);
 
   return NextResponse.json({ ok: true, updatedAt: updated?.updatedAt ?? null });
 }
 
 type ProposalRow = typeof schema.proposals.$inferSelect;
+
+/** Staff edits only: an employer editing its own offer is not an admin action. */
+const auditAdminEdit = (adminId: string, p: ProposalRow, meta: Record<string, unknown>) =>
+  recordAdminAudit(getDb(), { adminId, action: "proposal.admin_edit", targetType: "intern", targetId: p.internId, meta: { proposalId: p.id, employerId: p.employerId, ...meta } });
 
 /** Tell the intern to look again (legacy routes.ts:14392). A draft is not visible to them yet, so there is nothing to re-review. */
 async function tellInternToReview(proposal: ProposalRow, updatedAt: Date | null, reopen: boolean) {
@@ -332,7 +343,7 @@ async function tellInternToReview(proposal: ProposalRow, updatedAt: Date | null,
  * stored `fullTimeOffer`. What is left out stays. The fee rate, drive and base placement are server-stamped and never read from the body.
  * Only reached once proposalActionRefusal has let the edit through (unanswered offers).
  */
-async function editFullTime({ proposal, current, edits, employerId }: { proposal: ProposalRow; current: Record<string, unknown>; edits: z.infer<typeof fullTimeEdit>; employerId: string }) {
+async function editFullTime({ proposal, current, edits, employerId, adminId }: { proposal: ProposalRow; current: Record<string, unknown>; edits: z.infer<typeof fullTimeEdit>; employerId: string; adminId: string | null }) {
   const { offerLetterKey, ...terms } = edits;
   const was = (current.fullTimeOffer ?? {}) as Record<string, unknown>;
   const mode = terms.jobMode ?? String(was.jobMode ?? "remote");
@@ -355,6 +366,7 @@ async function editFullTime({ proposal, current, edits, employerId }: { proposal
     .where(and(eq(schema.proposals.id, proposal.id), eq(schema.proposals.status, proposal.status)))
     .returning({ updatedAt: schema.proposals.updatedAt });
   if (!row) return NextResponse.json({ error: "This offer changed a moment ago. Refresh and try again." }, { status: 409 });
+  if (adminId) await auditAdminEdit(adminId, proposal, { fullTime: true, changes: diffFields(was, terms), ...(offerLetterKey ? { offerLetterReplaced: true } : {}) });
   await tellInternToReview(proposal, row.updatedAt, false);
   return NextResponse.json({ ok: true, updatedAt: row.updatedAt });
 }

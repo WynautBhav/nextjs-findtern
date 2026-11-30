@@ -88,7 +88,7 @@ export async function applyReviewAction(input: { transcriptId: string; adminId: 
     await tx.update(schema.accountStrikes).set({ flagId: transcriptId }).where(eq(schema.accountStrikes.id, out.strikeId));
     await recordAdminAudit(
       tx,
-      { adminId, action: "meeting.review_freeze", targetType: "meeting_transcript", targetId: transcriptId, meta: { ...meta, party: body.party, partyId: subject.id, effect: out.effect, strikeId: out.strikeId } },
+      { adminId, action: out.effect === "freeze" ? "meeting.review_freeze" : "meeting.review_warn", targetType: "meeting_transcript", targetId: transcriptId, meta: { ...meta, party: body.party, partyId: subject.id, effect: out.effect, strikeId: out.strikeId } },
       { strict: true },
     );
   });

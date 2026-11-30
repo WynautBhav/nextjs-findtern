@@ -184,7 +184,7 @@ export function describeAudit(action: string, rawMeta: unknown, names: AuditName
   const ctx: Ctx = { action, meta: m, names };
   const parts: string[] = [];
   for (const [k, v] of Object.entries(m)) {
-    if (k === "filters" || k === "columns") continue;
+    if (k === "filters" || k === "columns" || k === "items") continue; // items: describeAuditItems
     if (k === "code" && action.startsWith("promo.")) continue; // the target shows the code
     if (k === "discountType" && "changes" in m) continue; // context for the discount value only
     if (k === "orderId" && typeof v === "string" && v.startsWith("manual_")) {
@@ -204,6 +204,25 @@ export function describeAudit(action: string, rawMeta: unknown, names: AuditName
     if (e) parts.push(e);
   }
   return cap(parts.join(" · "), 400);
+}
+
+/**
+ * One line per row a destructive action recorded (meta.items: what was deleted or voided), as "Label: value · ...".
+ * Redacted like the summary. The audit log shows them in an expandable list and the CSV appends them.
+ */
+export function describeAuditItems(rawMeta: unknown, names: AuditNames = emptyNames()): string[] {
+  if (!isRecord(rawMeta)) return [];
+  const m = redactMeta(rawMeta) as Record<string, unknown>;
+  if (!Array.isArray(m.items)) return [];
+  return m.items.filter(isRecord).map((item) => {
+    // An amount reads in the currency its own row recorded.
+    const ctx: Ctx = { action: "", meta: { ...m, ...item }, names };
+    return Object.entries(item)
+      .filter(([, v]) => v != null && v !== "")
+      .map(([k, v]) => entry(k, v, ctx))
+      .filter(Boolean)
+      .join(" · ");
+  });
 }
 
 /** Where a target lives in the admin, and its name when we could resolve one. */
@@ -235,6 +254,7 @@ export function describeTarget(
     const who = internId ? names.intern.get(internId) : null;
     return { name: who ? `Payout to ${who}` : null, href: internId ? `/admin/interns/${internId}` : null };
   }
+  if (type === "google") return { name: "Google connection", href: "/admin/settings" };
   if (!id) return { name: null, href: null };
   if (type === "intern") return { name: names.intern.get(id) ?? null, href: `/admin/interns/${id}` };
   if (type === "employer") return { name: names.company.get(id) ?? null, href: `/admin/companies/${id}` };

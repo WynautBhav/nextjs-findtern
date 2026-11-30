@@ -73,7 +73,26 @@ export default async function AdminAuditLogPage({ searchParams }: { searchParams
         );
       },
     },
-    { header: "Details", cell: (r) => <span className="block max-w-md break-words text-xs text-text-subtle max-lg:whitespace-normal max-lg:text-right">{r.details || "-"}</span> },
+    {
+      header: "Details",
+      cell: (r) => (
+        <div className="max-w-md break-words text-xs text-text-subtle max-lg:whitespace-normal max-lg:text-right">
+          {r.details || !r.items.length ? <span className="block">{r.details || "-"}</span> : null}
+          {r.items.length ? (
+            <details className="mt-1 text-left">
+              <summary className="cursor-pointer text-foreground underline underline-offset-4 hover:text-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2">
+                {r.items.length === 1 ? "See the record" : `See the ${r.items.length} records`}
+              </summary>
+              <ul className="mt-1.5 space-y-1.5">
+                {r.items.map((line, i) => (
+                  <li key={i} className="whitespace-pre-wrap">{line}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
+      ),
+    },
   ];
 
   const filtered = Boolean(req.search || params.action || params.staff || params.from || params.to);

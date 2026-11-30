@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { recordAdminAudit } from "@/lib/admin/audit";
 import { AttachError, attachAiFeedbackLink, currentReportFileId } from "@/lib/admin/ai-report-link";
 import { driveErrorResponse, idSchema, MAX_REPORT_BYTES } from "@/lib/admin/ai-report-api";
 import { getDb, schema } from "@/lib/db";
@@ -55,8 +56,9 @@ export async function POST(req: Request) {
     const alreadyLive = (await currentReportFileId(internId)) === file.id;
 
     let previous: string | null;
+    let interviewId: string | null;
     try {
-      ({ previousDriveFileId: previous } = await attachAiFeedbackLink(internId, link, {
+      ({ previousDriveFileId: previous, interviewId } = await attachAiFeedbackLink(internId, link, {
         driveFileId: file.id,
         fileName: file.name,
         canId: file.name.match(/\bCAN\d+\b/)?.[0] ?? null,
@@ -68,6 +70,9 @@ export async function POST(req: Request) {
       if (e instanceof AttachError) return NextResponse.json({ error: e.message, code: e.code }, { status: 409 });
       throw e;
     }
+
+    // The share link is a bearer URL: only the Drive file id and name are logged.
+    await recordAdminAudit(getDb(), { adminId: guard.session.uid, action: "ai_report.attach", targetType: "intern", targetId: internId, meta: { interviewId, driveFileId: file.id, fileName: file.name } });
 
     // The report it replaces (ours, from an earlier upload) goes to the Drive bin; never the one just attached.
     if (previous && previous !== file.id) await trashFile(token, previous).catch((e) => console.error("[ai-reports] old file not trashed", e));

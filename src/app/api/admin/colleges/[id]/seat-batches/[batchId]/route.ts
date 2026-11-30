@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
+import { rowSnapshot } from "@/lib/admin/audit-snapshots";
 import { allows } from "@/lib/admin/permissions";
 import { mailCollegeOfficers } from "@/lib/college/mail";
 import { paidTransition } from "@/lib/college/seat-paid";
@@ -42,9 +43,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
   };
 
   if (body.action === "void") {
-    const rows = await db.update(B).set({ status: "void" }).where(and(mine, eq(B.status, "pending"))).returning({ seats: B.seats });
+    const rows = await db.update(B).set({ status: "void" }).where(and(mine, eq(B.status, "pending"))).returning({ seats: B.seats, unitPriceMinor: B.unitPriceMinor, amountMinor: B.amountMinor, invoiceNumber: B.invoiceNumber, createdAt: B.createdAt });
     if (rows.length === 0) return conflict();
-    await recordAdminAudit(db, { adminId: g.session.uid, action: "college.seat_batch_void", targetType: "college", targetId: id, meta: { batchId, seats: rows[0].seats } });
+    await recordAdminAudit(db, { adminId: g.session.uid, action: "college.seat_batch_void", targetType: "college", targetId: id, meta: { batchId, seats: rows[0].seats, items: [rowSnapshot(rows[0], ["seats"])] } });
     return NextResponse.json({ ok: true });
   }
 
