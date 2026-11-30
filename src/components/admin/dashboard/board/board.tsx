@@ -263,6 +263,7 @@ function Card({ title, sub, action, className, children }: { title: string; sub?
 
 const C_MAIN = "var(--color-brand-700)";
 const C_SOFT = "var(--color-brand-300)";
+const C_MID = "var(--color-brand-500)";
 const C_WAIT = "var(--color-accent-500)";
 const C_GREY = "var(--color-ink-300)";
 const C_INK = "var(--color-ink-600)";
@@ -484,7 +485,8 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
                 onOpenTotal={() => open(`${name}, all` + tag, m[`${k}All`])}
                 parts={(
                   [
-                    ["Accepted", "accepted", C_MAIN],
+                    ["Accepted", "accepted, not hired yet", C_MID],
+                    ["Hired", "hired", C_MAIN],
                     ["Rejected", "rejected", C_INK],
                     ["Expired", "expired", C_WAIT],
                     ["Withdrawn", "withdrawn", C_GREY],

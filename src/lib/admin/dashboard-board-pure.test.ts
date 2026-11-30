@@ -103,8 +103,9 @@ test("studentMetrics: every count is its list, and the pairs split their whole",
   assert.deepEqual(m.offersAwaiting.ids, ["o6"]);
   assert.deepEqual(m.meetingsAwaiting.ids, ["m3"]);
   assert.deepEqual([m.meetsCompleted.ids, m.meetsExpired.ids], [["m1"], ["m2"]]);
-  assert.deepEqual([m.internshipAccepted.ids, m.internshipRejected.ids], [["o1"], ["o3"]]);
-  assert.deepEqual([m.fullTimeAccepted.ids, m.fullTimeRejected.ids], [["o2"], ["o4"]]);
+  // o1 and o2 are hired: they count as Hired, not Accepted (B15).
+  assert.deepEqual([m.internshipAccepted.ids, m.internshipHired.ids, m.internshipRejected.ids], [[], ["o1"], ["o3"]]);
+  assert.deepEqual([m.fullTimeAccepted.ids, m.fullTimeHired.ids, m.fullTimeRejected.ids], [[], ["o2"], ["o4"]]);
   assert.deepEqual(m.offersExpired.ids, ["o5"]);
   assert.deepEqual([m.hiredInternship.ids, m.hiredFullTime.ids], [["a"], ["b"]]);
   assert.equal(n("hiredInternship") + n("hiredFullTime"), n("hired"));
@@ -171,6 +172,7 @@ test("studentMetrics: each offer type splits its total into accepted, rejected, 
   const offers = [
     offer("i1", "a", { reply: "accepted" }),
     offer("i2", "a", { reply: "accepted" }),
+    offer("i2h", "a", { reply: "accepted", hired: true, status: "hired" }),
     offer("i3", "a", { reply: "rejected" }),
     offer("i4", "a", { reply: "expired" }),
     offer("i5", "a", { reply: "withdrawn" }),
@@ -180,14 +182,14 @@ test("studentMetrics: each offer type splits its total into accepted, rejected, 
     offer("x1", "nobody", { reply: "accepted" }), // not one of the students: left out
   ];
   const m = studentMetrics({ students: [student("a")], offers, meetings: [], employers: [] });
-  assert.deepEqual(m.internshipAll.ids, ["i1", "i2", "i3", "i4", "i5", "i6"]);
+  assert.deepEqual(m.internshipAll.ids, ["i1", "i2", "i2h", "i3", "i4", "i5", "i6"]);
   assert.deepEqual(
-    [m.internshipAccepted.ids, m.internshipRejected.ids, m.internshipExpired.ids, m.internshipWithdrawn.ids, m.internshipWaiting.ids],
-    [["i1", "i2"], ["i3"], ["i4"], ["i5"], ["i6"]],
+    [m.internshipAccepted.ids, m.internshipHired.ids, m.internshipRejected.ids, m.internshipExpired.ids, m.internshipWithdrawn.ids, m.internshipWaiting.ids],
+    [["i1", "i2"], ["i2h"], ["i3"], ["i4"], ["i5"], ["i6"]],
   );
   assert.deepEqual([m.fullTimeAll.ids, m.fullTimeWithdrawn.ids, m.fullTimeExpired.ids], [["f1", "f2"], ["f1"], []]);
   for (const t of ["internship", "fullTime"] as const) {
-    const parts = (["Accepted", "Rejected", "Expired", "Withdrawn", "Waiting"] as const).reduce((s, k) => s + m[`${t}${k}`].ids.length, 0);
+    const parts = (["Accepted", "Hired", "Rejected", "Expired", "Withdrawn", "Waiting"] as const).reduce((s, k) => s + m[`${t}${k}`].ids.length, 0);
     assert.equal(parts, m[`${t}All`].ids.length, `${t} parts add up to the total`);
   }
 });
