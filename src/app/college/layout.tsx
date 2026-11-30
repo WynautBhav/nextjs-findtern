@@ -63,7 +63,7 @@ export default async function CollegeLayout({ children }: { children: React.Reac
       // The phone tab bar keeps its five; Master data opens from the menu.
       tabs={NAV[0].items.filter((i) => i.href !== "/college/master-data")}
       account={{ name: ctx.college.name, email: ctx.admin.email }}
-      help={{ faqHref: "/faq", contactHref: "/contact?type=college", email: SITE.adminEmail }}
+      help={{ faqHref: "/faq#colleges", contactHref: "/contact?type=college", email: SITE.adminEmail }}
       signOutTo={viewingAs ? `/admin/colleges/${ctx.college.id}` : "/login?as=college"}
       signOutUrl={viewingAs ? "/api/admin/impersonate/stop" : undefined}
       initialCollapsed={(await cookies()).get(RAIL_COOKIE)?.value === "1"}
