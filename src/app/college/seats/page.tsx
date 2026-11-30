@@ -33,6 +33,9 @@ export default async function SeatsPage() {
   const paid = visible.filter((b) => b.status === "paid");
   const pending = visible.filter((b) => b.status === "pending");
   const seatsPaid = paid.reduce((n, b) => n + b.seats, 0);
+  // Drive-order batches are the drive's own seats, not the college code's limit (admin Colleges shows the code's "of N").
+  const driveSeats = paid.filter((b) => b.driveOrderId).reduce((n, b) => n + b.seats, 0);
+  const paidHint = `${paid.length} paid ${paid.length === 1 ? "batch" : "batches"}${driveSeats ? ` · ${driveSeats.toLocaleString("en-IN")} for campus drives` : ""}`;
   const showGauge = Boolean(seat && !hasDriveOrder);
   return (
     <div className="space-y-6">
@@ -40,7 +43,7 @@ export default async function SeatsPage() {
         <div className="mt-8 grid gap-x-12 gap-y-8 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-end">
           {showGauge && seat && seat.cap !== null ? <ArcGauge used={seat.used} total={seat.cap} label="seats used" /> : null}
           <HeroStats cols={3} className="mt-0">
-            <HeroStat lead={!showGauge} label="Seats paid for" value={seatsPaid.toLocaleString("en-IN")} hint={`${paid.length} paid ${paid.length === 1 ? "batch" : "batches"}`} />
+            <HeroStat lead={!showGauge} label="Seats paid for" value={seatsPaid.toLocaleString("en-IN")} hint={paidHint} />
             <HeroStat label="Paid to Findtern" value={money(paid.reduce((n, b) => n + b.amountMinor, 0))} hint="GST included" />
             <HeroStat label="Awaiting payment" value={pending.length ? money(pending.reduce((n, b) => n + b.amountMinor, 0)) : "—"} hint={pending.length ? `${pending.reduce((n, b) => n + b.seats, 0)} seats on hold` : "Nothing due"} />
           </HeroStats>

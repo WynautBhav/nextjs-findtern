@@ -19,6 +19,9 @@ import { readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { hash } from "@node-rs/argon2";
 
 import { isProfileSubmittedComplete } from "../src/lib/admin/profile-state.ts";
+import { discountedMonthlyMinor } from "../src/lib/college/drive-pricing.ts";
+import { acceptedLineCharge } from "../src/lib/accepted-charge.ts";
+import { parseOffer } from "../src/lib/offer.ts";
 
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const CTX = JSON.parse(readFileSync(arg("--context"), "utf8"));
@@ -124,9 +127,10 @@ const nextDriveEmployer = () => onDrive[driveTurn++ % onDrive.length];
 const ftProject = (e) => e.projects.find((p) => p.ft) ?? e.projects[0];
 const monthsOf = (d) => Number(String(d).replace(/\D/g, "")) || 3;
 
-const internOffer = (title, startOff, stipend, extra = {}) => ({
+const withTotal = (o) => ({ ...o, totalPrice: o.monthlyAmount * monthsOf(o.duration) });
+const internOffer = (title, startOff, stipend, extra = {}) => withTotal({
   jd: "<p>Own a small slice of the product. Weekly demos with the team.</p>", mode: "remote", laptop: "candidate", shiftTo: "18:00", currency: "INR", duration: "3m", location: "Remote",
-  timezone: "Asia/Kolkata", roleTitle: title, shiftFrom: "09:00", startDate: dateOnly(startOff), totalPrice: 24000, hourlyRate: 150, monthlyHours: 176, monthlyAmount: 26400,
+  timezone: "Asia/Kolkata", roleTitle: title, shiftFrom: "09:00", startDate: dateOnly(startOff), hourlyRate: 150, monthlyHours: 176, monthlyAmount: 26400,
   weeklySchedule: "mon_fri", workFromHomeDays: 0, paidLeavesPerMonth: 1, workFromOfficeDays: 0, internStipendMonthly: stipend, ...extra,
 });
 const ftOffer = (title, ctc, startOff, from, extra = {}) => ({
@@ -145,6 +149,12 @@ const proposals = [];
 function proposal(s, o) {
   const id = uuid(`proposal:${s.n}:${o.key}`);
   const drive = o.drive ? DRIVE.id : null;
+  // Campus drive internship: the 15% is inside the offer, as buildOffer (lib/offer.ts) writes it; the order then charges totalPrice.
+  if (drive && !o.offer.fullTimeOffer && o.offer.monthlyAmount) {
+    const list = o.offer.monthlyAmount * 100;
+    const monthly = discountedMonthlyMinor(list, 15);
+    o.offer = { ...o.offer, listMonthlyAmount: list / 100, driveDiscountPercent: 15, monthlyAmount: monthly / 100, totalPrice: (monthly * monthsOf(o.offer.duration)) / 100 };
+  }
   const fees = drive ? { pricing_tier: "virtual_drive", discount_percent: 15, ppo_fee_percent: "1" } : { pricing_tier: "standard", discount_percent: 0, ppo_fee_percent: "8.33" };
   const row = add("proposals", {
     id, employer_id: o.emp.id, intern_id: s.id, project_id: o.project.id, interview_id: o.interviewId ?? null, flow_type: o.interviewId ? "interview_first" : "direct", status: o.status, currency: "INR",
@@ -163,8 +173,8 @@ function hirePayment(p) {
     const rate = ft.baseProposalId ? (p.drive_id ? 0.01 : 0.0833) : 0.01;
     list = Math.round(ft.annualCtc * rate * 100);
   } else {
-    list = p.offer_details.monthlyAmount * monthsOf(p.offer_details.duration) * 100;
-    if (p.drive_id) discount = Math.round(list * 0.15);
+    // What checkout charges for an upfront hire: the offer's own total (the drive discount is already inside it).
+    list = Math.round(p.offer_details.totalPrice * 100);
   }
   const computed = list - discount;
   const notes = {
@@ -419,6 +429,13 @@ const collegeNudges = students.filter((s) => s.collegeId && at(s.step) >= at("in
 const problems = [];
 for (const p of proposals) for (const k of ["created_at", "hired_at"]) if (p[k] && Date.parse(p[k]) > NOW) problems.push(`offer ${p.id} ${k} is in the future`);
 for (const r of T.employer_payments ?? []) if (Date.parse(r.paid_at) > NOW) problems.push(`payment ${r.id} paid_at is in the future`);
+// An internship hire's payment is what the app prices that hire at (dues.ts: acceptedLineCharge upfront, fee 0 here).
+for (const p of proposals) {
+  if (p.offer_details.fullTimeOffer || !p.hired_at) continue;
+  const pay = (T.employer_payments ?? []).find((r) => r.raw.notes.proposalIds.includes(p.id));
+  const app = acceptedLineCharge(parseOffer(p.offer_details, "INR"), "upfront", { feeMinor: 0 }).totalMinor;
+  if (!pay || pay.amount_minor !== app) problems.push(`offer ${p.id}: payment ${pay?.amount_minor} but the app prices it at ${app}`);
+}
 for (const s of students) {
   const expectComplete = at(s.step) >= at("complete");
   if (s.step === "signup") continue;

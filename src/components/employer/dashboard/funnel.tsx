@@ -52,7 +52,7 @@ export function Funnel({ funnel }: FunnelProps) {
                   {s.lost > 0 ? (
                     <span className="mt-0.5 flex items-center gap-1.5 text-xs text-text-subtle">
                       <span aria-hidden className={cn("h-2.5 w-4 shrink-0 rounded-[3px]", HATCH)} />
-                      {s.lost} declined or expired
+                      {s.lost} declined, withdrawn or expired
                     </span>
                   ) : null}
                 </span>
