@@ -6,7 +6,7 @@ import { Mail, Phone, Search } from "lucide-react";
 
 import { LinkedinIcon } from "@/components/ui/social-icons";
 
-import { ONLINE_WINDOW_MS } from "@/lib/college/constants";
+import { isOnline } from "@/lib/presence-logic";
 import { COHORTS, HIDDEN_REASONS, aiStatusLabel, ago, yearLabel } from "@/lib/college/labels";
 import type { HiddenReason } from "@/lib/college/student-readiness";
 import type { RosterListRow } from "@/lib/college/scope";
@@ -317,7 +317,7 @@ function EmptyCards({ group, anyAtAll }: { group: StudentGroup; anyAtAll: boolea
 }
 
 function Online({ at, now }: { at: string | null; now: number }) {
-  const on = at && now - new Date(at).getTime() < ONLINE_WINDOW_MS;
+  const on = isOnline(at, now);
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-xs">
       <span className={cn("size-2 rounded-full", on ? "bg-brand-600" : "bg-ink-300")} aria-hidden />
@@ -462,11 +462,11 @@ function StudentCard({ s, now }: { s: StudentRow; now: number }) {
           </Link>
           <p className="truncate text-xs text-text-subtle">{[yearLabel(s.year), s.branch].filter((v) => v && v !== "—").join(" · ") || "Year not set"}</p>
           <span className="mt-0.5 hidden lg:block">
-            <Online at={s.lastSeenAt ?? s.lastActivityAt} now={now} />
+            <Online at={s.lastSeenAt} now={now} />
           </span>
         </div>
         <span className="lg:hidden">
-          <Online at={s.lastSeenAt ?? s.lastActivityAt} now={now} />
+          <Online at={s.lastSeenAt} now={now} />
         </span>
       </div>
 
