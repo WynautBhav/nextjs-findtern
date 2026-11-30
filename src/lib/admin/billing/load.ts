@@ -123,6 +123,8 @@ export async function buildIntern(): Promise<Built> {
   };
 
   const stipends = payouts.filter((p) => p.status === "paid" && p.kind === "stipend");
+  // Completion bonuses are paid out too: the All tab's "Total paid out" counts them, as receivables-load does.
+  const bonuses = payouts.filter((p) => p.status === "paid" && p.kind !== "stipend");
   const payoutRecord = (p: (typeof payouts)[number]): BillingRecord => {
     const u = userOf.get(p.internId);
     const raw = (p.raw ?? {}) as { paymentId?: unknown; opsNote?: unknown };
@@ -165,6 +167,7 @@ export async function buildIntern(): Promise<Built> {
     ["pending_students", "Students who have not paid", students.filter((s) => !s.settled).map(studentRecord)],
     ["revenue", "Payments received from students", received.map(paymentRecord)],
     ["stipends", "Stipends paid to candidates", stipends.map(payoutRecord)],
+    ["bonuses", "Completion bonuses paid to candidates", bonuses.map(payoutRecord)],
     ...STUDENT_COHORTS.map((c): [string, string, BillingRecord[]] => [`cohort:${c}`, STUDENT_COHORT_LABEL[c], byCohort(c).map(studentRecord)]),
   ]);
 
@@ -229,7 +232,7 @@ export async function buildEmployer(): Promise<Built> {
     const paidMoney = mine.filter(moneyIn).reduce((acc, o) => addMoney(acc, o.amountMinor, o.currency), NO_MONEY);
     return blank({ id: e.id, title: e.name || "Unknown employer", subtitle: e.email ?? "-", tag: plural(mine.length, "order"), status: payingIds.has(e.id) ? "paid" : "unpaid", money: paidMoney.inr || paidMoney.usd ? paidMoney : null, at: mine.map((o) => o.paidAt ?? o.createdAt).filter(Boolean).sort().pop() ?? null, note: `ID ${e.id}` });
   };
-  const subRows = subs.rows.filter((r) => r.status === "active" || r.status === "expiring");
+  const subRows = subs.rows.filter((r) => (r.status === "active" || r.status === "expiring") && !isTestEmployer({ id: r.employerId, companyEmail: r.email }));
   const subRecord = (r: (typeof subRows)[number]): BillingRecord =>
     blank({ id: r.employerId, title: r.company, subtitle: r.email, tag: r.source === "manual" ? "Manual grant" : r.source === "promo" ? "Promo code" : "Paid", status: r.status, money: r.amountMinor ? m(r.amountMinor, r.currency) : null, at: r.endsAt, note: [r.orderRef ? `Order ${r.orderRef}` : "", r.endsAt ? `Ends ${r.endsAt.slice(0, 10)}` : ""].filter(Boolean).join(" · "), invoice: r.paymentRowId ? { kind: "employer", id: r.paymentRowId } : null });
 
@@ -356,12 +359,13 @@ export async function buildAll(): Promise<Built> {
   const rE = sumOf(e, "Revenue from employers");
   const rC = sumOf(c, "Revenue from colleges");
   const total = sumMoney(sumMoney(rI, rE), rC);
-  const out = sumMoney(sumOf(i, "Stipends paid out"), sumOf(c, "Paid out to colleges"));
+  const bonusMoney = rec(i, "bonuses").reduce((acc, r) => (r.money ? sumMoney(acc, r.money) : acc), NO_MONEY);
+  const out = sumMoney(sumMoney(sumOf(i, "Stipends paid out"), bonusMoney), sumOf(c, "Paid out to colleges"));
   const refunded = sumOf(e, "Refunded");
   const unpaidStudents = rec(i, "pending_students").length;
   const unpaidOrders = rec(e, "unpaid").length;
   const pendingBatches = rec(c, "pending").length;
-  const outRows = [...tagged("stipend", rec(i, "stipends")), ...tagged("college payout", rec(c, "paid_out"))];
+  const outRows = [...tagged("stipend", rec(i, "stipends")), ...tagged("completion bonus", rec(i, "bonuses")), ...tagged("college payout", rec(c, "paid_out"))];
 
   const src: [string, string, Money, number][] = [["intern", "Students", rI, receipts.intern.length], ["employer", "Employers", rE, receipts.employer.length], ["college", "Colleges", rC, receipts.college.length]];
   const slices: Slice[] = src.map(([key, label, money, n]) => ({ key, label, count: n, money, weight: consolidateInr(money).minor, view: `src:${key}` }));

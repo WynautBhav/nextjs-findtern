@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { withLock } from "@/lib/advisory-lock";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { isManualPayout, manualPayoutPatch, paidOnProblem, updateSchema } from "@/lib/admin/billing/stipend";
-import { schema } from "@/lib/db";
+import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 
 /**
@@ -25,7 +25,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (late) return NextResponse.json({ error: late }, { status: 400 });
   }
 
-  const result = await withLock(`stipend-edit:${id}`, async (tx) => {
+  // A new bank reference also takes the create route's lock (stipend-log:{intern}:{ref}), so an edit and a new log
+  // with the same reference cannot both pass the duplicate check.
+  let refLock: string | null = null;
+  if (body.referenceId !== undefined) {
+    const [owner] = await getDb().select({ internId: schema.internPayouts.internId }).from(schema.internPayouts).where(eq(schema.internPayouts.id, id)).limit(1);
+    if (owner) refLock = `stipend-log:${owner.internId}:${body.referenceId.toLowerCase()}`;
+  }
+  const result = await withLock(refLock ?? `stipend-edit:${id}`, async (tx) => {
     const [row] = await tx.select().from(schema.internPayouts).where(eq(schema.internPayouts.id, id)).limit(1);
     if (!row) return { error: "Entry not found", status: 404 } as const;
     if (!isManualPayout(row.raw) || row.status !== "paid") return { error: "Only a stipend logged by hand can be edited here", status: 409 } as const;
