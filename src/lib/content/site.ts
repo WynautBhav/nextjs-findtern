@@ -107,15 +107,14 @@ export const HOME_STUDENT_COPY = {
 } as const;
 
 /** What a student earns by Findtern Score band, shown on the student side of
- *  the home hero. Whole rupees, always INR (these are not converted to the
- *  visitor's currency). Keys match the band ids in lib/score. The monthly
- *  stipend is not here: it is admin-editable and read from the pricing config
+ *  the home hero. Keys match the band ids in lib/score. The monthly
+ *  stipend and the completion bonus are not here: they are admin-editable and read from the pricing config
  *  (lib/pricing-config.ts; none below a score of 6, so that band shows its
  *  completion bonus only). */
 export const HOME_STUDENT_BANDS = [
-  { id: "standard", range: "Below 6", bonus: 2000 },
-  { id: "skilled", range: "6 to 8", bonus: 2500 },
-  { id: "assured", range: "8 to 10", bonus: 3000 },
+  { id: "standard", range: "Below 6" },
+  { id: "skilled", range: "6 to 8" },
+  { id: "assured", range: "8 to 10" },
 ] as const;
 
 /** The home and about pages quote the same three product terms. */

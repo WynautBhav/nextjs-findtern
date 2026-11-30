@@ -7,6 +7,7 @@ import { isoDay, todayIst } from "@/lib/timesheet-days";
 import { parseOffer } from "@/lib/offer";
 import { incentivePlan } from "@/lib/college/wallet";
 import { formatMoney } from "@/lib/format";
+import { getCompletionBonusBands } from "@/lib/platform-settings";
 import { notify } from "@/lib/notify";
 import type { Tx } from "@/lib/advisory-lock";
 
@@ -44,7 +45,7 @@ export async function completeInternship(tx: Tx, proposalId: string, by: string 
     .limit(1)
     .for("update");
   const prev = (onboarding?.extraData as Record<string, unknown>) ?? {};
-  const plan = completionBonusPlan({ alreadyGranted: false, fullTime: false, ended: false, extra: prev });
+  const plan = completionBonusPlan({ alreadyGranted: false, fullTime: false, ended: false, extra: prev }, await getCompletionBonusBands());
   if (!plan) return { completed: false, reason: "already" };
 
   const claimed = await tx

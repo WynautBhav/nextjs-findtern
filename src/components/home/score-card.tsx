@@ -36,6 +36,7 @@ export function ScoreCard({ audience = "employer" }: { audience?: "employer" | "
   // The student's monthly stipend is INR whatever the visitor's currency, and admin-editable.
   const config = usePricingConfig();
   const stipendOf = (id: string) => config.bands.find((cb) => cb.id === id)?.stipendInrMinor ?? null;
+  const bonusOf = (id: string) => config.bands.find((cb) => cb.id === id)?.bonusInrMinor ?? 0;
 
   const pct = Math.max(0, Math.min(100, (score / 10) * 100));
 
@@ -219,7 +220,7 @@ export function ScoreCard({ audience = "employer" }: { audience?: "employer" | "
                   )}
                   <span className={cn("block tabular-nums", stipendOf(b.id) === null && "font-semibold text-ink-900")}>
                     {stipendOf(b.id) !== null && "plus a "}
-                    {formatMoney(b.bonus * 100, "INR")} completion bonus
+                    {formatMoney(bonusOf(b.id), "INR")} completion bonus
                   </span>
                 </p>
               </li>

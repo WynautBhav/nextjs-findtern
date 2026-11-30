@@ -7,6 +7,7 @@
  *   - hourly rate + hiring-fee amount: the INR `pricing_plans` rows,
  *   - which bands pay the fee: the `per_hire_fee_bands` setting,
  *   - intern stipend per band: the `intern_stipend_bands` setting,
+ *   - completion bonus per band: the `completion_bonus_bands` setting,
  *   - activation fee: `intern_activation_fee_minor`.
  * Anything missing or garbled falls back to `PRICING_DEFAULTS`, which equal
  * the figures published before any of this was editable.
@@ -34,6 +35,8 @@ export type BandConfig = {
   hireFeeCharged: boolean;
   /** Fixed monthly intern stipend, INR paise; null = no stipend (below a score of 6). */
   stipendInrMinor: number | null;
+  /** Findtern-paid cash when an internship completes, INR paise, by the score before the +1. Always > 0, Espresso included. */
+  bonusInrMinor: number;
   /**
    * The rate shown struck through next to a discounted hourly rate (Espresso's "₹50/hr, now free"), INR paise; absent or
    * null = nothing struck through. Read from the plan's compare-at price, so it is display copy, never billed.
@@ -52,9 +55,9 @@ export type PricingConfig = {
 /** What each band meant before the figures were editable. */
 export const PRICING_DEFAULTS: PricingConfig = {
   bands: [
-    { id: "standard", minScore: 0, maxScore: 6, hourlyInrMinor: 0, hireFeeInrMinor: 500000, hireFeeCharged: true, stipendInrMinor: null, compareAtHourlyInrMinor: 5000 },
-    { id: "skilled", minScore: 6, maxScore: 8, hourlyInrMinor: 10000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 800000, compareAtHourlyInrMinor: null },
-    { id: "assured", minScore: 8, maxScore: 10, hourlyInrMinor: 20000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 1500000, compareAtHourlyInrMinor: null },
+    { id: "standard", minScore: 0, maxScore: 6, hourlyInrMinor: 0, hireFeeInrMinor: 500000, hireFeeCharged: true, stipendInrMinor: null, bonusInrMinor: 200000, compareAtHourlyInrMinor: 5000 },
+    { id: "skilled", minScore: 6, maxScore: 8, hourlyInrMinor: 10000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 800000, bonusInrMinor: 250000, compareAtHourlyInrMinor: null },
+    { id: "assured", minScore: 8, maxScore: 10, hourlyInrMinor: 20000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 1500000, bonusInrMinor: 300000, compareAtHourlyInrMinor: null },
   ],
   activationFeeInrMinor: 249900,
   inrPerUsd: INR_PER_USD,
@@ -203,6 +206,34 @@ export function parseStipendBands(raw: unknown): StipendBands {
   return out;
 }
 
+export const COMPLETION_BONUS_KEY = "completion_bonus_bands";
+/** The stored `completion_bonus_bands` value: INR paise per band, each above 0. */
+export type CompletionBonusBands = Record<BandId, number>;
+
+export const COMPLETION_BONUS_DEFAULT: CompletionBonusBands = { standard: 200000, skilled: 250000, assured: 300000 };
+/** A completion bonus above ₹1,00,000 is a typo, not a decision. */
+export const MAX_BONUS_MINOR = 10_000_000;
+
+const isBonus = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_BONUS_MINOR;
+
+/** The stored bonus value, tolerant of anything (missing row, JSON string, partial object, garbage). Each band falls back on its own. */
+export function parseCompletionBonusBands(raw: unknown): CompletionBonusBands {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return { ...COMPLETION_BONUS_DEFAULT };
+    }
+  }
+  const out: CompletionBonusBands = { ...COMPLETION_BONUS_DEFAULT };
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const v = value as Record<string, unknown>;
+    for (const id of BAND_IDS) if (isBonus(v[id])) out[id] = v[id];
+  }
+  return out;
+}
+
 export type PricingSources = {
   /** All `pricing_plans` rows (inactive and USD ones are ignored). */
   plans?: readonly PlanRowLike[] | null;
@@ -210,6 +241,8 @@ export type PricingSources = {
   feeSetting?: Record<BandId, boolean> | null;
   /** The stored `intern_stipend_bands` value, raw. */
   stipendBands?: unknown;
+  /** The stored `completion_bonus_bands` value, raw. */
+  completionBonus?: unknown;
   /** The stored `intern_activation_fee_minor` value, raw. */
   activationFeeMinor?: unknown;
 };
@@ -221,6 +254,7 @@ export type PricingSources = {
  */
 export function parsePricingConfig(src: PricingSources = {}): PricingConfig {
   const stipends = parseStipendBands(src.stipendBands);
+  const bonuses = parseCompletionBonusBands(src.completionBonus);
   const bands = PRICING_DEFAULTS.bands.map((d): BandConfig => {
     const plan = planForBand(src.plans ?? [], d.id);
     return {
@@ -229,6 +263,7 @@ export function parsePricingConfig(src: PricingSources = {}): PricingConfig {
       hireFeeInrMinor: plan && isMinor(plan.perHireChargeMinor, 1) ? plan.perHireChargeMinor : d.hireFeeInrMinor,
       hireFeeCharged: typeof src.feeSetting?.[d.id] === "boolean" ? src.feeSetting[d.id] : d.hireFeeCharged,
       stipendInrMinor: stipends[d.id],
+      bonusInrMinor: bonuses[d.id],
       // Only when the plan row says so (a row type without the column, or no row, keeps the default as it is).
       ...(plan && plan.compareAtHourlyMinor !== undefined ? { compareAtHourlyInrMinor: isMinor(plan.compareAtHourlyMinor, 1) ? plan.compareAtHourlyMinor : null } : {}),
     };
@@ -268,6 +303,7 @@ export function validatePricingConfig(config: PricingConfig): PricingIssue[] {
     } else if (!isMinor(b.stipendInrMinor, 0)) {
       bad(`bands.${d.id}.stipendInrMinor`, "The stipend must be a whole amount of 0 or more.");
     }
+    if (!isBonus(b.bonusInrMinor)) bad(`bands.${d.id}.bonusInrMinor`, "The completion bonus must be a whole amount above 0.");
   });
   if (!isMinor(config.activationFeeInrMinor, 1)) bad("activationFeeInrMinor", "The activation fee must be more than 0.");
   if (config.inrPerUsd !== INR_PER_USD) bad("inrPerUsd", "The USD rule is fixed at ₹100 = $1.");

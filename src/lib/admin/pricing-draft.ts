@@ -1,4 +1,4 @@
-import { MAX_MINOR } from "../pricing-config.ts";
+import { MAX_BONUS_MINOR, MAX_MINOR } from "../pricing-config.ts";
 import { FEE_BAND_LABEL } from "../per-hire-fee.ts";
 import { legacyBandChange } from "./plan-band.ts";
 
@@ -176,4 +176,23 @@ export function validateStipends(
     next[band] = minor;
   }
   return { ok: true, bands: { standard: null, ...next } };
+}
+
+export type BonusDraft = { standard: string; skilled: string; assured: string };
+export const BONUS_LABEL = { standard: "Score below 6", skilled: "6 to under 8", assured: "8 and up" } as const;
+
+export function validateBonuses(
+  d: BonusDraft,
+):
+  | { ok: true; bands: { standard: number; skilled: number; assured: number } }
+  | { ok: false; field: keyof BonusDraft; message: string } {
+  const next = { standard: 0, skilled: 0, assured: 0 };
+  for (const band of ["standard", "skilled", "assured"] as const) {
+    const minor = parseWholeRupees(d[band]);
+    if (minor === null || minor <= 0 || minor > MAX_BONUS_MINOR) {
+      return { ok: false, field: band, message: `The bonus for ${BONUS_LABEL[band].toLowerCase()} must be a whole number of rupees from 1 to 1,00,000.` };
+    }
+    next[band] = minor;
+  }
+  return { ok: true, bands: next };
 }

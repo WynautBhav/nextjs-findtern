@@ -11,8 +11,8 @@ import { PRICING_PLANS } from "@/lib/content/home";
 import { getSetting, setSetting } from "@/lib/platform-settings";
 import { PER_HIRE_FEE_KEY, parsePerHireFeeSetting } from "@/lib/per-hire-fee";
 import { perHireFeeAuditMeta } from "@/lib/admin/per-hire-fee-setting";
-import { PRICING_REVALIDATE, activationFeeAuditMeta, parsePricingPut, stipendSaveAuditMeta } from "@/lib/admin/pricing-put";
-import { INTERN_STIPEND_KEY, parseStipendBands } from "@/lib/pricing-config";
+import { PRICING_REVALIDATE, activationFeeAuditMeta, completionBonusAuditMeta, parsePricingPut, stipendSaveAuditMeta } from "@/lib/admin/pricing-put";
+import { COMPLETION_BONUS_KEY, INTERN_STIPEND_KEY, parseCompletionBonusBands, parseStipendBands } from "@/lib/pricing-config";
 import { UPFRONT_DISCOUNT_KEY, parseUpfrontDiscount } from "@/lib/upfront-discount";
 import { allows } from "@/lib/admin/permissions";
 import { subscriptionConfigAuditMeta } from "@/lib/subscription/config-put";
@@ -195,6 +195,23 @@ export async function PUT(req: Request) {
     }, { strict: true });
     revalidatePricing();
     return NextResponse.json({ ok: true, internStipendBands: to });
+  }
+
+  // Findtern-paid completion bonus per band (lib/pricing-config.ts): read at completion, on the offer page and on the home score card.
+  if (put.kind === "completionBonus") {
+    const from = parseCompletionBonusBands(await getSetting(COMPLETION_BONUS_KEY));
+    const to = put.bands;
+    await setSetting(COMPLETION_BONUS_KEY, to, guard.session.uid);
+    await recordAdminAudit(getDb(), {
+      adminId: guard.session.uid,
+      action: "settings.update",
+      targetType: "platform_setting",
+      targetId: COMPLETION_BONUS_KEY,
+      meta: completionBonusAuditMeta(from, to),
+    }, { strict: true });
+    revalidatePricing();
+    revalidatePath("/intern", "layout");
+    return NextResponse.json({ ok: true, completionBonusBands: to });
   }
 
   const before = await getSetting("intern_activation_fee_minor");

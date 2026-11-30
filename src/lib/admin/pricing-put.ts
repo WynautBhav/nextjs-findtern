@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-import { MAX_MINOR, parsePricingConfig, type PricingConfig, type StipendBands } from "../pricing-config.ts";
+import { MAX_MINOR, parsePricingConfig, type CompletionBonusBands, type PricingConfig, type StipendBands } from "../pricing-config.ts";
+import { diffFields } from "./audit.ts";
 import { perHireFeeBodySchema, isPerHireFeeBody } from "./per-hire-fee-setting.ts";
-import { isStipendBody, pricingConfigAuditMeta, stipendAuditMeta, stipendBodySchema } from "./pricing-config-setting.ts";
+import { completionBonusBodySchema, isCompletionBonusBody, isStipendBody, pricingConfigAuditMeta, stipendAuditMeta, stipendBodySchema } from "./pricing-config-setting.ts";
 import type { PerHireFeeSetting } from "../per-hire-fee.ts";
 import { isSubscriptionConfigBody, parseSubscriptionConfigPut } from "../subscription/config-put.ts";
 import type { SubscriptionConfig } from "../employer-subscription.ts";
@@ -26,6 +27,7 @@ const activationFeeBodySchema = z.object({
 
 export type PricingPut =
   | { kind: "stipend"; bands: StipendBands }
+  | { kind: "completionBonus"; bands: CompletionBonusBands }
   | { kind: "perHireFee"; bands: PerHireFeeSetting }
   | { kind: "activationFee"; feeMinor: number }
   | { kind: "subscription"; config: SubscriptionConfig }
@@ -46,6 +48,10 @@ export function parsePricingPut(body: unknown): PricingPut {
     const r = stipendBodySchema.safeParse(body);
     return r.success ? { kind: "stipend", bands: r.data.internStipendBands } : { kind: "invalid", error: r.error.issues[0]?.message ?? "Invalid input" };
   }
+  if (isCompletionBonusBody(body)) {
+    const r = completionBonusBodySchema.safeParse(body);
+    return r.success ? { kind: "completionBonus", bands: r.data.completionBonusBands } : { kind: "invalid", error: r.error.issues[0]?.message ?? "Invalid input" };
+  }
   if (isPerHireFeeBody(body)) {
     const r = perHireFeeBodySchema.safeParse(body);
     return r.success ? { kind: "perHireFee", bands: r.data.perHireFeeBands } : { kind: "invalid", error: r.error.issues[0]?.message ?? "Invalid input" };
@@ -59,6 +65,11 @@ export function stipendSaveAuditMeta(from: StipendBands, to: StipendBands) {
   const a: PricingConfig = parsePricingConfig({ stipendBands: from });
   const b: PricingConfig = parsePricingConfig({ stipendBands: to });
   return { ...stipendAuditMeta(from, to), changes: pricingConfigAuditMeta(a, b).changes };
+}
+
+/** Audit meta for a completion bonus save: both full values and `{from,to}` per band that moved. */
+export function completionBonusAuditMeta(from: CompletionBonusBands, to: CompletionBonusBands) {
+  return { value: { from, to }, changes: diffFields(from, to) };
 }
 
 /** Audit meta for an activation-fee save: the long-standing `value` plus `{from,to}` per changed field. */

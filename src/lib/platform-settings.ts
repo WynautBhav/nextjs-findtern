@@ -7,7 +7,7 @@ import { CACHE_TAGS, cachedRead } from "@/lib/server-cache";
 import { SUBSCRIPTION_DEFAULTS, parseSubscriptionConfig, parseSubscriptionOverrides, type SubscriptionConfig, type SubscriptionOverride } from "@/lib/employer-subscription";
 import { PER_HIRE_FEE_DEFAULT, PER_HIRE_FEE_KEY, parsePerHireFeeSetting, type PerHireFeeSetting } from "@/lib/per-hire-fee";
 import { UPFRONT_DISCOUNT_DEFAULT, UPFRONT_DISCOUNT_KEY, parseUpfrontDiscount, type UpfrontDiscount } from "@/lib/upfront-discount";
-import { INTERN_STIPEND_KEY, PRICING_DEFAULTS, STIPEND_BANDS_DEFAULT, parsePricingConfig, type PricingConfig } from "@/lib/pricing-config";
+import { COMPLETION_BONUS_DEFAULT, COMPLETION_BONUS_KEY, INTERN_STIPEND_KEY, PRICING_DEFAULTS, STIPEND_BANDS_DEFAULT, parseCompletionBonusBands, parsePricingConfig, type CompletionBonusBands, type PricingConfig } from "@/lib/pricing-config";
 
 /**
  * Admin-editable platform values, one `platform_settings` row per key.
@@ -22,6 +22,8 @@ export const SETTING_DEFAULTS = {
   [PER_HIRE_FEE_KEY]: PER_HIRE_FEE_DEFAULT,
   /** Fixed monthly intern stipend per score band, INR paise (lib/pricing-config.ts); null for Espresso. */
   [INTERN_STIPEND_KEY]: STIPEND_BANDS_DEFAULT,
+  /** Findtern-paid completion bonus per score band, INR paise (lib/pricing-config.ts). */
+  [COMPLETION_BONUS_KEY]: COMPLETION_BONUS_DEFAULT,
   /** Upfront discount on 3+ month internships paid in full (lib/upfront-discount.ts). */
   [UPFRONT_DISCOUNT_KEY]: UPFRONT_DISCOUNT_DEFAULT as UpfrontDiscount,
   /** Employer subscription: price (INR paise, EXCLUDING GST; India pays 18% GST on top), length in days, on/off (lib/employer-subscription.ts). */
@@ -122,16 +124,22 @@ export async function getUpfrontDiscount(): Promise<UpfrontDiscount> {
 export async function getPricingConfig(): Promise<PricingConfig> {
   if (!hasDb()) return parsePricingConfig();
   try {
-    const [feeSetting, activationFeeMinor, stipendBands, plans] = await Promise.all([
+    const [feeSetting, activationFeeMinor, stipendBands, completionBonus, plans] = await Promise.all([
       getPerHireFeeSetting(),
       getSetting("intern_activation_fee_minor"),
       getSetting(INTERN_STIPEND_KEY),
+      getSetting(COMPLETION_BONUS_KEY),
       getActivePricingPlans().catch(() => []),
     ]);
-    return parsePricingConfig({ plans, feeSetting, stipendBands, activationFeeMinor });
+    return parsePricingConfig({ plans, feeSetting, stipendBands, completionBonus, activationFeeMinor });
   } catch {
     return parsePricingConfig();
   }
+}
+
+/** The live completion bonus amounts. Never throws: no DB, no row or a garbled band gives that band's default. */
+export async function getCompletionBonusBands(): Promise<CompletionBonusBands> {
+  return parseCompletionBonusBands(await getSetting(COMPLETION_BONUS_KEY));
 }
 
 /** The live subscription config. Never throws: no DB, no row or a garbled field gives that field's default. */

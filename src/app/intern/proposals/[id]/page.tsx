@@ -19,6 +19,7 @@ import { scopeValue } from "@/lib/db/schema";
 import { loadInternData } from "@/lib/intern-data";
 import { rawScore } from "@/lib/employer-candidates";
 import { offerBonusMinor } from "@/lib/completion-bonus";
+import { getCompletionBonusBands } from "@/lib/platform-settings";
 import { formatDate, formatMoney, shortDate } from "@/lib/format";
 import { canDecide, hybridSplit, internOfferOverlay, offerJoiningDay, shiftInIst } from "@/lib/intern-offer-view";
 import { toArray } from "@/lib/journey";
@@ -88,7 +89,7 @@ export default async function ProposalDetail({ params }: { params: Promise<{ id:
       .catch(() => []);
     scheduledMinor = row?.amountMinor ?? null;
   }
-  const bonusMinor = offerBonusMinor(rawScore(extra), { fullTime, scheduledMinor });
+  const bonusMinor = offerBonusMinor(rawScore(extra), { fullTime, scheduledMinor }, await getCompletionBonusBands());
   const bonusLabel = bonusMinor
     ? `+ ${formatMoney(bonusMinor, "INR", { zeroLabel: false })} completion bonus ${scheduledMinor ? "scheduled" : "when you finish"}`
     : null;

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { allows, canWrite, requiredPermissions } from "./permissions.ts";
-import { PRICING_REVALIDATE, activationFeeAuditMeta, parsePricingPut, stipendSaveAuditMeta } from "./pricing-put.ts";
+import { PRICING_REVALIDATE, activationFeeAuditMeta, completionBonusAuditMeta, parsePricingPut, stipendSaveAuditMeta } from "./pricing-put.ts";
 
 const stipend = (b: Record<string, unknown>) => ({ internStipendBands: b });
 const ok = { standard: null, skilled: 800000, assured: 1500000 };
@@ -87,11 +87,11 @@ test("the route runs the guard first, keeps the admin role, and every write purg
     assert.ok(h.indexOf("requireMutation(") < h.indexOf("req.json()") || !h.includes("req.json()"), `${name}: guard before body`);
     assert.ok(h.includes("revalidatePricing()"), `${name}: purges the pricing pages`);
   }
-  // PUT has five writers (Findtern Pro subscription, per-hire, upfront discount, stipend, activation fee), each followed by its own purge.
+  // PUT has six writers (Findtern Pro subscription, per-hire, upfront discount, stipend, completion bonus, activation fee), each followed by its own purge.
   const put = handlers[1];
-  assert.equal(put.match(/revalidatePricing\(\)/g)?.length, 5);
-  assert.equal(put.match(/setSetting\(/g)?.length, 5);
-  assert.equal(put.match(/recordAdminAudit\(/g)?.length, 5, "one audit row per save");
+  assert.equal(put.match(/revalidatePricing\(\)/g)?.length, 6);
+  assert.equal(put.match(/setSetting\(/g)?.length, 6);
+  assert.equal(put.match(/recordAdminAudit\(/g)?.length, 6, "one audit row per save");
   // The subscription price is money: it also needs the Accounts permission, checked before anything is written.
   assert.ok(put.indexOf('allows(guard.session.permissions, ["transactions:write"])') < put.indexOf('setSetting("employer_subscription"'));
   // The purge covers the layout and /llms.txt.
@@ -105,4 +105,34 @@ test("a Findtern Pro body is routed to the subscription writer and validated the
   assert.equal(parsePricingPut({ employerSubscription: { priceInrMinor: 1_000_000, durationDays: 2000, enabled: true } }).kind, "invalid");
   // The other three bodies still route as before.
   assert.equal(parsePricingPut({ internActivationFeeMinor: 49900 }).kind, "activationFee");
+});
+
+const bonus = (b: Record<string, unknown>) => ({ completionBonusBands: b });
+const bonusOk = { standard: 200000, skilled: 275000, assured: 300000 };
+
+test("a full completion bonus body dispatches in paise; bad ones are refused", () => {
+  assert.deepEqual(parsePricingPut(bonus(bonusOk)), { kind: "completionBonus", bands: bonusOk });
+  const bad: [string, unknown][] = [
+    ["zero", bonus({ ...bonusOk, standard: 0 })],
+    ["negative", bonus({ ...bonusOk, skilled: -1 })],
+    ["fractional paise", bonus({ ...bonusOk, assured: 100.5 })],
+    ["string", bonus({ ...bonusOk, assured: "3000" })],
+    ["above the cap", bonus({ ...bonusOk, assured: 10_000_001 })],
+    ["missing band", bonus({ skilled: 1, assured: 2 })],
+    ["unknown band", bonus({ ...bonusOk, platinum: 1 })],
+    ["null", { completionBonusBands: null }],
+  ];
+  for (const [what, body] of bad) {
+    const r = parsePricingPut(body);
+    assert.equal(r.kind, "invalid", what);
+    assert.ok(r.kind === "invalid" && r.error.length > 0, `${what}: has a message`);
+  }
+});
+
+test("the completion bonus audit carries {from,to} per changed band", () => {
+  const to = { ...bonusOk, assured: 350000 };
+  const meta = completionBonusAuditMeta(bonusOk, to);
+  assert.deepEqual(meta.changes, { assured: { from: 300000, to: 350000 } });
+  assert.deepEqual(meta.value, { from: bonusOk, to });
+  assert.deepEqual(completionBonusAuditMeta(bonusOk, bonusOk).changes, {});
 });
