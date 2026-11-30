@@ -195,6 +195,21 @@ const FU_FILTER: FilterDef<{ followUp: FollowUp }> = { key: "followUp", label: "
 
 export const anyHired = (h: HiredKinds) => h.internship || h.fullTime || h.ppo;
 
+/** The Pipeline's offer buckets (offerTally), in its order and words. */
+const OFFER_STATUS: [keyof OfferTally, string][] = [["pending", "pending"], ["accepted", "accepted"], ["hired", "hired"], ["rejected", "rejected"], ["withdrawn", "withdrawn"], ["expired", "expired"]];
+/** The Meetings page's stages (meeting-stage.ts): sent = waiting for a reply, accepted = upcoming. */
+const MEET_STATUS: [MeetingStage, string][] = [["sent", "waiting for reply"], ["accepted", "upcoming"], ["completed", "completed"], ["expired", "expired"], ["withdrawn", "withdrawn"]];
+/** Values saved in views before 30 Nov 2026 still open the same students. */
+const OLD_OFFER_VALUE: Record<string, (t: OfferTally) => boolean> = { any: (t) => t.sent > 0, waiting: (t) => t.pending > 0, unpaid: (t) => t.unpaid > 0, none: (t) => t.sent === 0 };
+const OLD_MEET_VALUE: Record<string, (t: MeetTally) => boolean> = { booked: (t) => t.accepted > 0, waiting: (t) => t.sent > 0, done: (t) => t.completed > 0, none: (t) => t.total === 0 };
+const hasOffer = (t: OfferTally, v: string) => (OFFER_STATUS.some(([k]) => k === v) ? t[v as keyof OfferTally] > 0 : (OLD_OFFER_VALUE[v]?.(t) ?? false));
+const hasMeeting = (t: MeetTally, v: string) => (MEET_STATUS.some(([k]) => k === v) ? t[v as MeetingStage] > 0 : (OLD_MEET_VALUE[v]?.(t) ?? false));
+
+/** "Internship", "Full-time" (direct or PPO) or "Both", from the offers the student received; blank without one. */
+export function offerTypeText(t: OfferTally): string {
+  return t.internship && t.fullTime ? "Both" : t.internship ? "Internship" : t.fullTime ? "Full-time" : "";
+}
+
 export const STUDENT_FILTERS: FilterDef<StudentRow>[] = [
   FU_FILTER as FilterDef<StudentRow>,
   { key: "stage", label: "Furthest step", options: opts(Object.entries(STAGE_FILTER_LABEL)), test: (r, v) => r.stage === v },
@@ -204,9 +219,9 @@ export const STUDENT_FILTERS: FilterDef<StudentRow>[] = [
   { key: "ai", label: "AI interview", options: opts(["not_applied", "applied", "scheduled", "sent", "expired", "completed"].map((s) => [s, `AI interview: ${aiStatusLabel(s).toLowerCase()}`])), test: (r, v) => r.aiStatus === v },
   { key: "track", label: "Tech or non-tech", options: opts([["tech", "Tech"], ["non_tech", "Non-tech"], ["unknown", "Not interviewed"]]), test: (r, v) => (v === "unknown" ? r.track === null : r.track === v) },
   { key: "openToWork", label: "Open to work", options: opts([["yes", "Open to work"], ["no", "Not open to work"]]), test: (r, v) => yesNo(r.openToWork, v) },
-  { key: "offers", label: "Offers", options: opts([["any", "Has an offer"], ["waiting", "Offer waiting for reply"], ["unpaid", "Accepted, waiting on payment"], ["none", "No offers"]]), test: (r, v) => (v === "any" ? r.offers.sent > 0 : v === "waiting" ? r.offers.pending > 0 : v === "unpaid" ? r.offers.unpaid > 0 : r.offers.sent === 0) },
-  { key: "meetings", label: "Meetings", options: opts([["booked", "Interview booked"], ["waiting", "Meeting not answered"], ["done", "Had a meeting"], ["none", "No meetings"]]), test: (r, v) => (v === "booked" ? r.meetings.accepted > 0 : v === "waiting" ? r.meetings.sent > 0 : v === "done" ? r.meetings.completed > 0 : r.meetings.total === 0) },
-  { key: "hired", label: "Hired", options: opts([["any", "Hired"], ["internship", "Hired: internship"], ["full_time", "Hired: full-time (incl. PPO)"], ["ppo", "Hired: PPO"], ["none", "Not hired"]]), test: (r, v) => (v === "any" ? anyHired(r.hired) : v === "none" ? !anyHired(r.hired) : v === "internship" ? r.hired.internship : v === "full_time" ? r.hired.fullTime || r.hired.ppo : r.hired.ppo) },
+  { key: "offers", label: "Offers", options: opts(OFFER_STATUS.map(([k, l]) => [k, `Offer: ${l}`])), test: (r, v) => hasOffer(r.offers, v) },
+  { key: "meetings", label: "Meetings", options: opts(MEET_STATUS.map(([k, l]) => [k, `Meeting: ${l}`])), test: (r, v) => hasMeeting(r.meetings, v) },
+  { key: "hired", label: "Hired", options: opts([["internship", "Hired: internship"], ["ppo", "Hired: PPO"]]), test: (r, v) => (v === "internship" ? r.hired.internship : v === "ppo" ? r.hired.ppo : v === "any" ? anyHired(r.hired) : v === "none" ? !anyHired(r.hired) : v === "full_time" ? r.hired.fullTime || r.hired.ppo : false) },
   { key: "guarantee", label: "Guarantee", options: opts([["active", "Guarantee active"], ["ended", "Guarantee ended"], ["none", "No guarantee (college code)"], ["unset", "Before AI interview"]]), test: (r, v) => (v === "unset" ? r.guarantee === null : r.guarantee === v) },
   { key: "city", label: "City", options: (rows) => distinct(rows.map((r) => r.city), "City not given"), test: (r, v) => eqOrNone(r.city, v) },
 ];
@@ -329,6 +344,7 @@ export const STUDENT_COLUMNS: ColumnDef<StudentRow>[] = [
   txt("track", "Tech or non-tech", "Journey", (r) => (r.track ? TRACK_LABEL[r.track] : "")),
   txt("openToWork", "Open to work", "Journey", (r) => yes(r.openToWork)),
   { key: "offers", label: "Offers", group: "Placement", kind: "text", text: (r) => offerText(r.offers), sort: (r) => (r.offers.sent ? r.offers.sent : null) },
+  txt("offerType", "Internship or full-time", "Placement", (r) => offerTypeText(r.offers)),
   num("internshipOffers", "Internship offers", "Placement", (r) => r.offers.internship),
   num("fullTimeOffers", "Full-time offers", "Placement", (r) => r.offers.fullTime),
   { key: "meetings", label: "Meetings", group: "Placement", kind: "text", text: (r) => meetText(r.meetings), sort: (r) => (r.meetings.total ? r.meetings.total : null) },
@@ -423,10 +439,10 @@ const NEWEST = { key: "createdAt", dir: "desc" } as const;
 
 export const VIEWS: Record<TabKey, View[]> = {
   students: [
-    { id: "work", name: "Work list", columns: ["name", "college", "stage", "offers", "lastSeenAt", "nudges", "lastNudgedAt", "followUp", "followUpNote"], filters: {}, sort: NEWEST },
-    { id: "money", name: "Waiting on payment", columns: ["name", "phone", "college", "offers", "lastSeenAt", "followUp", "followUpNote"], filters: { offers: "unpaid" }, sort: NEWEST },
+    { id: "work", name: "Work list", columns: ["name", "college", "stage", "offerType", "offers", "lastSeenAt", "nudges", "lastNudgedAt", "followUp", "followUpNote"], filters: {}, sort: NEWEST },
+    { id: "money", name: "Waiting on payment", columns: ["name", "phone", "college", "offers", "lastSeenAt", "followUp", "followUpNote"], filters: { offers: "accepted" }, sort: NEWEST },
     { id: "stuck", name: "Ready, not interviewed", columns: ["name", "phone", "college", "profile", "aiStatus", "lastSeenAt", "nudges", "followUp"], filters: { stage: "profile" }, sort: NEWEST },
-    { id: "placement", name: "Offers and meetings", columns: ["name", "college", "aiStatus", "score", "offers", "internshipOffers", "fullTimeOffers", "meetings", "hired", "guarantee"], filters: {}, sort: NEWEST },
+    { id: "placement", name: "Offers and meetings", columns: ["name", "college", "aiStatus", "score", "offerType", "offers", "internshipOffers", "fullTimeOffers", "meetings", "hired", "guarantee"], filters: {}, sort: NEWEST },
     { id: "contacts", name: "Contact sheet", columns: ["name", "email", "phone", "college", "city", "accountType"], filters: {}, sort: { key: "name", dir: "asc" } },
     { id: "follow", name: "Follow-ups", columns: ["name", "phone", "followUp", "followUpNote", "followUpAt", "nudges", "lastNudgedAt"], filters: {}, sort: { key: "followUpAt", dir: "desc" } },
   ],
