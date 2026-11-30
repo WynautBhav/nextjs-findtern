@@ -4,12 +4,14 @@
    from /public. next/image would re-encode per requested width for no gain
    on files that are already 8-30 KB, and would drop the intrinsic sizing
    these fixed-height logo rows rely on. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   ArrowRight,
   Briefcase,
   ChartLine,
+  ChevronLeft,
+  ChevronRight,
   CircleDot,
   Code2,
   Globe,
@@ -26,6 +28,7 @@ import { SectionHeading } from "@/components/ui/section-heading";
 import { VelocityMarquee } from "@/components/motion/velocity-marquee";
 import { TestimonialCarousel } from "@/components/marketing/testimonial-carousel";
 import { SkillStudentsDialog } from "./skill-students-dialog";
+import { presentFeaturedSkills } from "@/lib/content/featured-present";
 import type {
   CmsPartner,
   CmsFeaturedSkill,
@@ -134,20 +137,42 @@ const SKILL_ICONS: Record<string, typeof PenTool> = {
 };
 
 /**
- * Featured skills.
- *
- * The loop renders two identical halves, so the second one is marked
- * `aria-hidden` by VelocityMarquee. That stops a screen reader announcing
- * every category twice, but it did not stop the DOM: eleven extra <h3>s sat
- * in the document outline, and search engines index headings independently of
- * aria-hidden. The duplicate is therefore rendered with the visual styling but
- * as a <p>, so it contributes nothing to the outline. Eleven real headings,
- * eleven silent twins.
+ * Featured skills: a hand-scrolled rail, not an auto-moving marquee. The marquee only paused on mouse hover, so on a
+ * phone the cards slid away under a tapping thumb, nothing could be scrolled by hand, and the clones were hidden
+ * from the keyboard. This rail scrolls by swipe, trackpad, Tab (focus scrolls the card into view) and the arrow
+ * buttons, snaps card by card, and needs no motion at all.
  */
 export function SkillsMarquee({ skills }: { skills: CmsFeaturedSkill[] }) {
   const [selectedSkill, setSelectedSkill] = useState<CmsFeaturedSkill | null>(null);
+  const railRef = useRef<HTMLDivElement>(null);
+  const [edge, setEdge] = useState({ start: true, end: true });
+  const shown = presentFeaturedSkills(skills);
+  const count = shown.length;
 
-  if (!skills.length) return null;
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return;
+    const update = () =>
+      setEdge({ start: rail.scrollLeft <= 1, end: rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1 });
+    update();
+    rail.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(rail);
+    return () => {
+      rail.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [count]);
+
+  if (!count) return null;
+
+  const page = (dir: -1 | 1) => {
+    const rail = railRef.current;
+    if (rail) rail.scrollBy({ left: dir * rail.clientWidth * 0.8 });
+  };
+  const fits = edge.start && edge.end;
+  const arrow =
+    "flex size-11 items-center justify-center rounded-full border border-ink-200 bg-white text-ink-700 shadow-sm transition-colors duration-200 ease-ease-out hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:pointer-events-none disabled:opacity-40";
 
   return (
     <section className="section-y">
@@ -157,30 +182,31 @@ export function SkillsMarquee({ skills }: { skills: CmsFeaturedSkill[] }) {
           accent="Skills"
           sub="Explore pre-interviewed student candidates and verified talent ready for immediate hire."
         />
-      </div>
 
-      <VelocityMarquee
-        duration={30}
-        reverse
-        pauseOnHover
-        className="mt-12"
-        loopCopy={skills.map((s) => (
-          <SkillCard
-            key={`copy-${s.id}`}
-            skill={s}
-            isLoopCopy
-            onSelect={setSelectedSkill}
-          />
-        ))}
-      >
-        {skills.map((s) => (
-          <SkillCard
-            key={s.id}
-            skill={s}
-            onSelect={setSelectedSkill}
-          />
-        ))}
-      </VelocityMarquee>
+        <div className={cn("mt-8 flex h-11 justify-end gap-2", fits && "invisible")}>
+          <button type="button" aria-label="Previous skills" disabled={edge.start} onClick={() => page(-1)} className={arrow}>
+            <ChevronLeft className="size-5" aria-hidden />
+          </button>
+          <button type="button" aria-label="Next skills" disabled={edge.end} onClick={() => page(1)} className={arrow}>
+            <ChevronRight className="size-5" aria-hidden />
+          </button>
+        </div>
+
+        <div
+          ref={railRef}
+          role="group"
+          aria-label="Featured skills"
+          className={cn(
+            "-mx-2 flex snap-x snap-mandatory scroll-smooth overflow-x-auto overscroll-x-contain motion-reduce:scroll-auto",
+            "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            "mt-2",
+          )}
+        >
+          {shown.map((s) => (
+            <SkillCard key={s.id} skill={s} onSelect={setSelectedSkill} />
+          ))}
+        </div>
+      </div>
 
       <SkillStudentsDialog
         skill={selectedSkill}
@@ -193,21 +219,18 @@ export function SkillsMarquee({ skills }: { skills: CmsFeaturedSkill[] }) {
 
 function SkillCard({
   skill,
-  isLoopCopy = false,
   onSelect,
 }: {
   skill: CmsFeaturedSkill;
-  isLoopCopy?: boolean;
   onSelect: (skill: CmsFeaturedSkill) => void;
 }) {
   const Icon = SKILL_ICONS[skill.iconClass] ?? CircleDot;
-  const Heading = isLoopCopy ? "p" : "h3";
 
   return (
     // Every card is the same box: a tilt on a row that is already moving read
     // as the card slipping, and two-line titles made neighbours jump in
     // height. The title keeps a two-line slot so all cards line up.
-    <div className="w-64 shrink-0 px-2 py-2">
+    <div className="w-64 shrink-0 snap-start px-2 py-2">
       <button
         type="button"
         onClick={() => onSelect(skill)}
@@ -217,14 +240,9 @@ function SkillCard({
           <Icon className="size-5" aria-hidden />
         </span>
 
-        <Heading
-          className={cn(
-            "line-clamp-2 min-h-[2.75rem] text-base font-semibold leading-snug text-ink-900 group-hover/skill:text-primary transition-colors",
-            !isLoopCopy && "tracking-tight",
-          )}
-        >
+        <h3 className="line-clamp-2 min-h-[2.75rem] text-base font-semibold leading-snug tracking-tight text-ink-900 transition-colors group-hover/skill:text-primary">
           {skill.title}
-        </Heading>
+        </h3>
         {skill.metaText ? (
           <p className="mt-1 text-xs text-text-subtle">{skill.metaText}</p>
         ) : null}
