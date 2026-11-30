@@ -48,3 +48,9 @@ test("a shortened category name still finds its category", () => {
   assert.equal(studentsForSkill(pool, "Social Media").length, 0);
   assert.equal(studentsForSkill([s(undefined, ["Reels"])], "Social Media").length, 1);
 });
+
+test("an 'HR' featured skill is the Human Resource bench, not only people who typed the word HR", () => {
+  const p = [s("Human Resource", ["Payroll"]), s(undefined, ["Recruitment"]), s(undefined, ["HR"]), s("Technology", ["React"])];
+  assert.equal(studentsForSkill(p, "HR").length, 3);
+  assert.equal(studentsForSkill(p, "hr").length, studentsForSkill(p, "Human Resource").length);
+});
