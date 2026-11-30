@@ -154,7 +154,7 @@ export function NotificationComposer({
       .join(" and ");
     const ok = await ask({
       title: `Send this to ${who}?`,
-      body: `"${title.trim()}" appears in each recipient's bell straight away and cannot be recalled.`,
+      body: `"${title.trim()}" appears in each recipient's bell straight away. You can undo it after.`,
       confirmLabel: `Yes, send to ${total.toLocaleString("en-IN")}`,
     });
     if (!ok) return;
