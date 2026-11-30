@@ -257,8 +257,10 @@ it("1 shell: rail labels, one <main>, and queue badges equal the DB definitions 
   await go(page, "/admin/dashboard");
   const layout = readFileSync(join(ROOT, "src", "app", "admin", "layout.tsx"), "utf8");
   const nav = layout.slice(layout.indexOf("const NAV: "), layout.indexOf("const NAV_LABELS"));
-  const labels = [...nav.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(labels.length >= 20, `could not read the rail labels from layout.tsx (got ${labels.length})`);
+  // Plain items carry their label in layout.tsx; combined items (lib/admin/nav-sections.ts) are named by their section.
+  // Settings sits in the rail's footer, outside the Main list.
+  const labels = [...[...nav.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]), "CGPA & meeting reviews", "Companies", "Website CMS", "Messages"];
+  assert.ok(labels.length >= 18, `could not read the rail labels from layout.tsx (got ${labels.length})`);
   const problems = [];
   for (const label of labels) {
     if ((await navLink(page, label).count()) !== 1) problems.push(`rail link "${label}" not found exactly once`);
@@ -645,10 +647,13 @@ it("10 permissions: a staff role with two permissions sees no-access, a trimmed 
   const page = await open(1440, { state });
   await go(page, "/admin/dashboard");
   const problems = [];
-  for (const label of ["Dashboard", "Users"]) if ((await navLink(page, label).count()) !== 1) problems.push(`rail should show "${label}" for this role`);
-  for (const label of ["Payouts", "Candidates", "Proposal pipeline", "Messages", "Transactions", "Orders", "Roles and access"]) {
+  // Users left the rail on 30 Nov 2026 (owner's sidebar); the page stays in the Ctrl K search.
+  if ((await navLink(page, "Dashboard").count()) !== 1) problems.push(`rail should show "Dashboard" for this role`);
+  for (const label of ["Payouts", "Candidates", "Pipeline", "Messages", "Transactions", "Orders", "Users"]) {
     if (await navLink(page, label).count()) problems.push(`rail shows "${label}" although the role lacks it`);
   }
+  // Settings sits in the rail's footer, outside the Main list.
+  if (await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: /^Settings\b/ }).count()) problems.push(`rail shows "Settings" although the role lacks it`);
   const badges = await page.locator('nav[aria-label="Main"] .nums').count();
   if (badges) problems.push(`${badges} queue badge(s) shown to a role without those permissions`);
   for (const path of ["/admin/payouts", "/admin/interns", "/admin/transactions"]) {

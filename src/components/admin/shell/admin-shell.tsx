@@ -77,6 +77,7 @@ const formatBadge = (n: number) => (n > 99 ? "99+" : String(Math.round(n)));
 export function AdminShell({
   homeHref,
   groups,
+  footerItem,
   account,
   menu = [],
   topActions,
@@ -90,6 +91,8 @@ export function AdminShell({
 }: {
   homeHref: string;
   groups: AdminNavGroup[];
+  /** One item at the bottom of the rail, above Report a problem (Settings). */
+  footerItem?: AdminNavItem;
   account: { name: string; email: string; subtitle?: string; photoUrl?: string | null };
   menu?: AdminMenuLink[];
   topActions?: React.ReactNode;
@@ -125,7 +128,7 @@ export function AdminShell({
     };
   }, [theme]);
 
-  const allItems = groups.flatMap((g) => g.items);
+  const allItems = [...groups.flatMap((g) => g.items), ...(footerItem ? [footerItem] : [])];
   // The longest matching href wins, so /admin/interns/terms doesn't also light up /admin/interns.
   const activeHref = allItems
     .flatMap((i) => [i.href, ...(i.also ?? [])].map((p) => ({ path: p.split("#")[0], href: i.href.split("#")[0] })))
@@ -195,6 +198,7 @@ export function AdminShell({
       </RailScroller>
 
       <div className="mt-3 shrink-0 space-y-1 border-t border-ink-300/60 pt-3">
+        {footerItem ? <RailLink item={footerItem} active={activeHref === footerItem.href.split("#")[0]} compact={compact} onNavigate={onNavigate} /> : null}
         <FeedbackFab
           variant="link"
           deepLink={!onNavigate}
