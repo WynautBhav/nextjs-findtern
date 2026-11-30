@@ -2,6 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { activeAccountSql } from "@/lib/admin/account-views";
+import { approvalSql } from "@/lib/approval-status-sql";
 import { feePaidSql } from "@/lib/fee-paid-sql";
 import { findternScoreSql, hiredWhere, idIn, realEmployerId } from "@/lib/admin/scope";
 import { loadCompleteProfileIds } from "@/lib/admin/profile-state-load";
@@ -53,7 +54,7 @@ export function baseCte(complete: ReadonlySet<string>): SQL {
       EXISTS (SELECT 1 FROM ${schema.proposals} p WHERE p.intern_id = ${U.id} AND lower(p.status) <> 'draft' AND ${realEmployerId(sql`p.employer_id`)}) AS applied,
       EXISTS (SELECT 1 FROM ${schema.proposals} p WHERE p.intern_id = ${U.id} AND ${hiredWhere("p")} AND ${realEmployerId(sql`p.employer_id`)}) AS hired,
       (NOT ${blank(sql`${O.aadhaarNumber}`)} AND NOT ${blank(sql`${O.panNumber}`)}) AS kyc,
-      (${O.extraData}->>'approvalStatus' = 'Approved') AS approved,
+      (${approvalSql(O.extraData)} = 'Approved') AS approved,
       pr.last_seen_at AS last_seen
     FROM ${U}
     LEFT JOIN ${O} ON ${O.userId} = ${U.id}
@@ -328,7 +329,7 @@ export async function loadInternTable(f: InternFilter, opts: { limit?: number; o
     timed("interns", "table-page", () =>
       db
         .execute(sql`WITH ${baseCte(complete)}
-          SELECT id, first_name, last_name, email, city, state, college, degree, skills, score, hired, applied, paid, started, complete, created_at, last_seen,
+          SELECT id, first_name, last_name, email, city, state, college, degree, skills, score, hired, applied, paid, started, complete, (created_at AT TIME ZONE 'UTC') AS created_at, (last_seen AT TIME ZONE 'UTC') AS last_seen,
             CASE WHEN banned_at IS NOT NULL THEN 'banned' WHEN visibility = 'hidden' THEN 'hidden' WHEN NOT is_active THEN 'inactive' ELSE 'active' END AS status
           FROM base ${where} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`)
         .then((r) => r.rows as Record<string, unknown>[]),

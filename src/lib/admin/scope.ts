@@ -1,6 +1,7 @@
 import { and, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import { schema } from "@/lib/db";
+import { aiStatusCase, type AiStatus } from "@/lib/admin/ai-interview-expiry";
 import { INR_PER_USD } from "@/lib/currency";
 import { HIRED_STATUSES } from "@/lib/hire-status";
 import { WON_STATUSES } from "@/lib/proposals";
@@ -126,20 +127,24 @@ export function aiInterviewAt(): SQL<Date | null> {
 }
 
 /**
- * Legacy AI-interview status for the intern list: from the latest AI
- * interview row, forced to "completed" once a Findtern Score exists.
- * Values: not_applied | applied | scheduled | sent | expired | completed.
- * Expects `users` and a left-joined `intern_onboarding`.
+ * The AI-interview status of an intern from the latest AI interview row (expects `users` and a left-joined
+ * `intern_onboarding`): not_applied | applied | scheduled | sent | expired | completed. Same meaning as the AI Interviews
+ * page; the mapping and its TS twin live in ai-interview-expiry.ts (aiStatusCase / aiStatusOf).
+ * `expiryDays` = getAiLinkExpiryDays() (the `ai_link_expiry_days` setting).
  */
-export function aiInterviewStatus(): SQL<string> {
-  const latest = latestAiInterview(sql`lower(i.status)`);
-  return sql<string>`(CASE
-    WHEN jsonb_typeof(${schema.internOnboarding.extraData}->'findternScore') = 'number' THEN 'completed'
-    WHEN ${latest} IS NULL THEN 'not_applied'
-    WHEN ${latest} IN ('waiting', 'pending') THEN 'applied'
-    WHEN ${latest} IN ('scheduled', 'sent', 'expired', 'completed') THEN ${latest}
-    ELSE 'applied'
-  END)`;
+export function aiInterviewStatus(expiryDays: number): SQL<AiStatus> {
+  return aiStatusCase(
+    {
+      id: latestAiInterview(sql`i.id`),
+      status: sql`lower(${latestAiInterview(sql`i.status`)})`,
+      link: sql`${latestAiInterview(sql`coalesce(btrim(i.meeting_link), '')`)} <> ''`,
+      linkAt: latestAiInterview(sql`coalesce(
+        (SELECT max(a.created_at) FROM admin_audit_log a WHERE a.action = 'interview.ai_link_added' AND a.meta->>'interviewId' = i.id),
+        i.updated_at, i.created_at)`),
+      hasScore: sql`jsonb_typeof(${schema.internOnboarding.extraData}->'findternScore') = 'number'`,
+    },
+    expiryDays,
+  );
 }
 
 /** Findtern Score (0-10) as a number or NULL (expects `intern_onboarding`). */

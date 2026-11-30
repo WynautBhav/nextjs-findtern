@@ -10,6 +10,7 @@ import { formatMoney } from "@/lib/format";
 import { getCompletionBonusBands } from "@/lib/platform-settings";
 import { notify } from "@/lib/notify";
 import type { Tx } from "@/lib/advisory-lock";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export type CompletionResult =
   | { completed: false; reason: "not_found" | "not_hired" | "incomplete" | "already" | "ended" | "full_time" }
@@ -42,6 +43,7 @@ export async function completeInternship(tx: Tx, proposalId: string, by: string 
     .select({ id: schema.internOnboarding.id, extraData: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, p.internId))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1)
     .for("update");
   const prev = (onboarding?.extraData as Record<string, unknown>) ?? {};

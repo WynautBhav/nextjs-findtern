@@ -30,6 +30,7 @@ import { realEmployerId } from "@/lib/admin/scope";
 import { shortDateTime } from "@/lib/format";
 import { canOpenArtifacts, tpoProfile } from "@/lib/college/serialize";
 import { buttonClass } from "@/components/ui/button";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const dynamic = "force-dynamic";
 
@@ -101,6 +102,7 @@ export default async function CollegeStudentPage({ params }: { params: Promise<{
       })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, id))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1),
     db.select({ phone: schema.users.phoneNumber, cc: schema.users.countryCode }).from(schema.users).where(eq(schema.users.id, id)).limit(1),
     !verified

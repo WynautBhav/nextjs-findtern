@@ -6,6 +6,7 @@ import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { identityValue, REVEAL_FIELDS } from "@/lib/admin/identity-mask";
 import { requireMutation } from "@/lib/guards-mutation";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 const bodySchema = z.object({ field: z.enum(REVEAL_FIELDS) });
 
@@ -34,6 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, id))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   const value = identityValue(row, field);
   if (!value) return NextResponse.json({ error: "Nothing on file" }, { status: 404 });

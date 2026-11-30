@@ -1,6 +1,7 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * Phone uniqueness for the numbers the onboarding form saves (INT-05, INT-36).
@@ -53,6 +54,7 @@ export async function contactPhoneTaken(
                and regexp_replace(coalesce(${extra} ->> 'secondPocPhone', ''), '\\D', '', 'g') = ${digits}))`,
       ),
     )
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   return Boolean(intern);
 }

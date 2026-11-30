@@ -30,6 +30,7 @@ import { proposalActionRefusal } from "@/lib/proposal-permissions";
 import { isHiredProposal } from "@/lib/hire-status";
 import { ALREADY_LINED_UP, rowHoldsIntern } from "@/lib/candidate-hold";
 import { heldProposalIds, ON_HOLD_REFUSAL } from "@/lib/moderation/hold";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
  * Which role may set which status.
@@ -211,6 +212,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       .select({ extraData: schema.internOnboarding.extraData })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, proposal.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     const [previous, [membership]] = await Promise.all([
       db
@@ -403,6 +405,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       .select({ id: schema.internOnboarding.id, extraData: schema.internOnboarding.extraData })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, proposal.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     if (onboarding) {
       await db
@@ -504,7 +507,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
 async function cgpaPendingFor(internId: string): Promise<boolean> {
   try {
-    const [onboarding] = await getDb().select({ extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, internId)).limit(1);
+    const [onboarding] = await getDb().select({ extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, internId)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1);
     return readCgpaVerification(onboarding?.extraData).status === "pending";
   } catch {
     return false;
@@ -524,6 +527,7 @@ async function requestCgpaCheck(o: { proposalId: string; internId: string; emplo
       .select({ extraData: schema.internOnboarding.extraData })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, o.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     const v = readCgpaVerification(onboarding?.extraData);
     if (v.status !== "pending") return;

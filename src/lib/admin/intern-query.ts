@@ -2,7 +2,9 @@ import { and, asc, count, desc, eq, inArray, notInArray, sql, type SQL } from "d
 import { isNewestOnboarding } from "@/lib/onboarding-newest";
 
 import { getDb, schema } from "@/lib/db";
+import { approvalSql } from "@/lib/approval-status-sql";
 import { feePaidSql } from "@/lib/fee-paid-sql";
+import { getAiLinkExpiryDays } from "@/lib/platform-settings";
 import { searchAny } from "@/lib/admin/params";
 import { loadCompleteProfileIds } from "@/lib/admin/profile-state-load";
 import { aiInterviewAt, aiInterviewStatus, findternScoreSql } from "@/lib/admin/scope";
@@ -104,10 +106,10 @@ export async function loadInterns(
   const completeList = [...completeIds];
   const profileComplete: SQL = completeList.length ? inArray(u.id, completeList) : sql`false`;
   const profileIncomplete: SQL = completeList.length ? notInArray(u.id, completeList) : sql`true`;
-  const aiStatus = aiInterviewStatus();
+  const aiStatus = aiInterviewStatus(await getAiLinkExpiryDays());
   const scoreSql = findternScoreSql();
   const openToWork = sql<boolean>`coalesce(${o.extraData}->>'openToWork', 'true') <> 'false'`;
-  const approval = sql<string | null>`${o.extraData}->>'approvalStatus'`;
+  const approval = approvalSql(o.extraData);
   const hiredExists = sql<boolean>`EXISTS (SELECT 1 FROM ${schema.proposals} p WHERE p.intern_id = ${u.id} AND ${HIRED})`;
   const fullTime = sql<boolean>`EXISTS (SELECT 1 FROM ${schema.proposals} p WHERE p.intern_id = ${u.id}
     AND (${HIRED} OR lower(p.status) = 'accepted') AND jsonb_typeof(p.offer_details->'fullTimeOffer') = 'object')`;
@@ -136,7 +138,7 @@ export async function loadInterns(
     params.ai ? sql`${aiStatus} = ${params.ai}` : undefined,
     params.score === "scored" ? sql`${scoreSql} IS NOT NULL` : params.score === "none" ? sql`${scoreSql} IS NULL` : undefined,
     params.approval === "Pending"
-      ? sql`coalesce(${approval}, 'Pending') NOT IN ('Approved', 'Rejected')`
+      ? sql`${approval} NOT IN ('Approved', 'Rejected')`
       : params.approval === "Approved" || params.approval === "Rejected"
         ? sql`${approval} = ${params.approval}`
         : undefined,

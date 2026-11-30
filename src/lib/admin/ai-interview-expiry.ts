@@ -14,6 +14,8 @@
  * `updated_at` is a proxy: any later edit to the row moves it, so it can only make an old link look newer.
  */
 
+import { sql, type SQL } from "drizzle-orm";
+
 import { filterAiLinkRows } from "./ai-link-queue.ts";
 import { parseIstDay } from "./tracker.ts";
 
@@ -35,6 +37,7 @@ export const DEFAULT_AI_LINK_EXPIRY_DAYS = 7;
 const DAY_MS = 86_400_000;
 
 const CLOSED: Record<string, AiExpiryReason> = { missed: "missed", cancelled: "cancelled", canceled: "cancelled", no_show: "no_show" };
+export const AI_CLOSED_STATUSES = Object.keys(CLOSED);
 
 function toDate(v: When): Date | null {
   if (v == null || v === "") return null;
@@ -62,7 +65,7 @@ export function aiExpiryLabel(reason: AiExpiryReason, days: number): string {
   }
 }
 
-const normDays = (d: number) => (Number.isFinite(d) && d >= 1 ? Math.floor(d) : DEFAULT_AI_LINK_EXPIRY_DAYS);
+export const normDays = (d: number) => (Number.isFinite(d) && d >= 1 ? Math.floor(d) : DEFAULT_AI_LINK_EXPIRY_DAYS);
 
 export function aiInterviewExpired(
   r: AiExpiryInput,
@@ -133,4 +136,42 @@ export function expiredAiCounts(rows: { reason: AiExpiryReason }[]): Record<AiEx
   const out = Object.fromEntries(AI_EXPIRY_REASONS.map((r) => [r, 0])) as Record<AiExpiryReason, number>;
   for (const r of rows) out[r.reason] += 1;
   return out;
+}
+
+/**
+ * The ONE AI-interview status every admin screen shows for an intern (interns list and filter, dashboard, master data,
+ * college views). It is the AI Interviews page's meaning (aiTabOf) of the intern's latest AI interview row:
+ *   no row            -> completed when a Findtern score exists, else not_applied
+ *   completed         -> completed
+ *   missed / cancelled / no_show, or a link older than N days -> expired   (the page's Expired tab)
+ *   booked slot       -> scheduled   (a finer label inside the page's Waiting / Link sent tabs)
+ *   link sent         -> sent        (page: Link sent)
+ *   otherwise         -> applied     (page: Waiting for a link)
+ * A score no longer overrides a row: saving a live score already closes the latest row as completed (score-live.ts).
+ * `aiStatusCase` is the SQL twin of `aiStatusOf`; change both together (ai-interview-status.test.ts).
+ */
+export type AiStatus = "not_applied" | "applied" | "scheduled" | "sent" | "expired" | "completed";
+
+export function aiStatusOf(r: AiExpiryInput | null, hasScore: boolean, now: Date, expiryDays: number): AiStatus {
+  if (!r) return hasScore ? "completed" : "not_applied";
+  const tab = aiTabOf(r, now, expiryDays);
+  if (tab !== "sent" && tab !== "waiting") return tab;
+  if (String(r.status ?? "").toLowerCase() === "scheduled") return "scheduled";
+  return tab === "sent" ? "sent" : "applied";
+}
+
+/** The latest AI interview row's columns as SQL fragments (`id` is NULL when the intern has none). */
+export type AiStatusParts = { id: SQL; status: SQL; link: SQL; linkAt: SQL; hasScore: SQL };
+
+export function aiStatusCase(p: AiStatusParts, expiryDays: number): SQL<AiStatus> {
+  const closed = sql.join(AI_CLOSED_STATUSES.map((s) => sql`${s}`), sql`, `);
+  return sql<AiStatus>`(CASE
+    WHEN ${p.id} IS NULL THEN (CASE WHEN ${p.hasScore} THEN 'completed' ELSE 'not_applied' END)
+    WHEN ${p.status} = 'completed' THEN 'completed'
+    WHEN ${p.status} IN (${closed}) THEN 'expired'
+    WHEN ${p.link} AND ${p.linkAt} + make_interval(days => ${normDays(expiryDays)}::int) <= (now() AT TIME ZONE 'UTC') THEN 'expired'
+    WHEN ${p.status} = 'scheduled' THEN 'scheduled'
+    WHEN ${p.link} THEN 'sent'
+    ELSE 'applied'
+  END)`;
 }

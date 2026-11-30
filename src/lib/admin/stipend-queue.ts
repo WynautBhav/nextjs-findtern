@@ -3,6 +3,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { SETTLED_STATUSES, settledOrders } from "@/lib/refund-accounting";
 import { nextFromCycle, proposalOf, stipendDues, type StipendDue } from "@/lib/admin/stipend-dues";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 type Db = ReturnType<typeof getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -50,6 +51,7 @@ export async function loadPlacementDue(
       .select({ extraData: schema.internOnboarding.extraData })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1),
   ]);
   if (!proposal || proposal.internId !== internId) return { due: undefined, proposal: null };

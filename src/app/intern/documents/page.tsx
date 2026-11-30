@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/format";
 import { DocImagePreview } from "@/components/intern/doc-preview";
 import { certificateFiles } from "@/lib/onboarding";
 import { guardPrecomplete } from "@/lib/intern-precomplete";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const metadata: Metadata = {
   title: "Documents",
@@ -55,6 +56,7 @@ export default async function InternDocuments() {
     .select({ extra: schema.internOnboarding.extraData })
     .from(schema.internOnboarding)
     .where(eq(schema.internOnboarding.userId, session.uid))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
     .limit(1);
   const academics = ((onboarding?.extra ?? {}) as Record<string, unknown>).academics as Record<string, unknown> | undefined;
   const sheets = Array.isArray(academics?.marksheetUploads) ? (academics.marksheetUploads as Record<string, unknown>[]) : [];

@@ -29,6 +29,7 @@ import { workPreferenceOf, type WorkPreference } from "@/lib/work-preference";
 import { meetingHoldsOffer } from "@/lib/employer-interview-rules";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { getActivePricingPlans } from "@/lib/cached-reads";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const metadata: Metadata = {
   title: "Send a proposal",
@@ -147,6 +148,7 @@ export default async function SendProposal({
           .select()
           .from(schema.internOnboarding)
           .where(eq(schema.internOnboarding.userId, user.id))
+          .orderBy(...latestOnboardingOrder(schema.internOnboarding))
           .limit(1);
 
         const profile = toCandidateProfile(user, onboarding);

@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { approvalOf } from "@/lib/approval-status";
 import { candidatePoolClauses } from "@/lib/employer-pool";
 import { profileDocsOf } from "@/lib/admin/profile-state";
 import { hireGateDecision } from "@/lib/hire-gate";
@@ -61,7 +62,7 @@ export async function readinessForMany(ids: string[]): Promise<Map<string, Readi
         openToWork: extra.openToWork !== false,
         hiddenByAdmin: extra.hiddenByAdmin === true,
         rejected: extra.approvalStatus === "Rejected",
-        approved: (typeof extra.approvalStatus === "string" && extra.approvalStatus ? extra.approvalStatus : "Approved") === "Approved",
+        approved: approvalOf(extra) === "Approved",
         interviewed: Number(extra.findternScore) > 0 && Number(ratings.interview) > 0,
         hireable: hireGateDecision(row, files).ok,
         submitted,

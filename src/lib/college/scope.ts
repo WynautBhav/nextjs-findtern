@@ -4,6 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { getSession, loginRedirectFor } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { isNewestOnboarding } from "@/lib/onboarding-newest";
+import { getAiLinkExpiryDays } from "@/lib/platform-settings";
 import { aiInterviewStatus, findternScoreSql, realEmployerId } from "@/lib/admin/scope";
 import type { SessionData } from "@/lib/security/session";
 import {
@@ -149,6 +150,7 @@ async function loadMembers(collegeId: string, onlyUserId?: string): Promise<Coll
   const now = new Date();
   const today = todayIst(now);
   const nowIso = now.toISOString();
+  const aiDays = await getAiLinkExpiryDays();
   const res = await getDb().execute(sql`
     SELECT
       ${m.userId} AS user_id, ${m.collegeId} AS college_id, ${m.status} AS status, ${m.verifiedBy} AS verified_by,
@@ -165,7 +167,7 @@ async function loadMembers(collegeId: string, onlyUserId?: string): Promise<Coll
       ${cgpaSql()} AS cgpa,
       CASE WHEN (${o.extraData}->'academics'->>'currentSemester') ~ '^[0-9]{1,2}$' THEN (${o.extraData}->'academics'->>'currentSemester')::int END AS semester,
       ${findternScoreSql()} AS score,
-      ${aiInterviewStatus()} AS ai_status,
+      ${aiInterviewStatus(aiDays)} AS ai_status,
       (p.last_seen_at AT TIME ZONE 'UTC') AS last_seen_at,
       -- Same rules as master-data.ts: a draft is no offer; a hire is a hire date or a hired/completed status (a finished internship still placed the student).
       (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = ${m.userId} AND pr.status <> 'draft' AND ${realEmployerId(sql`pr.employer_id`)}) AS proposals,

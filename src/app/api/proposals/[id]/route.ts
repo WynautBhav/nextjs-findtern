@@ -35,6 +35,7 @@ import {
   workingDaysPerWeek,
   type WeeklySchedule,
 } from "@/lib/offer";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 // Same rules as the composer (api/employer/[id]/proposals), field by field.
 const offerSchema = z
@@ -147,6 +148,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       .select({ hasLaptop: schema.internOnboarding.hasLaptop })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, proposal.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     if (ob?.hasLaptop === false) {
       return NextResponse.json({ error: "This candidate doesn't have a laptop. The company needs to provide one." }, { status: 400 });
@@ -162,6 +164,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, proposal.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     // The score the offer was priced on decides the band, so a later change to the candidate's score
     // cannot turn a free-rate offer into an on-site one (or block an honest edit).
@@ -192,6 +195,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       .select({ extraData: schema.internOnboarding.extraData })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, proposal.internId))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1);
     score = Number(((ob?.extraData ?? {}) as Record<string, unknown>).findternScore ?? 0) || 0;
   }

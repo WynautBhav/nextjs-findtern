@@ -5,6 +5,7 @@ import { z } from "zod";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /** Legacy key and values (admin-interns.tsx): extraData.approvalStatus. */
 const bodySchema = z.object({ approvalStatus: z.enum(["Pending", "Approved", "Rejected"]) });
@@ -18,7 +19,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
   if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
 
   const db = getDb();
-  const [row] = await db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).limit(1);
+  const [row] = await db.select().from(schema.internOnboarding).where(eq(schema.internOnboarding.userId, id)).orderBy(...latestOnboardingOrder(schema.internOnboarding)).limit(1);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const extra = (row.extraData as Record<string, unknown>) ?? {};

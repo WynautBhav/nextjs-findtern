@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Download, Eye, EyeOff, File as FileIcon, FileText, Link2, Loader2, Mail, Phone, Video } from "lucide-react";
 
+import { approvalOf } from "@/lib/approval-status";
 import { csrfFetch } from "@/lib/client-fetch";
 import { toInrMinor } from "@/lib/admin/money";
 import { formatDate, formatMoney, formatSlotTime, shortDate } from "@/lib/format";
@@ -204,7 +205,7 @@ export function Intern360View({
       <InfoRow label="Location">{location || <span className="font-normal text-text-subtle">Not given</span>}</InfoRow>
       {onboarding ? (
         <InfoRow label="Review status">
-          {controls?.review ?? <StatusBadge value={String(extra.approvalStatus ?? "Pending")} />}
+          {controls?.review ?? <StatusBadge value={approvalOf(extra)} />}
         </InfoRow>
       ) : null}
       <InfoRow label="Employer visibility">

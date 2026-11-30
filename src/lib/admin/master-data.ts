@@ -19,6 +19,7 @@ import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
 import { acceptedPayOf, proposalPipelineStatus, proposalTypeOf } from "@/lib/admin/proposal-pipeline";
 import { isHiredProposal } from "@/lib/hire-status";
 import { loadExpiredSources } from "@/lib/admin/expired-load";
+import { getAiLinkExpiryDays } from "@/lib/platform-settings";
 import { loadMeetings } from "@/lib/admin/meetings-load";
 import {
   NO_NUDGES,
@@ -44,9 +45,9 @@ const str = (v: unknown) => (v == null || v === "" ? null : String(v));
  */
 export async function loadNudgeRows(): Promise<NudgeSourceRow[]> {
   const r = await getDb().execute(sql`
-    SELECT user_id AS target_id, 'tpo' AS source, count(*)::int AS n, max(created_at) AS last FROM ${schema.collegeNudges} GROUP BY user_id
+    SELECT user_id AS target_id, 'tpo' AS source, count(*)::int AS n, (max(created_at) AT TIME ZONE 'UTC') AS last FROM ${schema.collegeNudges} GROUP BY user_id
     UNION ALL
-    SELECT recipient_id, 'findtern', count(*)::int, max(created_at) FROM ${schema.notifications}
+    SELECT recipient_id, 'findtern', count(*)::int, (max(created_at) AT TIME ZONE 'UTC') FROM ${schema.notifications}
      WHERE type = 'nudge' AND recipient_type IN ('intern', 'employer') GROUP BY recipient_id`);
   return (r.rows as { target_id: string; source: "tpo" | "findtern"; n: number; last: Date | null }[]).map((x) => ({ targetId: String(x.target_id), source: x.source, n: Number(x.n), last: x.last }));
 }
@@ -54,7 +55,7 @@ export async function loadNudgeRows(): Promise<NudgeSourceRow[]> {
 /** Call 1 / Call 2 per target of one type, from the whole call log (the newest row per call wins, follow-ups.ts callsOf). */
 export async function loadFollowUps(type: FollowUpTarget): Promise<Map<string, { call1: CallMark | null; call2: CallMark | null }>> {
   const r = await getDb().execute(sql`
-    SELECT f.target_id, f.status, f.note, f.created_at, f.called_at, a.name AS by
+    SELECT f.target_id, f.status, f.note, (f.created_at AT TIME ZONE 'UTC') AS created_at, (f.called_at AT TIME ZONE 'UTC') AS called_at, a.name AS by
       FROM ${schema.adminFollowUps} f LEFT JOIN ${schema.admins} a ON a.id = f.admin_id
      WHERE f.target_type = ${type}`);
   return callsByTarget((r.rows as Record<string, unknown>[]).map((x) => ({ targetId: String(x.target_id), status: String(x.status), note: str(x.note), createdAt: x.created_at as Date, calledAt: x.called_at as Date | null, by: str(x.by) })));
@@ -71,7 +72,7 @@ export type OfferFact = OfferBucketIn & { id: string; internId: string; employer
 export async function loadOfferFacts(now: Date): Promise<OfferFact[]> {
   const [r, { openOrderIds }] = await Promise.all([
     getDb().execute(sql`
-      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, pr.hired_at, pr.offer_details, pr.currency, pr.created_at
+      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, (pr.hired_at AT TIME ZONE 'UTC') AS hired_at, pr.offer_details, pr.currency, (pr.created_at AT TIME ZONE 'UTC') AS created_at
         FROM proposals pr JOIN ${schema.employers} ON ${schema.employers.id} = pr.employer_id
        WHERE pr.status <> 'draft' AND ${realEmployers()}`),
     loadExpiredSources(now),
@@ -140,14 +141,14 @@ export async function loadEmployerRows(now: Date): Promise<EmployerRow[]> {
     getDb().execute(sql`
       SELECT ${E.id} AS id, ${E.companyName} AS company_name, ${E.name} AS name, ${E.companyEmail} AS company_email,
              ${E.countryCode} AS country_code, ${E.phoneNumber} AS phone_number, ${E.city} AS city,
-             ${E.internationalFteStatus} AS fte, ${E.createdAt} AS created_at,
+             ${E.internationalFteStatus} AS fte, (${E.createdAt} AT TIME ZONE 'UTC') AS created_at,
              ${E.isActive} AS is_active, ${E.frozenAt} AS frozen_at, ${E.emailVerified} AS email_verified,
              EXISTS (SELECT 1 FROM college_drive_employers j WHERE j.employer_id = ${E.id}) AS via_drive,
              EXISTS (SELECT 1 FROM college_drive_employers j JOIN college_drives d ON d.id = j.drive_id JOIN colleges c ON c.id = d.college_id
                       WHERE j.employer_id = ${E.id} AND j.status <> 'exited' AND d.revoked_at IS NULL AND d.starts_at <= now() AND d.ends_at > now() AND c.is_active) AS in_drive_now,
              (SELECT count(*)::int FROM ${schema.projects} WHERE ${schema.projects.employerId} = ${E.id}) AS projects_total,
              (SELECT count(*)::int FROM ${schema.projects} WHERE ${schema.projects.employerId} = ${E.id} AND ${openProject()}) AS projects_open,
-             p.last_seen_at, p.show_activity
+             (p.last_seen_at AT TIME ZONE 'UTC') AS last_seen_at, p.show_activity
         FROM ${E} LEFT JOIN user_presence p ON p.user_id = ${E.id}
        WHERE ${realEmployers()}
        ORDER BY ${E.createdAt}`),
@@ -193,11 +194,12 @@ export async function loadEmployerRows(now: Date): Promise<EmployerRow[]> {
  * the college's TPO promo code, max_usages bought and used_count used (summed if a college ever has more than one).
  * Drives split as the TPO portal's lists do (driveWindow): active = not turned off by now and not ended (live or
  * upcoming), past = the rest. Offers and placed come from loadOfferFacts over the college's intern members not left
- * (collegePlacement), so they are the Students tab's numbers. Not interviewed: aiInterviewStatus not applied, applied,
- * scheduled or sent (the board's "AI pending").
+ * (collegePlacement), so they are the Students tab's numbers. Not interviewed: aiInterviewStatus anything but completed
+ * (the board's "AI pending").
  */
 export async function loadCollegeRows(now: Date): Promise<CollegeRow[]> {
   const db = getDb();
+  const aiDays = await getAiLinkExpiryDays();
   const [raw, members, facts] = await Promise.all([
     db.execute(sql`
       WITH c AS (
@@ -206,7 +208,7 @@ export async function loadCollegeRows(now: Date): Promise<CollegeRow[]> {
             OR EXISTS (SELECT 1 FROM ${schema.collegeMemberships} m WHERE m.college_id = c.id AND m.left_at IS NULL)
             OR EXISTS (SELECT 1 FROM ${schema.collegeDrives} d WHERE d.college_id = c.id)
             OR EXISTS (SELECT 1 FROM ${schema.promoCodes} pc WHERE pc.college_id = c.id))
-      SELECT c.id, c.name, c.city, c.is_partner, c.created_at,
+      SELECT c.id, c.name, c.city, c.is_partner, (c.created_at AT TIME ZONE 'UTC') AS created_at,
              (SELECT count(*)::int FROM ${schema.collegeMemberships} m WHERE m.college_id = c.id AND m.left_at IS NULL) AS students,
              (SELECT coalesce(sum(pc.max_usages), 0)::int FROM ${schema.promoCodes} pc WHERE pc.college_id = c.id) AS seats_bought,
              (SELECT coalesce(sum(pc.used_count), 0)::int FROM ${schema.promoCodes} pc WHERE pc.college_id = c.id) AS seats_used,
@@ -216,18 +218,18 @@ export async function loadCollegeRows(now: Date): Promise<CollegeRow[]> {
              -- The officer's login wins; a college added with only a TPO contact (colleges.tpo_*, no login yet) still shows it.
              coalesce((SELECT a.name FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1), c.tpo_name) AS tpo_name,
              coalesce((SELECT a.email FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1), c.tpo_email) AS tpo_email,
-             greatest(
+             (greatest(
                (SELECT max(a.last_login_at) FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id),
                (SELECT max(n.created_at) FROM ${schema.collegeNudges} n WHERE n.college_id = c.id),
                (SELECT max(l.created_at) FROM ${schema.collegeAuditLog} l WHERE l.college_id = c.id AND l.actor_type = 'college_admin'),
                (SELECT max(d.created_at) FROM ${schema.collegeDrives} d WHERE d.college_id = c.id)
-             ) AS last_tpo_at,
+             ) AT TIME ZONE 'UTC') AS last_tpo_at,
              (SELECT count(*)::int FROM ${schema.collegeNudges} n WHERE n.college_id = c.id) AS nudges_sent,
-             (SELECT max(n.created_at) FROM ${schema.collegeNudges} n WHERE n.college_id = c.id) AS last_nudge_at
+             ((SELECT max(n.created_at) FROM ${schema.collegeNudges} n WHERE n.college_id = c.id) AT TIME ZONE 'UTC') AS last_nudge_at
         FROM c ORDER BY c.name`),
     db.execute(sql`
       SELECT m.college_id, m.user_id,
-             (${aiInterviewStatus()} IN ('not_applied', 'applied', 'scheduled', 'sent')) AS not_interviewed
+             (${aiInterviewStatus(aiDays)} <> 'completed') AS not_interviewed
         FROM college_memberships m
         JOIN ${schema.users} ON ${schema.users.id} = m.user_id AND ${schema.users.role} = 'intern'
         LEFT JOIN ${schema.internOnboarding} ON ${schema.internOnboarding.id} = (SELECT io.id FROM intern_onboarding io WHERE io.user_id = ${schema.users.id} ORDER BY io.created_at DESC LIMIT 1)

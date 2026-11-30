@@ -9,6 +9,7 @@ import { getDb, schema } from "@/lib/db";
 import { ownInternInvoices } from "@/lib/intern-invoice";
 import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { SettingsView } from "./settings-view";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -41,6 +42,7 @@ export default async function InternSettings({ searchParams }: { searchParams: P
       .select({ extra: schema.internOnboarding.extraData })
       .from(schema.internOnboarding)
       .where(eq(schema.internOnboarding.userId, uid))
+      .orderBy(...latestOnboardingOrder(schema.internOnboarding))
       .limit(1),
     db
       .select({
