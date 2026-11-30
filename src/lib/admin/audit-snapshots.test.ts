@@ -29,9 +29,17 @@ test("a row snapshot keeps readable values, trims long text and drops ids, empti
   assert.deepEqual(rowSnapshot({ name: "Acme", logo: "data:image/png;base64,AAAA" }), { name: "Acme" });
 });
 
-test("a link is stored without its query or fragment, where tokens live", () => {
-  assert.equal(linkForAudit("https://meet.google.com/abc-defg-hij?authuser=0#x"), "https://meet.google.com/abc-defg-hij");
-  assert.equal(linkForAudit("https://app.incruiter.com/i/9?token=SECRET"), "https://app.incruiter.com/i/9");
+test("a link is logged as host plus the last 4 characters of its id, never the path, query or fragment", () => {
+  assert.equal(linkForAudit("https://meet.google.com/abc-defg-hij?authuser=0#x"), "meet.google.com…-hij");
+  assert.equal(linkForAudit("https://app.incruiter.com/i/9?token=SECRET"), "app.incruiter.com…9");
+  // A Drive "anyone with the link" path is the access key: only the last 4 characters of the file id may be kept.
+  assert.equal(linkForAudit("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view?usp=sharing"), "drive.google.com…2345");
+  assert.equal(linkForAudit("https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz012345"), "drive.google.com…2345");
+  for (const l of ["https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/view", "https://app.incruiter.com/i/9?token=SECRET"]) {
+    const out = linkForAudit(l) ?? "";
+    assert.ok(!out.includes("/") && !out.includes("SECRET") && !out.includes("1AbCdEf"), out);
+  }
+  assert.equal(linkForAudit("https://example.com/"), "example.com");
   assert.equal(linkForAudit(""), null);
   assert.equal(linkForAudit(null), null);
   assert.equal(linkForAudit("not a url"), "not a url");

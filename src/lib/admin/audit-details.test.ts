@@ -169,3 +169,10 @@ test("a voided amount reads in the currency its own row recorded, and Google row
   assert.ok(out[0].startsWith("Amount: $2,500"), out[0]);
   assert.deepEqual(describeTarget("google.connect", "google", null, { slot: "drive" }, names), { name: "Google connection", href: "/admin/settings" });
 });
+
+test("an undone send reads as title, type, how many were removed and how many had already been read", () => {
+  assert.equal(
+    describeAudit("notification.unsend", { batchId: "3f1c2b4e-8a6d-4e0f-9b1a-2c3d4e5f6a7b", title: "Hello", type: "custom", removed: 12, alreadyRead: 3 }),
+    "Batch: 3f1c2b4e · Title: Hello · Type: custom · Removed: 12 · Already read: 3",
+  );
+});

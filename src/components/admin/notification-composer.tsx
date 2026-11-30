@@ -11,14 +11,15 @@
 
 import { useMemo, useState } from "react";
 import { useProgressRouter } from "@/components/layout/navigation-progress";
-import { Loader2, Search, Send } from "lucide-react";
+import { Loader2, Search, Send, Undo2 } from "lucide-react";
 
 import { AdminTabs } from "@/components/admin/admin-tabs";
 import { Panel } from "@/components/admin/panel";
 import { ADMIN_PILL_PRIMARY } from "@/components/admin/surface";
 import { useConfirm } from "@/components/app/use-confirm";
 import { buttonClass } from "@/components/ui/button";
-import { NOTIFICATION_LINK_RULE, isSafeNotificationLink } from "@/lib/admin/notification-types";
+import { undoNotificationBatch } from "@/components/admin/notification-undo";
+import { NOTIFICATION_LINK_RULE, isSafeNotificationLink, pickerNote } from "@/lib/admin/notification-types";
 import { csrfFetch } from "@/lib/client-fetch";
 import { cn } from "@/lib/utils";
 
@@ -59,11 +60,14 @@ export function NotificationComposer({
   const [error, setError] = useState<string | null>(null);
   /** The field the current error is about (its id), so it can be marked invalid and focused. */
   const [errorField, setErrorField] = useState<string | null>(null);
-  const [sent, setSent] = useState<string | null>(null);
+  const [sent, setSent] = useState<{ text: string; batchId?: string } | null>(null);
+  const [undoing, setUndoing] = useState(false);
 
   const sides: Side[] = audience === "both" ? ["intern", "employer"] : [audience];
   const side: Side = audience === "both" ? viewing : audience;
   const roster = side === "intern" ? interns : employers;
+
+  const rosterNote = pickerNote(roster.length, totals[side], Boolean(serverQuery.trim()));
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -173,13 +177,13 @@ export function NotificationComposer({
           data,
         }),
       });
-      const result = (await res.json().catch(() => ({}))) as { error?: string; interns?: number; employers?: number };
+      const result = (await res.json().catch(() => ({}))) as { error?: string; batchId?: string; interns?: number; employers?: number };
       if (!res.ok) throw new Error(result.error ?? "Could not send the notification.");
       const parts = [
         result.interns ? `${result.interns} ${result.interns === 1 ? "candidate" : "candidates"}` : null,
         result.employers ? `${result.employers} ${result.employers === 1 ? "company" : "companies"}` : null,
       ].filter(Boolean);
-      setSent(`Sent to ${parts.join(" and ")}.`);
+      setSent({ text: `Sent to ${parts.join(" and ")}.`, batchId: result.batchId });
       setEveryone({ intern: false, employer: false });
       setPicked({ intern: new Set(), employer: new Set() });
       setTitle("");
@@ -192,6 +196,17 @@ export function NotificationComposer({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function undoSent() {
+    if (!sent?.batchId) return;
+    setUndoing(true);
+    const res = await undoNotificationBatch(sent.batchId);
+    setUndoing(false);
+    if (!res.ok) return fail(res.error);
+    setError(null);
+    setSent({ text: `Undone: removed from ${res.removed.toLocaleString("en-IN")} ${res.removed === 1 ? "inbox" : "inboxes"}, ${res.alreadyRead.toLocaleString("en-IN")} had already read it.` });
+    router.refresh();
   }
 
   const segment = (active: boolean) =>
@@ -278,9 +293,7 @@ export function NotificationComposer({
               {allShownPicked ? "Clear shown" : "Pick all shown"}
             </button>
           </div>
-          {roster.length >= 50 ? (
-            <p className="mt-1 text-xs text-text-subtle">Showing the 50 newest. Search and press Enter to find anyone else.</p>
-          ) : null}
+          {rosterNote ? <p className="mt-1 text-xs text-text-subtle">{rosterNote}</p> : null}
           <ul className="mt-2 max-h-80 space-y-0.5 overflow-y-auto">
             {filtered.length === 0 ? (
               <li className="py-4 text-sm text-text-subtle">Nobody matches that search.</li>
@@ -383,8 +396,14 @@ export function NotificationComposer({
           </p>
         ) : null}
         {sent ? (
-          <p role="status" className="mt-3 text-sm font-medium text-success">
-            {sent}
+          <p role="status" className="mt-3 flex flex-wrap items-center gap-x-3 text-sm font-medium text-success">
+            {sent.text}
+            {sent.batchId ? (
+              <button type="button" onClick={undoSent} disabled={undoing} className={buttonClass({ variant: "outline", size: "sm", className: "rounded-full" })}>
+                {undoing ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <Undo2 className="size-4" aria-hidden />}
+                Undo
+              </button>
+            ) : null}
           </p>
         ) : null}
       </Panel>

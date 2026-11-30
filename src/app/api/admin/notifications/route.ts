@@ -6,6 +6,7 @@ import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { realEmployers } from "@/lib/admin/scope";
+import { withBatchId } from "@/lib/admin/notification-batch";
 import { NOTIFICATION_LINK_RULE, cleanNotificationType, isSafeNotificationLink, normaliseAudience } from "@/lib/admin/notification-types";
 
 const side = z.object({ all: z.boolean().default(false), ids: z.array(z.string()).max(5000).default([]) });
@@ -85,6 +86,9 @@ export async function POST(req: Request) {
   }
 
   const type = cleanNotificationType(d.type);
+  // One id per send, made here: it goes in after the client's data so it cannot be forged, and lets the send be undone.
+  const batchId = crypto.randomUUID();
+  const data = withBatchId(d.data, batchId);
   for (let i = 0; i < recipients.length; i += 500) {
     await db.insert(schema.notifications).values(
       recipients.slice(i, i + 500).map((r) => ({
@@ -93,7 +97,7 @@ export async function POST(req: Request) {
         type,
         title: d.title,
         message: d.message,
-        data: d.data,
+        data,
       })),
     );
   }
@@ -101,7 +105,7 @@ export async function POST(req: Request) {
     adminId: guard.session.uid,
     action: "notification.send",
     targetType: "notification",
-    meta: { title: d.title, type, count: recipients.length, interns: internIds.length, employers: employerIds.length },
+    meta: { batchId, title: d.title, type, count: recipients.length, interns: internIds.length, employers: employerIds.length },
   });
-  return NextResponse.json({ ok: true, count: recipients.length, interns: internIds.length, employers: employerIds.length });
+  return NextResponse.json({ ok: true, batchId, count: recipients.length, interns: internIds.length, employers: employerIds.length });
 }

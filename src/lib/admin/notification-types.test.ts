@@ -64,3 +64,14 @@ test("they are events people act on, not the machine's daily nudges, so staff st
   const { SEM_NOTIFICATION_TYPES, AUTO_NOTIFICATION_TYPES } = await import("./notification-types.ts");
   for (const t of SEM_NOTIFICATION_TYPES) assert.ok(!AUTO_NOTIFICATION_TYPES.includes(t.type), t.type);
 });
+
+test("the recipient list is capped at 1,000 and says so, with the real total, only when it is cut", async () => {
+  const { PICKER_LIMIT, pickerNote } = await import("./notification-types.ts");
+  assert.equal(PICKER_LIMIT, 1000);
+  assert.equal(pickerNote(1000, 1234, false), "Showing 1,000 of 1,234, search to find more.");
+  assert.equal(pickerNote(212, 212, false), null);
+  assert.equal(pickerNote(0, 0, false), null);
+  // A search shows its matches, newest first, up to 50: that is not "of the total".
+  assert.equal(pickerNote(50, 900, true), "Showing the 50 newest matches. Type more of the name or email to narrow it.");
+  assert.equal(pickerNote(7, 900, true), null);
+});
