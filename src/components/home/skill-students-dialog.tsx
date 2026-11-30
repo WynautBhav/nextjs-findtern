@@ -35,11 +35,17 @@ export function SkillStudentsDialog({
   onClose: () => void;
 }) {
   const [students, setStudents] = useState<PublicStudent[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [activeSkillTitle, setActiveSkillTitle] = useState<string | null>(null);
 
+  // A new skill starts clean: the last skill's people must never sit under this title if the request fails.
   if (isOpen && skill && skill.title !== activeSkillTitle) {
     setActiveSkillTitle(skill.title);
+    setStudents([]);
+    setTotal(null);
+    setFailed(false);
     setLoading(true);
   }
 
@@ -65,14 +71,18 @@ export function SkillStudentsDialog({
     let cancelled = false;
 
     fetch(`/api/marketing/students?skill=${encodeURIComponent(skill.title)}`)
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error(`students ${res.status}`);
+        return res.json();
+      })
       .then((data) => {
-        if (!cancelled && data.students) {
-          setStudents(data.students);
-        }
+        if (cancelled) return;
+        setStudents(Array.isArray(data.students) ? data.students : []);
+        setTotal(typeof data.total === "number" ? data.total : null);
+        setFailed(false);
       })
       .catch(() => {
-        // Fallback gracefully if request fails
+        if (!cancelled) setFailed(true);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -87,6 +97,8 @@ export function SkillStudentsDialog({
 
   const categoryNorm = skill.title.toLowerCase();
   const isNonTech = NON_TECH_CATEGORIES.has(categoryNorm);
+  // The list's own size once it has loaded, so the header and the rows cannot disagree; the card's number until then.
+  const shownCount = total ?? skill.resourceCount;
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
@@ -100,7 +112,7 @@ export function SkillStudentsDialog({
             <DialogTitle className="text-lg font-semibold tracking-tight text-ink-900 sm:text-xl">
               {skill.title}
               <span className="ml-2 text-sm font-normal text-ink-600 tabular-nums">
-                {skill.resourceCount} candidates
+                {shownCount} {shownCount === 1 ? "candidate" : "candidates"}
               </span>
             </DialogTitle>
             <DialogDescription className="mt-1 text-[13px] leading-relaxed text-ink-600">
@@ -130,6 +142,10 @@ export function SkillStudentsDialog({
                 </li>
               ))}
             </ul>
+          ) : failed ? (
+            <p role="alert" className="px-6 py-14 text-center text-sm text-ink-600">
+              Could not load candidates. Close this and try again in a moment.
+            </p>
           ) : students.length === 0 ? (
             <p className="px-6 py-14 text-center text-sm text-ink-600">
               No {skill.title.toLowerCase()} candidates to show right now.
@@ -201,7 +217,11 @@ export function SkillStudentsDialog({
         </div>
 
         <footer className="flex flex-col gap-3 border-t border-ink-100 bg-ink-50/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <p className="text-[13px] text-ink-600">Full profiles open once you send a proposal.</p>
+          <p className="text-[13px] text-ink-600">
+            {total !== null && total > students.length
+              ? `Showing the top ${students.length} of ${total}. Full profiles open once you send a proposal.`
+              : "Full profiles open once you send a proposal."}
+          </p>
           <ButtonLink href="/signup?as=employer" variant="primary" size="sm" className="shrink-0">
             Start hiring
             <ArrowRight className="size-3.5" aria-hidden />
