@@ -28,3 +28,17 @@ test("a role with no money permission cannot open the money pages", () => {
   const none = ["interns:read"] as never;
   for (const path of ["/admin/orders", "/admin/transactions", "/admin/refunds"]) assert.equal(allows(none, requiredPermissions(path, "GET")), false, path);
 });
+
+test("Billing: reading lists and invoices needs transactions:read, logging or editing a stipend needs transactions:write", () => {
+  assert.deepEqual(requiredPermissions("/admin/billing", "GET"), ["transactions:read"]);
+  for (const path of ["/api/admin/billing/records", "/api/admin/billing/invoice", "/api/admin/billing/candidates"]) {
+    assert.deepEqual(requiredPermissions(path, "GET"), ["transactions:read"], path);
+  }
+  for (const path of ["/api/admin/billing/stipends", "/api/admin/billing/stipends/p1"]) {
+    for (const m of WRITE) assert.deepEqual(requiredPermissions(path, m), ["transactions:write"], `${m} ${path}`);
+  }
+  const readOnly = ["transactions:read", "dashboard:read"] as never;
+  assert.equal(allows(readOnly, requiredPermissions("/api/admin/billing/stipends", "POST")), false);
+  assert.equal(allows(readOnly, requiredPermissions("/admin/billing", "GET")), true);
+  assert.equal(allows(["interns:read"] as never, requiredPermissions("/admin/billing", "GET")), false);
+});

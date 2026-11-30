@@ -81,6 +81,7 @@ const RULES: Rule[] = [
   ["/admin/roles", ["roles:write"]],
   ["/admin/audit-log", ["roles:write"]],
   ["/admin/projects", ["companies:read"]],
+  ["/admin/billing", ["transactions:read"]],
   ["/admin/orders", ["transactions:read"]],
   ["/admin/intern-invoices", ["transactions:read", "reports:read"]],
   ["/admin/invoices", ["transactions:read"]],
@@ -124,6 +125,8 @@ const RULES: Rule[] = [
   ["/api/admin/identity-reviews", ["companies:read"], ["companies:write"]],
   ["/api/admin/drive-overview", ["companies:read"], ["companies:write"]],
   ["/api/admin/refunds", ["transactions:read"], ["transactions:write"]],
+  // Billing: the lists and invoices are reads; logging or editing a stipend is a money write.
+  ["/api/admin/billing", ["transactions:read"], ["transactions:write"]],
   ["/api/admin/projects", ["companies:read"], ["companies:write"]],
   // A project's offers pop-up and its CSV carry the interns' names, contacts and pay: candidate data, so interns:read
   // (its own prefix, not under /api/admin/projects, which companies:read opens). Read only; no write rule.

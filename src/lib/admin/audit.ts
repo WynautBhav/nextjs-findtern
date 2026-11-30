@@ -103,6 +103,8 @@ export const AUDIT_ACTIONS = {
   "payout.create": "Created a stipend payout",
   "order.invoice_resent": "Re-sent an order's invoice to the company",
   "payout.update": "Edited a payout (status, bank reference or note)",
+  "payout.manual_log": "Logged a stipend paid outside the app (Billing)",
+  "payout.manual_update": "Edited a logged stipend (Billing)",
   "order.marked_received": "Marked an order's money received",
   "cms.create": "Added website content",
   "cms.update": "Edited website content",
