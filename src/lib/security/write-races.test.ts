@@ -72,7 +72,9 @@ test("the student's call list and the accept route both refuse a closed drive's 
 test("revoking a drive closes its open calls in the same transaction", () => {
   const link = read("api/college/drives/[id]/link/route.ts");
   const del = link.slice(link.indexOf("export async function DELETE"));
-  assert.match(del, /transaction\(async \(tx\) => \{[\s\S]*revokedAt: new Date\(\)[\s\S]*closeDriveCalls\(tx, drive\.id\)/);
+  // The revoke itself is revokeDriveLink (college/link.ts): it only touches a drive not revoked yet (B17), tested in link-revoke.test.ts.
+  assert.match(del, /transaction\(async \(tx\) => \{[\s\S]*revokeDriveLink\(tx, drive\.id\)[\s\S]*closeDriveCalls\(tx, drive\.id\)/);
+  assert.match(lib("college/link.ts"), /revokedAt: now[\s\S]*isNull\(collegeDrives\.revokedAt\)/);
   const meetings = lib("college/meetings.ts");
   const close = meetings.slice(meetings.indexOf("export async function closeDriveCalls"), meetings.indexOf("export async function meetingsForStudent"));
   assert.match(close, /status: "cancelled"/);

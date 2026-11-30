@@ -19,7 +19,7 @@ import { formatIstClock, shortDate } from "@/lib/format";
  *
  * Every HEARTBEAT_MS the open tab tells the server "still here", which is what
  * the placement officer's "490/500 online" counts. A backgrounded tab keeps
- * beating (the browser throttles it, the 75 s online window absorbs that).
+ * beating (the browser throttles it, the 90 s online window absorbs that).
  * The reply carries the live drive and any call requests, so there is no
  * second poll and no open stream per student. A push, when one arrives while
  * the tab is open, triggers an immediate beat so the request shows at once.

@@ -22,7 +22,27 @@ export const MAX_COLLEGE_OPTIONS = 200;
 /** A score on the 0-10 scale, and whether it was converted from a percentage. */
 export type CgpaValue = { value: number; approx: boolean };
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+/**
+ * a / b rounded half up to a whole number, in exact integer arithmetic. Postgres `round(numeric, 2)` rounds the decimal
+ * digits, so 6.995 is 7.00; a float `Math.round(6.995 * 100)` gives 6.99 (B12). The college filter reads the SQL
+ * (college/cgpa-sql.ts), the employer filter reads this: they must agree.
+ */
+const TWO = BigInt(2);
+const divRound = (a: bigint, b: bigint) => (TWO * a + b) / (TWO * b);
+
+/** A plain decimal string as [digits, scale]: "7.995" is [7995n, 3]. */
+const pow10 = (n: number) => BigInt(`1${"0".repeat(n)}`);
+const decimal = (s: string): [bigint, number] => {
+  const [whole, frac = ""] = s.split(".");
+  return [BigInt(whole + frac), frac.length];
+};
+
+/** The stored score rounded to two decimals, as the college SQL does. `per` divides first (the percentage rule). */
+function round2(cleaned: string, per?: bigint): number {
+  const [m, scale] = decimal(cleaned);
+  const hundredths = per === undefined ? divRound(m * BigInt(100), pow10(scale)) : divRound(m * BigInt(1000), per * pow10(scale));
+  return Number(hundredths) / 100;
+}
 
 /** A stored score as a CGPA, or null when it is blank, not a plain number or out of range. */
 export function cgpaOf(score: string | null | undefined, scoreType: string | null | undefined): CgpaValue | null {
@@ -34,8 +54,9 @@ export function cgpaOf(score: string | null | undefined, scoreType: string | nul
   if (!Number.isFinite(n)) return null;
   const type = String(scoreType ?? "").trim().toLowerCase();
   const asPercent = type === "percentage" || (type !== "cgpa" && n > 10);
-  if (asPercent) return n <= 100 ? { value: Math.min(10, round2(n / PERCENT_PER_CGPA)), approx: true } : null;
-  return n <= 10 ? { value: n, approx: false } : null;
+  // PERCENT_PER_CGPA is 9.5: dividing by 9.5 is multiplying by 10 and dividing by 95 (no float in the way).
+  if (asPercent) return n <= 100 ? { value: Math.min(10, round2(cleaned, BigInt(95))), approx: true } : null;
+  return n <= 10 ? { value: round2(cleaned), approx: false } : null;
 }
 
 /**

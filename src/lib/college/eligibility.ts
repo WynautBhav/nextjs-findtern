@@ -142,24 +142,37 @@ export function firstEligibleDrive<D extends DriveRules>(drives: D[], s: Student
   return drives.find((d) => isStudentEligible(s, d)) ?? null;
 }
 
-export function isStudentEligible(s: StudentFacts, drive: DriveRules): boolean {
+/**
+ * Why a student is not in a drive: the first criterion that fails, or null when they are in. The order is fixed so a
+ * student failing two things always reads the same: left college / removed by hand, not approved by the college, not
+ * final year (full-time drives), then CGPA, score, year, branch (old drives), degree.
+ */
+export type MissReason = "wrong_college" | "left" | "excluded" | "unverified" | "not_final_year" | "cgpa" | "score" | "year" | "branch" | "degree";
+
+export function driveMissReason(s: StudentFacts, drive: DriveRules): MissReason | null {
   // Hard boundaries: no override.
-  if (!s.collegeId || s.collegeId !== drive.collegeId) return false;
-  if (s.leftAt) return false;
-  if (drive.excludeUserIds.includes(s.userId)) return false;
+  if (!s.collegeId || s.collegeId !== drive.collegeId) return "wrong_college";
+  if (s.leftAt) return "left";
+  if (drive.excludeUserIds.includes(s.userId)) return "excluded";
+  // The college vouches for hand-included students, cutoffs or not (even unverified ones).
+  const included = drive.includeUserIds.includes(s.userId);
+  if (!included && s.status !== "verified") return "unverified";
   // The platform's rule, not the officer's: a hand-include does not open a full-time drive to earlier years.
-  if (drive.kind === "full_time" && !fullTimeReady(s)) return false;
-  // The college vouches for hand-included students, cutoffs or not.
-  if (drive.includeUserIds.includes(s.userId)) return true;
-  if (s.status !== "verified") return false;
+  if (drive.kind === "full_time" && !fullTimeReady(s)) return "not_final_year";
+  if (included) return null;
 
   const e = readEligibility(drive.eligibility);
-  if (e.minCgpa !== undefined && (s.cgpa === null || s.cgpa < e.minCgpa)) return false;
-  if (e.minScore !== undefined && (s.score === null || s.score < e.minScore)) return false;
-  if (e.years && (s.year === null || !e.years.includes(s.year))) return false;
-  if (e.branches && (!s.branch || !e.branches.includes(normBranch(s.branch)))) return false;
-  if (e.degrees && (!s.degree || !e.degrees.includes(normDegree(s.degree)))) return false;
-  return true;
+  // No CGPA on file reads as 0.0 (23 Nov decision, B21): it passes a cut-off of 0 and fails any higher one. 7.00 passes 7.
+  if (e.minCgpa !== undefined && (s.cgpa ?? 0) < e.minCgpa) return "cgpa";
+  if (e.minScore !== undefined && (s.score === null || s.score < e.minScore)) return "score";
+  if (e.years && (s.year === null || !e.years.includes(s.year))) return "year";
+  if (e.branches && (!s.branch || !e.branches.includes(normBranch(s.branch)))) return "branch";
+  if (e.degrees && (!s.degree || !e.degrees.includes(normDegree(s.degree)))) return "degree";
+  return null;
+}
+
+export function isStudentEligible(s: StudentFacts, drive: DriveRules): boolean {
+  return driveMissReason(s, drive) === null;
 }
 
 /**

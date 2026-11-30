@@ -179,6 +179,8 @@ export function studentMetrics(
   const scored = students.filter((s) => s.aiStatus === "completed");
   const placements = offers.filter((o) => o.hired);
   const reply = (t: BoardOffer["track"], r: OfferReply) => off(offers.filter((o) => o.track === t && o.reply === r));
+  const acceptedNotHired = (t: BoardOffer["track"]) => off(offers.filter((o) => o.track === t && o.reply === "accepted" && !o.hired));
+  const hiredOffers = (t: BoardOffer["track"]) => off(offers.filter((o) => o.track === t && o.reply === "accepted" && o.hired));
 
   return {
     signedUp: stu(students),
@@ -214,15 +216,18 @@ export function studentMetrics(
     meetsUpcoming: meet(meetings.filter((m) => m.stage === "accepted")),
     meetsExpired: meet(meetings.filter((m) => m.stage === "expired")),
     meetsWithdrawn: meet(meetings.filter((m) => m.stage === "withdrawn")),
-    // Each offer type: its total, split by the student's reply (the five parts add up to the total).
+    // Each offer type: its total, split by the student's reply (the six parts add up to the total).
     internshipAll: off(offers.filter((o) => o.track === "internship")),
-    internshipAccepted: reply("internship", "accepted"),
+    // Accepted = said yes, not hired yet; Hired = paid and hired: the Proposal pipeline's and Master data's split (B15).
+    internshipAccepted: acceptedNotHired("internship"),
+    internshipHired: hiredOffers("internship"),
     internshipRejected: reply("internship", "rejected"),
     internshipExpired: reply("internship", "expired"),
     internshipWithdrawn: reply("internship", "withdrawn"),
     internshipWaiting: reply("internship", "pending"),
     fullTimeAll: off(offers.filter((o) => o.track === "full_time")),
-    fullTimeAccepted: reply("full_time", "accepted"),
+    fullTimeAccepted: acceptedNotHired("full_time"),
+    fullTimeHired: hiredOffers("full_time"),
     fullTimeRejected: reply("full_time", "rejected"),
     fullTimeExpired: reply("full_time", "expired"),
     fullTimeWithdrawn: reply("full_time", "withdrawn"),

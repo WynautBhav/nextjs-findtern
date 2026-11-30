@@ -8,7 +8,7 @@ import { NudgeButton } from "@/components/college/nudge-button";
 import { EmptyScene, Pill } from "@/components/app/primitives";
 import { Initials } from "@/components/college/kit";
 import { LinkedinIcon } from "@/components/ui/social-icons";
-import { ONLINE_WINDOW_MS } from "@/lib/college/constants";
+import { isOnline } from "@/lib/presence-logic";
 import { cn } from "@/lib/utils";
 import { readinessForMany } from "@/lib/college/student-readiness-db";
 import { StudentRemove } from "@/components/college/student-remove";
@@ -158,8 +158,9 @@ export default async function CollegeStudentPage({ params }: { params: Promise<{
   const ai = aiStatusLabel(student.aiStatus);
   const name = `${student.firstName} ${student.lastName}`.trim();
 
-  const seen = student.lastSeenAt ?? student.lastActivityAt;
-  const online = seen ? requestTime() - seen.getTime() < ONLINE_WINDOW_MS : false;
+  // Only a heartbeat makes a student online: an admin or employer write to their record (lastActivityAt) does not (B2).
+  const seen = student.lastSeenAt;
+  const online = isOnline(student.lastSeenAt, requestTime());
   // Contact details only through the verified profile: a claimed student stays redacted.
   const phone = profile?.phone ?? null;
   const linkedin = profile?.links.linkedin ?? "";

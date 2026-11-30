@@ -5,6 +5,8 @@
  * status, meetingStage, isHiredProposal, parseOffer and guaranteeState.
  */
 import { sql } from "drizzle-orm";
+import { driveActiveSql } from "@/lib/college/drive-active";
+import { ONLINE_WINDOW_MS } from "@/lib/presence-logic";
 
 import { getDb, schema } from "@/lib/db";
 import { aiInterviewStatus, findternScoreSql, realEmployers } from "@/lib/admin/scope";
@@ -29,8 +31,6 @@ import {
 } from "@/lib/admin/dashboard-board-pure";
 
 const DAY = 86_400_000;
-/** Seen within this long counts as online now (as the TPO console's presence dot). */
-const ONLINE_MS = 2 * 60_000;
 const iso = (d: unknown) => (d ? new Date(d as string).toISOString() : null);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
 const str = (v: unknown) => (v == null ? null : String(v));
@@ -84,7 +84,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       SELECT c.id, c.name, c.city,
              (SELECT count(*) FROM college_roster r WHERE r.college_id = c.id)::int AS roster,
              (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND d.revoked_at IS NULL)::int AS drives,
-             (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND d.revoked_at IS NULL AND d.starts_at <= now() AND (d.ends_at IS NULL OR d.ends_at > now()))::int AS active_drives
+             (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND ${driveActiveSql("d")})::int AS active_drives
         FROM colleges c ORDER BY c.name`),
   ]);
 
@@ -134,7 +134,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       id, name: `${u.first_name ?? ""} ${u.last_name ?? ""}`.trim() || "Unnamed student",
       email: str(u.email), phone: u.phone_number ? `${u.country_code ?? ""} ${u.phone_number}`.trim() : null,
       college: str(u.college), collegeId: str(u.college_id), year: u.year == null ? null : Number(u.year), branch: str(u.branch),
-      createdAt: iso(u.created_at), lastSeenAt, activityHidden, online: lastSeenAt ? NOW - new Date(lastSeenAt).getTime() < ONLINE_MS : false,
+      createdAt: iso(u.created_at), lastSeenAt, activityHidden, online: lastSeenAt ? NOW - new Date(lastSeenAt).getTime() < ONLINE_WINDOW_MS : false,
       track: trackOf(extra),
       profilePct: Math.round((comp.done / comp.total) * 100), profileComplete: completeIds.has(id),
       // Only while the latest AI interview is still at "applied": an older unpaid row under a newer one does not count.

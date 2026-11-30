@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const toSend = invitesToSend([], list);
   const [drive] = await getDb()
     .insert(schema.collegeDrives)
-    .values({ ...parsed.data, invitedEmployers: withUnsent(list, toSend.map((i) => i.email)), collegeId: g.ctx.college.id, tokenHash: hash, linkKey: key, createdBy: g.ctx.admin.id })
+    .values({ ...parsed.data, description: parsed.data.description ?? "", eligibility: parsed.data.eligibility ?? {}, includeUserIds: parsed.data.includeUserIds ?? [], excludeUserIds: parsed.data.excludeUserIds ?? [], invitedEmployers: withUnsent(list, toSend.map((i) => i.email)), collegeId: g.ctx.college.id, tokenHash: hash, linkKey: key, createdBy: g.ctx.admin.id })
     .returning({ id: schema.collegeDrives.id });
   // After the commit: each invited company is emailed (and alerted in its app if it has an account).
   const { title, startsAt, endsAt } = parsed.data;

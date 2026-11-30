@@ -29,3 +29,25 @@ test("Filters win (26 Nov): a raised cutoff drops the hand-picked students it no
   assert.deepEqual(handPicksThatFit([s({ userId: "a", cgpa: null })], rules({}, ["a"])), ["a"]);
   assert.deepEqual(handPicksThatFit(students, rules({ minScore: 9 }, ["a", "c"])), ["c"]);
 });
+
+test("CGPA cut-off is inclusive and a missing CGPA reads as 0.0 (B21)", () => {
+  const cuts: (number | undefined)[] = [undefined, 0, 7, 8.5];
+  const cgpas: (number | null)[] = [7.0, 6.99, 7.01, 8.49, 8.5, null, 0];
+  for (const cut of cuts) {
+    for (const cgpa of cgpas) {
+      const expected = cut === undefined ? true : (cgpa ?? 0) >= cut;
+      const got = isStudentEligible(s({ cgpa }), rules(cut === undefined ? {} : { minCgpa: cut }));
+      assert.equal(got, expected, `cgpa ${cgpa} vs minCgpa ${cut}`);
+    }
+  }
+  // Pin the named cases outright, not through the same formula.
+  assert.equal(isStudentEligible(s({ cgpa: 7 }), rules({ minCgpa: 7 })), true);
+  assert.equal(isStudentEligible(s({ cgpa: 6.99 }), rules({ minCgpa: 7 })), false);
+  assert.equal(isStudentEligible(s({ cgpa: 8.5 }), rules({ minCgpa: 8.5 })), true);
+  assert.equal(isStudentEligible(s({ cgpa: 8.49 }), rules({ minCgpa: 8.5 })), false);
+  assert.equal(isStudentEligible(s({ cgpa: null }), rules({ minCgpa: 0 })), true);
+  assert.equal(isStudentEligible(s({ cgpa: 0 }), rules({ minCgpa: 0 })), true);
+  assert.equal(isStudentEligible(s({ cgpa: null }), rules({ minCgpa: 7 })), false);
+  assert.equal(isStudentEligible(s({ cgpa: 0 }), rules({ minCgpa: 7 })), false);
+  assert.equal(isStudentEligible(s({ cgpa: null }), rules({})), true);
+});
