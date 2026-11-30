@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { useConfirm } from "@/components/app/use-confirm";
-import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { csrfFetch } from "@/lib/client-fetch";
 import { historyText, type CallNo, type FollowUpTarget } from "@/lib/admin/follow-ups";
 import { TAB_TARGET, nudgeOutcome, nudgeTotal, type AnyRow, type ColumnDef, type TabKey } from "@/lib/admin/master-data-pure";
@@ -26,16 +26,23 @@ export type DrawerRecord = { row: AnyRow; title: string; sub: string; href: stri
 
 /**
  * One record, every field: its calls (Call 1 and Call 2; a chip opens the call's date and note), its nudges (the Nudge
- * number and the last nudge, with the Nudge button) and the call history. Colleges show their fields only. Side sheet
- * with the dashboard drawer's deep green head.
+ * number and the last nudge, with the Nudge button) and the call history. Colleges show their fields only. A floating
+ * window with the dashboard pop-up's deep green head: the fields in their column groups (numbers as tiles), and for a
+ * person the calls, nudges and history in a side column on wide screens.
  */
 export function RecordDrawer({ tab, record, columns, canWrite, canNudge, onClose }: { tab: TabKey; record: DrawerRecord | null; columns: ColumnDef<AnyRow>[]; canWrite: boolean; canNudge: boolean; onClose: () => void }) {
   return (
-    <Sheet open={record !== null} onOpenChange={(o) => (o ? null : onClose())}>
-      <SheetContent side="right" showCloseButton={false} className="flex w-full flex-col gap-0 overflow-hidden border-0 bg-background p-0 sm:max-w-[30rem]">
+    <Dialog open={record !== null} onOpenChange={(o) => (o ? null : onClose())}>
+      <DialogContent
+        showCloseButton={false}
+        className={cn(
+          "flex max-h-[calc(100dvh-1.5rem)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden rounded-[1.75rem] border-0 bg-background p-0 shadow-[0_30px_80px_-20px_rgb(4_29_23/0.55),0_2px_6px_rgb(4_29_23/0.12)]",
+          record && TAB_TARGET[tab] ? "sm:max-w-[min(64rem,calc(100%-3rem))]" : "sm:max-w-[min(46rem,calc(100%-3rem))]",
+        )}
+      >
         {record ? <Body key={record.row.id} tab={tab} record={record} columns={columns} canWrite={canWrite} canNudge={canNudge} /> : null}
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -97,7 +104,7 @@ function PersonBody({ target, record, columns, canWrite, canNudge }: { target: F
 
   const nudges = "nudges" in row ? row.nudges : null;
   return (
-    <Shell record={record} columns={columns}>
+    <Shell record={record} columns={columns} aside={<>
       {dialog}
       <CallDialog target={target} id={row.id} name={record.title} f={fu} call={calling} onClose={() => setCalling(null)} onSaved={(text) => { setMsg({ text, bad: false }); setReload((n) => n + 1); router.refresh(); }} />
       {msg ? <p role={msg.bad ? "alert" : "status"} className={cn("rounded-xl px-3 py-2 text-sm", msg.bad ? "bg-[color:var(--color-danger)]/10 text-[color:var(--color-danger)]" : "bg-brand-50 text-brand-800")}>{msg.text}</p> : null}
@@ -141,8 +148,6 @@ function PersonBody({ target, record, columns, canWrite, canNudge }: { target: F
         </section>
       ) : null}
 
-      <Details row={row} columns={columns} />
-
       <section aria-labelledby="hist-head">
         <h3 id="hist-head" className="text-base font-semibold text-foreground">History</h3>
         {historyError ? (
@@ -165,44 +170,53 @@ function PersonBody({ target, record, columns, canWrite, canNudge }: { target: F
           </ol>
         )}
       </section>
-    </Shell>
+    </>} />
   );
 }
 
+/** The fields in their column groups, each group one grid of label over value (three across on wider screens). */
 function Details({ row, columns }: { row: AnyRow; columns: ColumnDef<AnyRow>[] }) {
-  const facts = columns.filter((c) => !HIDE.has(c.key));
+  const groups = [...Map.groupBy(columns.filter((c) => !HIDE.has(c.key)), (c) => c.group)];
   return (
-    <section aria-labelledby="facts-head">
-      <h3 id="facts-head" className="text-base font-semibold text-foreground">Details</h3>
-      <dl className="mt-2 divide-y divide-[color:var(--admin-rule)] text-sm">
-        {facts.map((c) => {
-          const v = c.text(row);
-          return (
-            <div key={c.key} className="grid grid-cols-[7rem_1fr] gap-3 py-2 sm:grid-cols-[9.5rem_1fr]">
-              <dt className="text-text-subtle">{c.label}</dt>
-              <dd className={cn("nums min-w-0 break-words", v ? "text-foreground" : "text-text-subtle")}>{v || "-"}</dd>
-            </div>
-          );
-        })}
-      </dl>
-    </section>
+    <div className="space-y-7">
+      {groups.map(([group, cols]) => {
+        const id = `facts-${group.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+        return (
+          <section key={group} aria-labelledby={id}>
+            <h3 id={id} className="text-base font-semibold text-foreground">{group}</h3>
+            <dl className="mt-1 grid grid-cols-2 gap-x-6 sm:grid-cols-3">
+              {cols.map((c) => {
+                const v = c.text(row);
+                const muted = !v || (c.kind === "number" && v === "0");
+                return (
+                  <div key={c.key} className="min-w-0 border-b border-[color:var(--admin-rule)] py-3">
+                    <dt className="text-[0.8125rem] leading-snug text-text-subtle">{c.label}</dt>
+                    <dd className={cn("nums mt-1 break-words font-medium", c.kind === "number" ? "text-lg leading-tight" : "text-[0.9375rem]", muted ? "text-text-subtle" : "text-foreground")}>{v || "-"}</dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
-/** The head (name, sub line, link to the full record) and the scrolling body; without children it shows the fields. */
-function Shell({ record, columns, children }: { record: DrawerRecord; columns: ColumnDef<AnyRow>[]; children?: React.ReactNode }) {
+/** The head (name, sub line, link to the full record) and the scrolling body: the fields, and the side column when given. */
+function Shell({ record, columns, aside }: { record: DrawerRecord; columns: ColumnDef<AnyRow>[]; aside?: React.ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <header className="bg-[#0a3a2c] px-5 pb-5 pt-5 text-[#f2faf6] sm:px-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <SheetTitle className="text-balance text-xl font-medium leading-snug tracking-[-0.01em] text-[#f2faf6]">{record.title}</SheetTitle>
-            <SheetDescription className="mt-0.5 truncate text-sm text-[#a9cbbd]">{record.sub}</SheetDescription>
+            <DialogTitle className="text-balance text-xl font-medium leading-snug tracking-[-0.01em] text-[#f2faf6]">{record.title}</DialogTitle>
+            <DialogDescription className="mt-0.5 truncate text-sm text-[#a9cbbd]">{record.sub}</DialogDescription>
           </div>
-          <SheetClose className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:size-11">
+          <DialogClose className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:size-11">
             <X className="size-4" aria-hidden />
             <span className="sr-only">Close</span>
-          </SheetClose>
+          </DialogClose>
         </div>
         {record.href ? (
           <Link href={record.href} className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-medium text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:h-11">
@@ -211,8 +225,15 @@ function Shell({ record, columns, children }: { record: DrawerRecord; columns: C
         ) : null}
       </header>
 
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
-        {children ?? <Details row={record.row} columns={columns} />}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
+        {aside ? (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-8">
+            <Details row={record.row} columns={columns} />
+            <div className="space-y-6 max-lg:order-first lg:border-l lg:border-[color:var(--admin-rule)] lg:pl-8">{aside}</div>
+          </div>
+        ) : (
+          <Details row={record.row} columns={columns} />
+        )}
       </div>
     </div>
   );
