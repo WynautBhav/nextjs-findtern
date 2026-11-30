@@ -71,7 +71,7 @@ export default async function AdminProposalPage({ params }: { params: Promise<{ 
   if (!data) notFound();
   const { p, interview } = data;
   const offer = parseOffer(p.offerDetails, p.currency);
-  const expiry = expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency });
+  const expiry = expiryOf({ status: p.status, hiredAt: p.hiredAt, offerDetails: p.offerDetails, currency: p.currency, updatedAt: p.updatedAt });
   // The same hold the pipeline marks: shown on the offer's true status, and never on a full-time acceptance (the hire itself).
   const trueStatus = expiry.expired ? "expired" : p.status;
   const cgpaGate = trueStatus === "accepted" && !p.hiredAt && !offer.fullTime ? proposalCgpaGate({ status: trueStatus, extraData: data.internExtra, offerDetails: p.offerDetails, updatedAt: p.updatedAt }) : null;

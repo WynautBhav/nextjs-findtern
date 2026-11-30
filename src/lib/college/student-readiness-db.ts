@@ -1,6 +1,7 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, inArray } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { latestOnboardingJoin, latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { approvalOf } from "@/lib/approval-status";
 import { candidatePoolClauses } from "@/lib/employer-pool";
 import { profileDocsOf } from "@/lib/admin/profile-state";
@@ -19,7 +20,7 @@ export async function readinessForMany(ids: string[]): Promise<Map<string, Readi
   const db = getDb();
   const [users, rows, docs, pool, members] = await Promise.all([
     db.select({ id: schema.users.id, visibility: schema.users.profileVisibility, isActive: schema.users.isActive, frozenAt: schema.users.frozenAt }).from(schema.users).where(inArray(schema.users.id, ids)),
-    db.select().from(schema.internOnboarding).where(inArray(schema.internOnboarding.userId, ids)).orderBy(desc(schema.internOnboarding.createdAt)),
+    db.select().from(schema.internOnboarding).where(inArray(schema.internOnboarding.userId, ids)).orderBy(...latestOnboardingOrder(schema.internOnboarding)),
     db
       .select({ userId: schema.internDocuments.userId, photo: schema.internDocuments.profilePhotoName, pan: schema.internDocuments.panImageName, aadhaar: schema.internDocuments.aadhaarImageName })
       .from(schema.internDocuments)
@@ -28,7 +29,7 @@ export async function readinessForMany(ids: string[]): Promise<Map<string, Readi
     db
       .select({ id: schema.users.id })
       .from(schema.users)
-      .innerJoin(schema.internOnboarding, eq(schema.internOnboarding.userId, schema.users.id))
+      .innerJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
       .where(and(inIdList(schema.users.id, ids), ...candidatePoolClauses())),
     // The real hire gate (profileCompleteForHire) accepts accountType "college" only with a live code-backed membership; ask the same, in one query (R4-01).
     db

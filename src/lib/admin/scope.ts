@@ -141,7 +141,8 @@ export function aiInterviewStatus(expiryDays: number): SQL<AiStatus> {
       linkAt: latestAiInterview(sql`coalesce(
         (SELECT max(a.created_at) FROM admin_audit_log a WHERE a.action = 'interview.ai_link_added' AND a.meta->>'interviewId' = i.id),
         i.updated_at, i.created_at)`),
-      hasScore: sql`jsonb_typeof(${schema.internOnboarding.extraData}->'findternScore') = 'number'`,
+      // CASE, not AND: Postgres may evaluate the cast before the type test.
+      hasScore: sql`(CASE WHEN jsonb_typeof(${schema.internOnboarding.extraData}->'findternScore') = 'number' THEN (${schema.internOnboarding.extraData}->>'findternScore')::float8 > 0 ELSE false END)`,
     },
     expiryDays,
   );

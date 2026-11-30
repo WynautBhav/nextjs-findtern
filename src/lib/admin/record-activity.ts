@@ -1,6 +1,8 @@
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { approvalOf } from "@/lib/approval-status";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import type { ActivityEntry } from "@/lib/admin/record-activity.types";
 import {
   companyPaymentEntry,
@@ -189,14 +191,15 @@ export async function loadInternActivity(internId: string, limit = 30): Promise<
       const O = schema.internOnboarding;
       const rows = await db
         .select({
-          status: sql<string | null>`${O.extraData}->>'approvalStatus'`,
+          extra: O.extraData,
           approvedAt: sql<string | null>`${O.extraData}->>'approvedAt'`,
           approvedBy: sql<string | null>`${O.extraData}->>'approvedBy'`,
         })
         .from(O)
         .where(eq(O.userId, internId))
+        .orderBy(...latestOnboardingOrder(O))
         .limit(1);
-      return compact(rows.map((r) => reviewEntry({ ...r, internId, internName })));
+      return compact(rows.map((r) => reviewEntry({ status: approvalOf(r.extra as Record<string, unknown> | null), approvedAt: r.approvedAt, approvedBy: r.approvedBy, internId, internName })));
     }),
   ]);
 

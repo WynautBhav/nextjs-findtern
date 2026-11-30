@@ -173,6 +173,7 @@ export async function candidateRelations(
         hiredAt: proposals.hiredAt,
         offerDetails: proposals.offerDetails,
         currency: proposals.currency,
+        updatedAt: proposals.updatedAt,
         ppoFeePercent: proposals.ppoFeePercent,
       })
       .from(proposals)
@@ -188,7 +189,7 @@ export async function candidateRelations(
     const mine = rows.filter((r) => r.internId === id);
     const withOffer = mine.map((r) => ({ ...r, fullTime: Boolean(parseOffer(r.offerDetails, r.currency).fullTime) }));
     const hires = withOffer.filter((r) => isHiredProposal(r));
-    const expiry = (r: (typeof withOffer)[number]) => expiryOf({ status: r.status, hiredAt: r.hiredAt, offerDetails: r.offerDetails, currency: r.currency });
+    const expiry = (r: (typeof withOffer)[number]) => expiryOf({ status: r.status, hiredAt: r.hiredAt, offerDetails: r.offerDetails, currency: r.currency, updatedAt: r.updatedAt });
     // A sent or accepted offer whose start day passed is expired even before the sweeper stores it.
     const live = withOffer.find((r) => LIVE_STATUSES.includes((r.status ?? "").toLowerCase()) && !isHiredProposal(r) && !expiry(r).expired);
     const lapsedRow = live || hires.length > 0 ? null : withOffer.find((r) => !isHiredProposal(r) && ["no_reply_past_start", "unpaid_past_start", "admin_closed"].includes(expiry(r).reason ?? ""));

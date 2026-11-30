@@ -141,32 +141,34 @@ export function expiredAiCounts(rows: { reason: AiExpiryReason }[]): Record<AiEx
 /**
  * The ONE AI-interview status every admin screen shows for an intern (interns list and filter, dashboard, master data,
  * college views). It is the AI Interviews page's meaning (aiTabOf) of the intern's latest AI interview row:
- *   no row            -> completed when a Findtern score exists, else not_applied
+ *   a Findtern score > 0 -> completed, whatever the latest row says (the old meaning; owner decision)
+ *   no row            -> not_applied
  *   completed         -> completed
  *   missed / cancelled / no_show, or a link older than N days -> expired   (the page's Expired tab)
  *   booked slot       -> scheduled   (a finer label inside the page's Waiting / Link sent tabs)
  *   link sent         -> sent        (page: Link sent)
  *   otherwise         -> applied     (page: Waiting for a link)
- * A score no longer overrides a row: saving a live score already closes the latest row as completed (score-live.ts).
  * `aiStatusCase` is the SQL twin of `aiStatusOf`; change both together (ai-interview-status.test.ts).
  */
 export type AiStatus = "not_applied" | "applied" | "scheduled" | "sent" | "expired" | "completed";
 
 export function aiStatusOf(r: AiExpiryInput | null, hasScore: boolean, now: Date, expiryDays: number): AiStatus {
-  if (!r) return hasScore ? "completed" : "not_applied";
+  if (hasScore) return "completed";
+  if (!r) return "not_applied";
   const tab = aiTabOf(r, now, expiryDays);
   if (tab !== "sent" && tab !== "waiting") return tab;
   if (String(r.status ?? "").toLowerCase() === "scheduled") return "scheduled";
   return tab === "sent" ? "sent" : "applied";
 }
 
-/** The latest AI interview row's columns as SQL fragments (`id` is NULL when the intern has none). */
+/** The latest AI interview row's columns as SQL fragments (`id` is NULL when the intern has none). `hasScore`: a numeric findternScore above 0. */
 export type AiStatusParts = { id: SQL; status: SQL; link: SQL; linkAt: SQL; hasScore: SQL };
 
 export function aiStatusCase(p: AiStatusParts, expiryDays: number): SQL<AiStatus> {
   const closed = sql.join(AI_CLOSED_STATUSES.map((s) => sql`${s}`), sql`, `);
   return sql<AiStatus>`(CASE
-    WHEN ${p.id} IS NULL THEN (CASE WHEN ${p.hasScore} THEN 'completed' ELSE 'not_applied' END)
+    WHEN ${p.hasScore} THEN 'completed'
+    WHEN ${p.id} IS NULL THEN 'not_applied'
     WHEN ${p.status} = 'completed' THEN 'completed'
     WHEN ${p.status} IN (${closed}) THEN 'expired'
     WHEN ${p.link} AND ${p.linkAt} + make_interval(days => ${normDays(expiryDays)}::int) <= (now() AT TIME ZONE 'UTC') THEN 'expired'

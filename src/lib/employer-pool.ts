@@ -1,6 +1,7 @@
 import { eq, inArray, isNotNull, and, not, or, sql, type SQL } from "drizzle-orm";
 
 import { getDb, schema } from "./db";
+import { latestOnboardingJoin } from "./admin/latest-onboarding";
 import type { CandidateProfile } from "./employer-candidates";
 import { LIVE_STATUSES } from "./employer-offer-status";
 import { approvalSql } from "./approval-status-sql";
@@ -82,7 +83,7 @@ export async function visibleInternIds(
     db
       .select({ id: schema.users.id, held: sql<boolean>`${heldElsewhereSql(employerId)}` })
       .from(schema.users)
-      .innerJoin(schema.internOnboarding, eq(schema.internOnboarding.userId, schema.users.id))
+      .innerJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
       .where(and(inArray(schema.users.id, ids), ...candidatePoolClauses())),
     db
       .select({ id: schema.proposals.internId })
@@ -166,7 +167,7 @@ export async function poolInternIds(
   const rows = await db
     .select({ id: schema.users.id })
     .from(schema.users)
-    .innerJoin(schema.internOnboarding, eq(schema.internOnboarding.userId, schema.users.id))
+    .innerJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
     .where(and(inArray(schema.users.id, ids), ...candidatePoolClauses(), employerId ? not(heldElsewhereSql(employerId)) : undefined, lock));
   return new Set(rows.map((r) => r.id));
 }

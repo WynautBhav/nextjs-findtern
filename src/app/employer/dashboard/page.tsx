@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { and, desc, eq, inArray, not } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { latestOnboardingJoin } from "@/lib/admin/latest-onboarding";
 import { campusCohort, cohortClause } from "@/lib/college/campus-lock";
 import { FIRST_PAYMENT_EXPLAINER } from "@/lib/first-payment-copy";
 import { LoadError } from "@/components/app/load-error";
@@ -394,7 +395,7 @@ async function load(employerId: string): Promise<Loaded> {
     gated(async () => { const lock = cohortClause(await campusCohort(employerId)); return db
       .select({ user: schema.users, onboarding: schema.internOnboarding })
       .from(schema.users)
-      .innerJoin(schema.internOnboarding, eq(schema.users.id, schema.internOnboarding.userId))
+      .innerJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
       .where(and(...candidatePoolClauses(), not(heldElsewhereSql(employerId)), lock))
       .orderBy(desc(scoreExpr()), desc(schema.internOnboarding.updatedAt))
       .limit(60); }),
@@ -452,7 +453,7 @@ async function load(employerId: string): Promise<Loaded> {
           const [row] = await db
             .select({ user: schema.users, onboarding: schema.internOnboarding })
             .from(schema.users)
-            .leftJoin(schema.internOnboarding, eq(schema.users.id, schema.internOnboarding.userId))
+            .leftJoin(schema.internOnboarding, latestOnboardingJoin(schema.internOnboarding, schema.users.id))
             .where(eq(schema.users.id, nextIv.internId))
             .limit(1);
           if (!row) return null;

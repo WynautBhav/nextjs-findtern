@@ -196,7 +196,7 @@ export async function payRequestRefusal(db: Db | Tx, employerId: string, checkou
   const missing = proposalIds.filter((id) => !checkout.lines.some((l) => l.id === id));
   if (missing.length === 0) return null;
   const rows = await db
-    .select({ status: schema.proposals.status, hiredAt: schema.proposals.hiredAt, offerDetails: schema.proposals.offerDetails })
+    .select({ status: schema.proposals.status, hiredAt: schema.proposals.hiredAt, offerDetails: schema.proposals.offerDetails, updatedAt: schema.proposals.updatedAt })
     .from(schema.proposals)
     .where(and(eq(schema.proposals.employerId, employerId), inArray(schema.proposals.id, missing)));
   return rows.some((r) => expiryOf(r).reason === "unpaid_past_start") ? { error: PAY_GATE_MESSAGE.expired, code: PAY_GATE_CODE.expired } : null;

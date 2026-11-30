@@ -50,7 +50,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
              (greatest(p.last_seen_at, cp.last_seen_at) AT TIME ZONE 'UTC') AS last_seen_at, p.show_activity,
              c.name AS college, c.id AS college_id, m.year, m.branch, m.status AS membership
         FROM ${schema.users}
-        LEFT JOIN ${schema.internOnboarding} ON ${schema.internOnboarding.id} = (SELECT io.id FROM intern_onboarding io WHERE io.user_id = ${schema.users.id} ORDER BY io.created_at DESC LIMIT 1)
+        LEFT JOIN ${schema.internOnboarding} ON ${schema.internOnboarding.id} = (SELECT io.id FROM intern_onboarding io WHERE io.user_id = ${schema.users.id} ORDER BY io.created_at DESC NULLS LAST, io.id DESC LIMIT 1)
         LEFT JOIN user_presence p ON p.user_id = ${schema.users.id}
         LEFT JOIN college_presence cp ON cp.user_id = ${schema.users.id}
         LEFT JOIN college_memberships m ON m.user_id = ${schema.users.id} AND m.left_at IS NULL
@@ -63,7 +63,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
     loadCompleteProfileIds(),
     loadAiLinkRows(),
     ex<Record<string, unknown>>(sql`
-      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, pr.offer_details, (pr.created_at AT TIME ZONE 'UTC') AS created_at, (pr.hired_at AT TIME ZONE 'UTC') AS hired_at, pr.currency,
+      SELECT pr.id, pr.intern_id, pr.employer_id, pr.status, pr.offer_details, (pr.created_at AT TIME ZONE 'UTC') AS created_at, (pr.hired_at AT TIME ZONE 'UTC') AS hired_at, (pr.updated_at AT TIME ZONE 'UTC') AS updated_at, pr.currency,
              ${schema.employers.companyName} AS company_name
         FROM proposals pr JOIN ${schema.employers} ON ${schema.employers.id} = pr.employer_id
        WHERE pr.status <> 'draft' AND ${realEmployers()}
@@ -108,7 +108,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
     return {
       id: String(p.id), internId: String(p.intern_id), employerId: String(p.employer_id), employer: String(p.company_name ?? ""),
       track: full ? "full_time" : "internship",
-      status, reply: offerReplyOf({ status, hiredAt, offerDetails: p.offer_details, currency: p.currency as string | null }, now), hired,
+      status, reply: offerReplyOf({ status, hiredAt, offerDetails: p.offer_details, currency: p.currency as string | null, updatedAt: p.updated_at as Date | null }, now), hired,
       ppo: Boolean(full) && typeof obj(od.fullTimeOffer).baseProposalId === "string", roleTitle: str(od.roleTitle ?? od.title), createdAt: iso(p.created_at),
     };
   });

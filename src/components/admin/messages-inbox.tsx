@@ -282,7 +282,7 @@ export function MessagesInbox({ messages, filtering }: { messages: InboxMessage[
                       <span className="nums shrink-0 text-xs text-text-subtle">{when(m.createdAt)}</span>
                     </span>
                     <span className={cn("mt-0.5 block truncate text-sm text-foreground", m.isRead ? "" : "font-medium")}>{m.subject || "No subject"}</span>
-                    <span className="mt-0.5 block truncate text-sm text-text-subtle">{cleanContactBody(m.meta.body).text || "(no text)"}</span>
+                    <span className="mt-0.5 block truncate text-sm text-text-subtle">{cleanContactBody(m.meta.body, m.meta.kind).text || "(no text)"}</span>
                     {qtype || m.meta.files.length ? (
                       <span className="mt-1.5 flex items-center gap-3 text-xs text-text-subtle">
                         {qtype ? (
@@ -354,7 +354,7 @@ function MessageDetail({
   const role = roleLabel(m);
   const qtype = queryTypeLabel(m);
   const name = m.sender?.name ?? m.name;
-  const body = cleanContactBody(m.meta.body);
+  const body = cleanContactBody(m.meta.body, m.meta.kind);
   const pageHref = m.meta.pageUrl && /^(https?:\/\/|\/)/i.test(m.meta.pageUrl) ? m.meta.pageUrl : null;
   return (
     <article aria-label={`Message from ${name}`} className="space-y-5 p-[var(--admin-pad-panel)]">

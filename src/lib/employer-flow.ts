@@ -76,7 +76,7 @@ export type StateContext = {
 export function stateForRow(row: StateRow, ctx: StateContext, now: Date = new Date()): { offer: Offer; state: OfferState; gate: CgpaGate } {
   const offer = parseOffer(row.offerDetails, row.currency);
   const gate = withoutCgpaScores(proposalCgpaGate({ status: row.status, extraData: ctx.extraByIntern.get(row.internId), offerDetails: row.offerDetails, updatedAt: row.updatedAt }, now), ctx.pro === true);
-  const state = offerState({ status: row.status, hiredAt: row.hiredAt, offerDetails: row.offerDetails, hasOpenOrder: ctx.openOrders.has(row.id), gate }, offer, now);
+  const state = offerState({ status: row.status, hiredAt: row.hiredAt, offerDetails: row.offerDetails, updatedAt: row.updatedAt, hasOpenOrder: ctx.openOrders.has(row.id), gate }, offer, now);
   return { offer, state, gate };
 }
 
