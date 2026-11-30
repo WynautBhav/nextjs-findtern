@@ -106,9 +106,13 @@ async function load() {
       .leftJoin(schema.projects, eq(schema.projects.id, schema.interviews.projectId))
       .orderBy(desc(schema.interviews.createdAt)),
     db
-      .select({ userId: schema.internOnboarding.userId, endedAt: sql<string | null>`${schema.internOnboarding.extraData}->>'guaranteeEndedAt'` })
+      // Only the keys guaranteeState reads: the stored end, and the open-to-work switch (off 30 days ends it).
+      .select({
+        userId: schema.internOnboarding.userId,
+        extra: sql<Record<string, unknown>>`jsonb_build_object('guaranteeEndedAt', ${schema.internOnboarding.extraData}->'guaranteeEndedAt', 'guaranteeEndReason', ${schema.internOnboarding.extraData}->'guaranteeEndReason', 'openToWork', ${schema.internOnboarding.extraData}->'openToWork', 'hiddenAt', ${schema.internOnboarding.extraData}->'hiddenAt', 'hiddenByAdmin', ${schema.internOnboarding.extraData}->'hiddenByAdmin')`,
+      })
       .from(schema.internOnboarding)
-      .where(sql`${schema.internOnboarding.extraData} ? 'guaranteeEndedAt'`),
+      .where(sql`${schema.internOnboarding.extraData} ? 'guaranteeEndedAt' or ${schema.internOnboarding.extraData}->>'openToWork' = 'false'`),
     // College-code students have no guarantee (guarantee.ts guaranteeState); only their memberships can change the flag.
     db
       .select({ userId: schema.collegeMemberships.userId, status: schema.collegeMemberships.status, verifiedBy: schema.collegeMemberships.verifiedBy, leftAt: schema.collegeMemberships.leftAt })
@@ -127,7 +131,7 @@ async function load() {
   // From every proposal, not the filtered page rows: same inputs as the intern's own offer page.
   const noGuarantee = ineligibleInterns(
     proposals,
-    new Map(onboarding.map((o) => [o.userId, { guaranteeEndedAt: o.endedAt }])),
+    new Map(onboarding.map((o) => [o.userId, o.extra])),
     new Date(),
     new Map(codeMembers.map((m) => [m.userId, m])),
   );

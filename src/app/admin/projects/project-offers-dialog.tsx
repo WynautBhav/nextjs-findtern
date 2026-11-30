@@ -257,7 +257,7 @@ function OffersList({
 }
 
 /** One fixed template, so every column starts at the same x on every row. */
-const OFFER_GRID = "md:grid-cols-[minmax(0,1.5fr)_6rem_7.5rem_minmax(9.5rem,1fr)_16rem]";
+const OFFER_GRID = "lg:grid-cols-[minmax(0,1.5fr)_6rem_7.5rem_minmax(9.5rem,1fr)_21rem]";
 
 function OfferRow({ row: r, onView, canPdf, candidate }: { row: ProjectOfferRow; onView: (id: string, fromId: string) => void; canPdf: boolean; candidate: boolean }) {
   const viewId = `view-${r.id}`;
@@ -289,8 +289,8 @@ function OfferRow({ row: r, onView, canPdf, candidate }: { row: ProjectOfferRow;
         <p className="whitespace-nowrap text-foreground">{r.pay}</p>
         <p className="text-[0.8125rem] text-text-subtle">Sent {r.sent}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 md:flex-nowrap md:justify-end">
-        <button id={viewId} type="button" onClick={() => onView(r.id, viewId)} className={cn(LINK_BTN, "text-sm")}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 lg:flex-nowrap lg:justify-end">
+        <button id={viewId} type="button" onClick={() => onView(r.id, viewId)} className={cn(LINK_BTN, "whitespace-nowrap text-sm")}>
           View proposal
         </button>
         <PdfLinks row={r} canPdf={canPdf} />
@@ -304,13 +304,13 @@ function PdfLinks({ row: r, canPdf }: { row: ProjectOfferRow; canPdf: boolean })
   return (
     <>
       {canPdf ? (
-      <a href={`/api/admin/proposals/${encodeURIComponent(r.id)}/pdf`} download className={cn(LINK_BTN, "gap-1 text-sm")}>
-        <Download className="size-3.5" aria-hidden />
+      <a href={`/api/admin/proposals/${encodeURIComponent(r.id)}/pdf`} download className={cn(LINK_BTN, "gap-1 whitespace-nowrap text-sm")}>
+        <Download className="size-3.5 shrink-0" aria-hidden />
         Download PDF
       </a>
       ) : null}
       {r.pdf.available ? (
-        <a href={`/api/proposals/${encodeURIComponent(r.id)}/offer-letter`} target="_blank" rel="noopener noreferrer" className={cn(LINK_BTN, "text-sm")}>
+        <a href={`/api/proposals/${encodeURIComponent(r.id)}/offer-letter`} target="_blank" rel="noopener noreferrer" className={cn(LINK_BTN, "whitespace-nowrap text-sm")}>
           Offer letter
         </a>
       ) : null}

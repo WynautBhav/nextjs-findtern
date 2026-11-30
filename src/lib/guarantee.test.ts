@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { GUARANTEE_MONTHS, guaranteeEnded, guaranteeMisses, guaranteeReason, guaranteeState } from "./guarantee.ts";
+import { GUARANTEE_MONTHS, HIDDEN_GUARANTEE_DAYS, guaranteeEnded, guaranteeMisses, guaranteeReason, guaranteeState } from "./guarantee.ts";
 
 const now = new Date("2026-11-04T06:00:00Z");
 const declined = { status: "rejected", offerDetails: { declinedBy: "intern" } };
@@ -120,4 +120,24 @@ test("the reason a student has no guarantee is said in plain words, and none whi
   assert.equal(guaranteeReason("ended", { declined: 2, lapsed: 3, total: 5 }), "5 offers missed (2 turned down, 3 let lapse)");
   assert.equal(guaranteeReason("ended", { declined: 4, lapsed: 0, total: 4 }), "4 offers missed (4 turned down)");
   assert.equal(guaranteeReason("ended", { declined: 1, lapsed: 0, total: 1 }), "Turned down or let lapse more than 3 offers");
+});
+
+// Owner rule (30 Nov 2026): a student whose own "open to work" switch stays off for 30 days loses the guarantee.
+test("open to work off for 30 days ends the guarantee; staff hiding, a shorter break or no stamp do not", () => {
+  const now = new Date("2026-11-30T12:00:00Z");
+  const none = guaranteeMisses([]);
+  const off = (days: number, extra: Record<string, unknown> = {}) => ({ openToWork: false, hiddenAt: new Date(now.getTime() - days * 86_400_000).toISOString(), ...extra });
+  assert.equal(HIDDEN_GUARANTEE_DAYS, 30);
+  assert.equal(guaranteeState(off(30), none, null, now), "ended");
+  assert.equal(guaranteeState(off(29.9), none, null, now), "active");
+  assert.equal(guaranteeState(off(45, { hiddenByAdmin: true }), none, null, now), "active");
+  assert.equal(guaranteeState({ openToWork: false }, none, null, now), "active");
+  assert.equal(guaranteeState({ ...off(45), openToWork: true }, none, null, now), "active");
+  // College-code students have no guarantee to lose.
+  assert.equal(guaranteeState(off(45), none, { status: "verified", verifiedBy: "college_code", leftAt: null }, now), "none");
+  // The reason says what ended it, now and after the student switched back on (the stored end).
+  assert.equal(guaranteeReason("ended", none, off(45), now), "Open to work off for more than 30 days");
+  assert.equal(guaranteeReason("ended", none, { openToWork: true, guaranteeEndedAt: "2026-11-01T00:00:00Z", guaranteeEndReason: "open_to_work_off" }, now), "Open to work off for more than 30 days");
+  // Missed offers still read as before when they are the cause.
+  assert.equal(guaranteeReason("ended", { declined: 4, lapsed: 0, total: 4 }, off(45), now), "4 offers missed (4 turned down)");
 });

@@ -133,7 +133,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
     const scored = aiStatus === "completed";
     const mine = (proposalsByIntern.get(id) ?? []).map((p) => ({ status: p.status as string | null, offerDetails: p.offer_details, currency: p.currency as string | null }));
     const misses = guaranteeMisses(mine, now);
-    const guarantee = scored ? guaranteeState(extra, misses, memOf.get(id)) : null;
+    const guarantee = scored ? guaranteeState(extra, misses, memOf.get(id), now) : null;
     return {
       id, name: `${u.first_name ?? ""} ${u.last_name ?? ""}`.trim() || "Unnamed student",
       email: str(u.email), phone: u.phone_number ? `${u.country_code ?? ""} ${u.phone_number}`.trim() : null,
@@ -146,7 +146,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       cgpaPending: obj(extra.cgpaVerification).status === "pending",
       openToWork: extra.openToWork !== false,
       accountType: getAccountType(extra), membership: str(u.membership),
-      guarantee, guaranteeWhy: guarantee ? guaranteeReason(guarantee, misses) : null,
+      guarantee, guaranteeWhy: guarantee ? guaranteeReason(guarantee, misses, extra, now) : null,
       score: u.score == null ? null : Number(u.score),
     };
   });

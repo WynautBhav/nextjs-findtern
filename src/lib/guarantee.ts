@@ -41,10 +41,26 @@ export function guaranteeMisses(proposals: GuaranteeProposal[], now: Date = new 
   return { declined, lapsed, total: declined + lapsed };
 }
 
-/** True once the guarantee is lost: the ack stamp is set, or more than FREE_DECLINES misses. */
-export function guaranteeEnded(extraData: unknown, misses: { total: number }): boolean {
+/**
+ * Owner rule (30 Nov 2026): a student who keeps their own "open to work" switch off for this many days loses the
+ * guarantee. Counted from `hiddenAt` (lib/open-to-work.ts). A profile staff hid (`hiddenByAdmin`) is not the student's
+ * choice and never counts; an old "off" with no `hiddenAt` cannot be dated and does not count. Switching back on after
+ * the limit stores the end (`guaranteeEndedAt`, reason `open_to_work_off`), so it stays ended.
+ */
+export const HIDDEN_GUARANTEE_DAYS = 30;
+export const OPEN_TO_WORK_OFF = "open_to_work_off";
+
+export function hiddenTooLong(extraData: unknown, now: Date = new Date()): boolean {
+  const extra = (extraData ?? {}) as Record<string, unknown>;
+  if (extra.openToWork !== false || extra.hiddenByAdmin === true || typeof extra.hiddenAt !== "string") return false;
+  const since = Date.parse(extra.hiddenAt);
+  return Number.isFinite(since) && now.getTime() - since >= HIDDEN_GUARANTEE_DAYS * 86_400_000;
+}
+
+/** True once the guarantee is lost: the stored end, more than FREE_DECLINES misses, or open to work off too long. */
+export function guaranteeEnded(extraData: unknown, misses: { total: number }, now: Date = new Date()): boolean {
   const stamp = ((extraData ?? {}) as Record<string, unknown>).guaranteeEndedAt;
-  return typeof stamp === "string" || misses.total > FREE_DECLINES;
+  return typeof stamp === "string" || misses.total > FREE_DECLINES || hiddenTooLong(extraData, now);
 }
 
 /**
@@ -59,9 +75,10 @@ export function guaranteeState(
   extraData: unknown,
   misses: { total: number },
   membership: { status: string; verifiedBy: string | null; leftAt?: Date | null } | null | undefined,
+  now: Date = new Date(),
 ): GuaranteeState {
   if (isCodeVerifiedMembership(membership)) return "none";
-  return guaranteeEnded(extraData, misses) ? "ended" : "active";
+  return guaranteeEnded(extraData, misses, now) ? "ended" : "active";
 }
 
 /**
@@ -69,9 +86,16 @@ export function guaranteeState(
  * from guaranteeMisses, so the reason always matches the state; an acknowledged end with fewer misses counted today
  * (an offer admin-closed later) still says what ended it.
  */
-export function guaranteeReason(state: GuaranteeState, misses: { declined: number; lapsed: number; total: number }): string | null {
+export function guaranteeReason(
+  state: GuaranteeState,
+  misses: { declined: number; lapsed: number; total: number },
+  extraData?: unknown,
+  now: Date = new Date(),
+): string | null {
   if (state === "none") return "Joined with a college code";
   if (state === "active") return null;
+  const offAt = ((extraData ?? {}) as Record<string, unknown>).guaranteeEndReason === OPEN_TO_WORK_OFF;
+  if (misses.total <= FREE_DECLINES && (offAt || hiddenTooLong(extraData, now))) return `Open to work off for more than ${HIDDEN_GUARANTEE_DAYS} days`;
   if (misses.total > FREE_DECLINES) {
     const parts = [misses.declined ? `${misses.declined} turned down` : "", misses.lapsed ? `${misses.lapsed} let lapse` : ""].filter(Boolean).join(", ");
     return `${misses.total} offers missed (${parts})`;

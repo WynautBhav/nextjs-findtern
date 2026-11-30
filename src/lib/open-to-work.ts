@@ -1,3 +1,5 @@
+import { OPEN_TO_WORK_OFF, hiddenTooLong } from "./guarantee.ts";
+
 /**
  * What switching "open to work" does to a profile's `extra_data`.
  *
@@ -10,7 +12,11 @@ export function openToWorkPatch(next: boolean, previous: Record<string, unknown>
   if (next) {
     if (previous.hiddenByAdmin === true) return {};
     // When it went back on, for a "Turn on Open to work" nudge's outcome (bug sheet 26 Nov). A repeat "on" keeps the stamp.
-    return previous.openToWork === false ? { openToWork: true, hiddenAt: null, openToWorkAt: new Date().toISOString() } : { openToWork: true, hiddenAt: null };
+    if (previous.openToWork !== false) return { openToWork: true, hiddenAt: null };
+    const now = new Date();
+    // Off for 30+ days ended the guarantee (guarantee.ts): store that end, so switching back on does not restore it.
+    const ended = hiddenTooLong(previous, now) && typeof previous.guaranteeEndedAt !== "string" ? { guaranteeEndedAt: now.toISOString(), guaranteeEndReason: OPEN_TO_WORK_OFF } : {};
+    return { openToWork: true, hiddenAt: null, openToWorkAt: now.toISOString(), ...ended };
   }
   const alreadyHidden = previous.openToWork === false && typeof previous.hiddenAt === "string";
   return {

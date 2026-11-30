@@ -158,7 +158,8 @@ export function ineligibleInterns(
   const out = new Map<string, string>();
   for (const [id, rows] of byIntern) {
     const misses = guaranteeMisses(rows, now);
-    const why = guaranteeReason(guaranteeState(extraByIntern.get(id), misses, membershipByIntern.get(id)), misses);
+    const extra = extraByIntern.get(id);
+    const why = guaranteeReason(guaranteeState(extra, misses, membershipByIntern.get(id), now), misses, extra, now);
     if (why) out.set(id, why);
   }
   return out;

@@ -28,3 +28,15 @@ test("switching on stamps when (openToWorkAt); an already-on profile keeps its s
 test("a profile staff hid cannot be switched back on by the intern", () => {
   assert.deepEqual(openToWorkPatch(true, { openToWork: false, hiddenByAdmin: true, hiddenAt: "2026-10-01T00:00:00.000Z" }), {});
 });
+
+// Owner rule (30 Nov 2026): 30 days off ends the guarantee for good, so switching back on keeps that end.
+test("switching on after 30+ days off stores the guarantee's end; a shorter break does not", () => {
+  const long = openToWorkPatch(true, { openToWork: false, hiddenAt: new Date(Date.now() - 31 * 86_400_000).toISOString() });
+  assert.equal(typeof long.guaranteeEndedAt, "string");
+  assert.equal(long.guaranteeEndReason, "open_to_work_off");
+  const short = openToWorkPatch(true, { openToWork: false, hiddenAt: new Date(Date.now() - 5 * 86_400_000).toISOString() });
+  assert.equal(short.guaranteeEndedAt, undefined);
+  // An end already stored (e.g. missed offers) is kept as it was.
+  const already = openToWorkPatch(true, { openToWork: false, hiddenAt: "2025-01-01T00:00:00.000Z", guaranteeEndedAt: "2025-06-01T00:00:00.000Z" });
+  assert.equal(already.guaranteeEndedAt, undefined);
+});
