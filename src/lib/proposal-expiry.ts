@@ -1,3 +1,4 @@
+import { isHiredProposal } from "./hire-status.ts";
 import { offerPastStart } from "./offer.ts";
 
 /**
@@ -80,7 +81,7 @@ export function noReplyExpired(p: Pick<ExpiryInput, "status" | "hiredAt" | "offe
 
 /** Whether an offer is expired (stored or computed) and why. `at` is when: stored `expiredAt`, else the start-day boundary. */
 export function expiryOf(p: ExpiryInput, now: Date = new Date()): { expired: boolean; reason: ExpiryReason | null; at: string | null } {
-  if (p.hiredAt || p.status === "hired" || p.status === "processing") return { ...NOT_EXPIRED };
+  if (isHiredProposal(p) || p.status === "processing") return { ...NOT_EXPIRED };
 
   if (p.status === "expired") {
     const d = details(p.offerDetails);

@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 
 import { applyRatings, holdPendingResult, type RatingUpdate } from "@/lib/admin/ratings";
 import { afterRatingsSaved } from "@/lib/admin/score-live";
+import { AI_EMPLOYER_ID, AI_INTERVIEW_EMAIL } from "@/lib/ai-employer";
 import { getDb, schema } from "@/lib/db";
 import { isInternPaid } from "@/lib/payments";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
@@ -67,7 +68,7 @@ export async function POST(req: Request) {
       .leftJoin(schema.employers, eq(schema.employers.id, schema.interviews.employerId))
       .where(eq(schema.interviews.id, String(interviewId)))
       .limit(1);
-    if (iv && (iv.employerId === "admin" || iv.email === "ai-interview@findtern.ai")) {
+    if (iv && (iv.employerId === AI_EMPLOYER_ID || iv.email === AI_INTERVIEW_EMAIL)) {
       await db
         .update(schema.interviews)
         .set({

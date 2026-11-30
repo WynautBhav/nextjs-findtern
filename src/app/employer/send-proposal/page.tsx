@@ -1,4 +1,5 @@
 import { driveSourceFor } from "@/lib/college/campus-lock";
+import { isHiredProposal } from "@/lib/hire-status";
 import { calculateHireFees } from "@/lib/college/drive-pricing";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -188,7 +189,7 @@ export default async function SendProposal({
           const offer = parseOffer(row.offerDetails, row.currency);
           const st = offerState(row, offer);
           if (st.lapsed) continue;
-          const hired = row.status === "hired" || Boolean(row.hiredAt);
+          const hired = isHiredProposal(row);
           if (!existing || hired) existing = { id: row.id, label: st.label, hired, fullTime: Boolean(offer.fullTime) };
         }
         candidate = {

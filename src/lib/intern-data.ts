@@ -25,6 +25,7 @@ import { parseOffer } from "@/lib/offer";
 import { isHiredProposal } from "@/lib/hire-status";
 import { rawScore } from "@/lib/employer-candidates";
 import { openOrderProposalIds } from "@/lib/employer-payable";
+import { AI_INTERVIEW_EMAIL } from "./ai-employer.ts";
 
 /**
  * One read for every intern screen.
@@ -43,7 +44,7 @@ export type InternData = ReturnType<typeof loadInternData>;
 export { HIDDEN_COMPANY };
 
 /** The synthetic employer that owns AI interview rows, and what it is called. */
-export const AI_INTERVIEW_EMAIL = "ai-interview@findtern.ai";
+export { AI_INTERVIEW_EMAIL };
 export const AI_INTERVIEW_NAME = "AI Interview";
 
 // cache(): the intern layout and its page both call this; one render shares one read (Next "Fetching data": ORM calls).

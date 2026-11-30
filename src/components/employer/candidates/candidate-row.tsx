@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Check, Scale } from "lucide-react";
 
 import { PLAN_NAME, bandFor } from "@/lib/score";
+import { isHiredProposal } from "@/lib/hire-status";
 import { formatRate } from "@/lib/format";
 import { RATING_META, displayNameOf, type CandidateProfile } from "@/lib/employer-candidates";
 import type { Currency, Pricing } from "@/lib/employer-pricing";
@@ -131,10 +132,10 @@ export function CandidateRow({
               variant="primary"
               size="sm"
               // Starts with the visible word so voice control can say it (WCAG 2.5.3).
-              aria-label={`${proposal.status === "hired" ? "Placement" : "Proposal"}: ${proposalActionLabel(proposal)}`}
+              aria-label={`${isHiredProposal(proposal) ? "Placement" : "Proposal"}: ${proposalActionLabel(proposal)}`}
               className="rounded-full"
             >
-              {proposal.status === "hired" ? "Placement" : "Proposal"}
+              {isHiredProposal(proposal) ? "Placement" : "Proposal"}
             </ButtonLink>
           ) : projectId ? (
             <ShortlistToggle internId={c.id} projectId={projectId} shortlisted={shortlisted} size="sm" emphasis="primary" />

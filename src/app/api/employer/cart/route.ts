@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getDb, schema } from "@/lib/db";
+import { isActiveHire } from "@/lib/hire-status";
 import { requireMutation } from "@/lib/guards-mutation";
 import { assertProjectActionable } from "@/lib/projects/takedown-guard-server";
 import { poolInternIds } from "@/lib/employer-pool";
@@ -97,7 +98,7 @@ export async function POST(req: Request) {
         return NextResponse.json(
           {
             error:
-              existing.status === "hired"
+              isActiveHire(existing)
                 ? "You have already hired this candidate"
                 : "You already have an offer out to this candidate",
             proposalId: existing.id,

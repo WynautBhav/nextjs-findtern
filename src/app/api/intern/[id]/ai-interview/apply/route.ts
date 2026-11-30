@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
+import { AI_INTERVIEW_EMAIL as AI_EMAIL } from "@/lib/ai-employer";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { isInternPaid } from "@/lib/payments";
@@ -24,7 +25,6 @@ import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
  *      duplicate (INT-10). Staff re-open one from admin, not the candidate.
  */
 
-const AI_EMAIL = "ai-interview@findtern.ai";
 
 /**
  * The AI employer ids. The shared database already has the legacy row with

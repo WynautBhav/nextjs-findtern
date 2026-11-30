@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Clock, CreditCard, Eye, Hourglass, Pencil, RotateCcw, Search, Send, X, GraduationCap } from "lucide-react";
+import { isActiveHire } from "@/lib/hire-status";
 
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
@@ -180,7 +181,7 @@ export function ProposalsManager({ initialProposals }: { initialProposals: Propo
     return [
       { label: "View offer", href, icon: <Eye /> },
       ...(state.canEdit ? [{ label: "Edit offer", href: `${href}?edit=1`, icon: <Pencil /> }] : []),
-      ...(item.proposal.status === "hired" ? [{ label: "Timesheets", href: "/employer/timesheets", icon: <Clock /> }] : []),
+      ...(isActiveHire(item.proposal) ? [{ label: "Timesheets", href: "/employer/timesheets", icon: <Clock /> }] : []),
       ...(state.canWithdraw ? [{ label: "Withdraw offer", onSelect: () => { setErrorMsg(""); setWithdrawTarget(item); }, icon: <X />, destructive: true }] : []),
     ];
   }
@@ -351,7 +352,7 @@ export function ProposalsManager({ initialProposals }: { initialProposals: Propo
             const who = nameOf(item);
             // One colour per meaning on this list: Hired green, Waiting amber, To pay blue, Closed grey.
             // A verifying or expired offer is still status "accepted" but is not to pay: it keeps its own tone.
-            const chipTone = item.proposal.status === "hired" ? "paid" : state.canPay || (item.proposal.status === "accepted" && !state.verifying && state.expiredReason === null) ? "new" : state.tone;
+            const chipTone = isActiveHire(item.proposal) ? "paid" : state.canPay || (item.proposal.status === "accepted" && !state.verifying && state.expiredReason === null) ? "new" : state.tone;
             // A long label wraps inside its column instead of running into the price beside it.
             const pill = (
               <Pill tone={chipTone} className={cn("max-w-full text-left leading-snug", state.label.length > 24 ? "rounded-xl" : "whitespace-nowrap")}>

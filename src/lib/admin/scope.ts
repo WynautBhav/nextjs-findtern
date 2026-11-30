@@ -3,16 +3,16 @@ import { and, ne, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { aiStatusCase, type AiStatus } from "@/lib/admin/ai-interview-expiry";
 import { INR_PER_USD } from "@/lib/currency";
-import { HIRED_STATUSES } from "@/lib/hire-status";
+import { ACTIVE_HIRE_STATUS, HIRED_STATUSES } from "@/lib/hire-status";
 import { WON_STATUSES } from "@/lib/proposals";
+import { AI_EMPLOYER_ID as TEST_EMPLOYER_ID, AI_INTERVIEW_EMAIL } from "@/lib/ai-employer";
 
 /**
  * Shared filters for admin counts and lists, so every screen agrees.
  */
 
 /** The internal "admin" employer (legacy AI interviews) and the synthetic AI-interview employer. */
-export const TEST_EMPLOYER_ID = "admin";
-export const AI_INTERVIEW_EMAIL = "ai-interview@findtern.ai";
+export { TEST_EMPLOYER_ID, AI_INTERVIEW_EMAIL };
 
 export function isTestEmployer(e: { id?: string | null; companyEmail?: string | null }): boolean {
   return e.id === TEST_EMPLOYER_ID || (e.companyEmail ?? "").toLowerCase() === AI_INTERVIEW_EMAIL;
@@ -58,6 +58,11 @@ export { toInrMinor } from "./money";
 export function hiredWhere(t: string): SQL {
   const a = sql.identifier(t);
   return sql`(lower(${a}.status) IN (${sql.join(HIRED_STATUSES.map((s) => sql`${s}`), sql`, `)}) OR ${a}.hired_at IS NOT NULL)`;
+}
+
+/** SQL twin of `isActiveHire` (lib/hire-status) for a proposals table under alias `t`: working right now (status hired). */
+export function activeHireWhere(t: string): SQL {
+  return sql`lower(${sql.identifier(t)}.status) = ${ACTIVE_HIRE_STATUS}`;
 }
 
 /**

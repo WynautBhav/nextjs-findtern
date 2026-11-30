@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 
+import { HIRED_STATUSES } from "../hire-status.ts";
 import { timePassed } from "../interview-time-sql.ts";
 import { startBegunSql } from "../offer-start-sql.ts";
 
@@ -10,7 +11,7 @@ import { startBegunSql } from "../offer-start-sql.ts";
  */
 
 /** Stored statuses where the student said yes (internOfferKey: `processing` is an accepted offer whose payment is under way). */
-export const ACCEPTED_OFFER_STATUSES = ["accepted", "processing", "hired", "completed"] as const;
+export const ACCEPTED_OFFER_STATUSES = ["accepted", "processing", ...HIRED_STATUSES] as const;
 export const acceptedStatusesSql = (): SQL => sql.join(ACCEPTED_OFFER_STATUSES.map((s) => sql`${s}`), sql`, `);
 
 const col = (alias: string, c: string) => sql.raw(`${alias}.${c}`);
@@ -23,7 +24,8 @@ const col = (alias: string, c: string) => sql.raw(`${alias}.${c}`);
 export function offerUnpaidExpiredSql(alias: string, today: string): SQL {
   return sql`(${col(alias, "status")} = 'accepted' AND ${col(alias, "hired_at")} IS NULL AND ${startBegunSql(col(alias, "offer_details"), today)}
     AND NOT EXISTS (SELECT 1 FROM employer_payments ep WHERE ep.employer_id = ${col(alias, "employer_id")} AND ep.status = 'created'
-      AND ep.created_at >= (now() AT TIME ZONE 'UTC') - interval '30 minutes' AND ep.raw->'notes'->'proposalIds' ? ${col(alias, "id")}))`;
+      AND ep.created_at >= (now() AT TIME ZONE 'UTC') - interval '30 minutes'
+      AND EXISTS (SELECT 1 FROM employer_payment_proposals epp WHERE epp.payment_id = ep.id AND epp.proposal_id = ${col(alias, "id")})))`;
 }
 
 /** Unanswered and its start day has begun (IST), or already stored as a no-reply expiry: the intern's "lapsed". */

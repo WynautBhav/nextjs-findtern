@@ -7,6 +7,7 @@ import { formatSlotTime } from "@/lib/format";
 import { MEETING_MINUTES, SWEEPABLE_STATUSES, interviewExpiryNotices, interviewNoticeDedupeKey, worthNotice } from "@/lib/interview-lifecycle";
 import { timePassed } from "@/lib/interview-time-sql";
 import { notify } from "@/lib/notify";
+import { AI_INTERVIEW_EMAIL as AI_EMAIL } from "./ai-employer.ts";
 
 /**
  * Persists what every screen already shows (interview-lifecycle.ts): an interview still open (`pending`, `waiting`, `proposed`
@@ -24,7 +25,6 @@ import { notify } from "@/lib/notify";
 
 const MAX_ROWS = 500;
 const SYSTEM_ACTOR = "system";
-const AI_EMAIL = "ai-interview@findtern.ai";
 const OPEN = sql.join(SWEEPABLE_STATUSES.map((s) => sql`${s}`), sql`, `);
 const MINS = sql.raw(String(MEETING_MINUTES));
 

@@ -7,7 +7,7 @@ import { feePaidSql } from "@/lib/fee-paid-sql";
 import { getAiLinkExpiryDays } from "@/lib/platform-settings";
 import { searchAny } from "@/lib/admin/params";
 import { loadCompleteProfileIds } from "@/lib/admin/profile-state-load";
-import { aiInterviewAt, aiInterviewStatus, findternScoreSql } from "@/lib/admin/scope";
+import { aiInterviewAt, aiInterviewStatus, findternScoreSql, hiredWhere } from "@/lib/admin/scope";
 import { loadLedgerByIntern, loadPlacementDues, type PlacementDueRow } from "@/lib/admin/payout-list";
 import { activeAccountSql } from "@/lib/admin/account-views";
 import { maskTail } from "@/lib/admin/identity-mask";
@@ -50,8 +50,8 @@ export type InternRow = {
   bank?: { holder: string; account: string; ifsc: string; name: string; upi: string };
 };
 
-/** Hired = status "hired" or a hire timestamp (legacy rule, lib/hire-status). */
-const HIRED = sql`(lower(p.status) = 'hired' OR p.hired_at IS NOT NULL)`;
+/** Ever hired (lib/hire-status isHiredProposal). */
+const HIRED = hiredWhere("p");
 
 /** Course filter options: the distinct degrees stored on intern profiles. */
 export async function loadInternCourses() {

@@ -1,3 +1,4 @@
+import { HIRED_STATUSES } from "../hire-status.ts";
 import { meetOutcome } from "./meet-outcome.ts";
 /**
  * A drive's summary for the placement officer: how well it is going, where students drop out, which nudges worked,
@@ -76,7 +77,7 @@ const median = (xs: number[]): number | null => {
 const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 100) : 0);
 /** The student replied: yes or no to a call, or picked a slot (an interview that then ran or was missed). */
 const answered = (status: string) => status === "accepted" || status === "declined" || status === "completed" || status === "missed" || status === "unmarked";
-const offerAnswered = (o: SummaryOffer) => o.hired || ["accepted", "rejected", "processing", "hired", "completed"].includes(o.status);
+const offerAnswered = (o: SummaryOffer) => o.hired || ["accepted", "rejected", "processing", ...HIRED_STATUSES].includes(o.status);
 
 export function buildDriveSummary(input: {
   open: boolean;

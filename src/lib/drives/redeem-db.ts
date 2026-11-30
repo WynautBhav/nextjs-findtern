@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { PgClient } from "../db/pg-tx.ts";
+import { feePaidRawSql } from "../fee-paid-rule.ts";
 import { hashDriveCode } from "./code-derive.ts";
 import { redeemInTransaction, type RedeemResult, type RedeemTx } from "./redeem.ts";
 
@@ -100,8 +101,7 @@ export async function redeemDriveCode(
 
   // A student whose fee is already settled would burn a seat for nothing.
   const paid = await q(
-    `SELECT 1 WHERE EXISTS (SELECT 1 FROM intern_payments WHERE intern_id = $1 AND status = 'paid')
-       OR EXISTS (SELECT 1 FROM intern_onboarding WHERE user_id = $1 AND coalesce(extra_data->'payment'->>'isPaid', '') = 'true')`,
+    `SELECT 1 WHERE ${feePaidRawSql("$1")}`,
     [input.internId],
   );
   if (paid.rowCount > 0) throw new RedeemRefused(409, "Your profile is already activated.");

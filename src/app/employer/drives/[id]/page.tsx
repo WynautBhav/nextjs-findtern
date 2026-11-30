@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { requireRole } from "@/lib/auth";
+import { hiredWhere } from "@/lib/admin/scope";
 import { driveWindow } from "@/lib/college/access";
 import { audienceLabel } from "@/lib/college/labels";
 import { driveForEmployer, eligibleStudents } from "@/lib/college/scope";
@@ -95,7 +96,7 @@ export default async function EmployerDrivePage({ params }: { params: Promise<{ 
       .select({
         sent: sql<number>`count(*) FILTER (WHERE lower(btrim(${p.status})) <> 'draft')::int`,
         accepted: sql<number>`count(*) FILTER (WHERE lower(btrim(${p.status})) IN ('accepted', 'processing'))::int`,
-        hired: sql<number>`count(*) FILTER (WHERE ${p.hiredAt} IS NOT NULL OR lower(btrim(${p.status})) = 'hired')::int`,
+        hired: sql<number>`count(*) FILTER (WHERE ${hiredWhere("proposals")})::int`,
         fullTime: sql<number>`count(*) FILTER (WHERE jsonb_typeof(${p.offerDetails}->'fullTimeOffer') = 'object')::int`,
       })
       .from(p)

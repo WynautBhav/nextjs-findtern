@@ -3,6 +3,8 @@ import { acceptedLineCharge } from "../accepted-charge.ts";
 import { parseOffer } from "../offer.ts";
 import type { PerHireFeeSetting } from "../per-hire-fee.ts";
 import { isSettledStatus, orderRefunds, settledOrders } from "../refund-accounting.ts";
+import { isActiveHire } from "../hire-status.ts";
+import { orderProposalIds } from "../order-ids.ts";
 import { toInrMinor } from "./money.ts";
 import { addMonthsIso } from "./stipend-dues.ts";
 
@@ -86,16 +88,8 @@ function notesOf(raw: unknown): { ids: string[]; dueIds: string[]; firstMonthIds
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const order = (r.order && typeof r.order === "object" ? r.order : {}) as Record<string, unknown>;
   const n = (r.notes ?? order.notes ?? {}) as Record<string, unknown>;
-  let ids: unknown = n.proposalIds ?? n.proposal_ids ?? r.proposalIds ?? r.proposal_ids ?? [];
-  if (typeof ids === "string") {
-    try {
-      ids = JSON.parse(ids);
-    } catch {
-      ids = [];
-    }
-  }
   const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x ?? "").trim()).filter(Boolean) : []);
-  return { ids: list(ids), dueIds: list(n.dueProposalIds), firstMonthIds: list(n.firstMonthProposalIds), mode: String(n.paymentMode ?? "total").toLowerCase() };
+  return { ids: orderProposalIds(r), dueIds: list(n.dueProposalIds), firstMonthIds: list(n.firstMonthProposalIds), mode: String(n.paymentMode ?? "total").toLowerCase() };
 }
 
 const time = (d: Date | string | null | undefined) => {
@@ -176,7 +170,7 @@ export function companyLedger(
 
   const hires: HireLedger[] = [];
   for (const p of proposals) {
-    if (!["accepted", "processing", "hired"].includes(p.status)) continue;
+    if (!["accepted", "processing"].includes(p.status) && !isActiveHire(p)) continue;
     const offer = offers.get(p.id)!;
     const base = {
       proposalId: p.id,
@@ -207,7 +201,7 @@ export function companyLedger(
         monthsLeft: left,
         nextDueDate: left > 0 ? postpaidDueOn(postpaidAnchor(offer.startDate, p.hiredAt), base.months, monthsPaid + 1) : null,
       });
-    } else if (paidInFull.has(p.id) || (p.status === "hired" && monthsPaid === 0)) {
+    } else if (paidInFull.has(p.id) || (isActiveHire(p) && monthsPaid === 0)) {
       hires.push({ ...base, plan: "upfront", totalMinor: paidSoFar, paidMinor: paidSoFar, dueMinor: 0, monthsPaid: base.months, monthsLeft: 0, nextDueDate: null });
     } else if (monthsPaid > 0) {
       const left = Math.max(0, base.months - monthsPaid);

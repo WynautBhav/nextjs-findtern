@@ -1,3 +1,4 @@
+import { isActiveHire } from "../../lib/hire-status.ts";
 import type { ExpiryReason } from "../../lib/proposal-expiry.ts";
 
 /**
@@ -42,7 +43,7 @@ export function proposalBucket(status: string, lapsed: boolean, flags: BucketFla
     return flags.verifying ? "verifying" : "accepted";
   }
   if (s === "processing") return "accepted";
-  if (s === "hired") return "hired";
+  if (isActiveHire({ status: s })) return "hired";
   if (s === "rejected" || s === "withdrawn" || s === "expired") return "closed";
   return null;
 }

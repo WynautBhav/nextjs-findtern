@@ -1,3 +1,5 @@
+import { AI_EMPLOYER_ID } from "./ai-employer.ts";
+
 /**
  * One place that says what state an interview is in, so a meeting whose time has passed can never read "Scheduled".
  *
@@ -24,7 +26,6 @@ export const INVITE_EXPIRED_REASON = "Every offered time passed before one was p
 /** Statuses the sweep may turn into `expired`. Anything else is a decided interview and is never touched. */
 export const SWEEPABLE_STATUSES = ["pending", "waiting", "proposed", "scheduled"] as const;
 const INVITE_STATUSES = ["pending", "waiting", "proposed"];
-const AI_EMPLOYER_ID = "admin";
 
 type When = Date | string | null | undefined;
 

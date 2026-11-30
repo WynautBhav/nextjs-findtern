@@ -1,6 +1,7 @@
 import { billingPlanOf, engagementEndOn, orderNotes, postpaidAnchor, postpaidDueOn, postpaidMonthsPaid, postpaidNext, recordedFeeOf } from "./billing-plan.ts";
 import { recordedUpfrontDiscountOf } from "./upfront-discount.ts";
 import { acceptedLineCharge } from "./accepted-charge.ts";
+import { isActiveHire } from "./hire-status.ts";
 import { monthsOf, parseOffer } from "./offer.ts";
 import { settledOrders } from "./refund-accounting.ts";
 
@@ -61,7 +62,7 @@ export function monthlyDues(proposals: ProposalLike[], allPayments: PaymentLike[
   }
   const dues: Due[] = [];
   for (const p of proposals) {
-    if (p.status !== "hired") continue;
+    if (!isActiveHire(p)) continue;
     const plan = billingPlanOf(p.id, payments);
     const offer = (p.offerDetails ?? {}) as Record<string, unknown>;
     const months = monthsOf(offer.duration);

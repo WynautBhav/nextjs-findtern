@@ -1,3 +1,5 @@
+import { AI_EMPLOYER_ID } from "./ai-employer.ts";
+
 /**
  * The AI interview, as the candidate sees it.
  *
@@ -32,7 +34,7 @@ export type AiInterviewRow = {
 export type AiInterviewPhase = "apply" | "waiting" | "ready" | "completed" | "scored";
 
 /** The legacy AI employer id. The shared database has this row (email ai-interview@findtern.ai). */
-export const AI_EMPLOYER_ID = "admin";
+export { AI_EMPLOYER_ID };
 
 export function isAiInterview(row: { employerId: string }, aiEmployerIds: Iterable<string>): boolean {
   if (row.employerId === AI_EMPLOYER_ID) return true;

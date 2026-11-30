@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { schema } from "@/lib/db";
+import { isHiredProposal } from "@/lib/hire-status";
 import { grantCompletionBonus } from "@/lib/admin/ratings";
 import { bonusDueDate, completionBonusPlan, isEngagementComplete } from "@/lib/completion-bonus";
 import { isoDay, todayIst } from "@/lib/timesheet-days";
@@ -25,7 +26,7 @@ export type CompletionResult =
 export async function completeInternship(tx: Tx, proposalId: string, by: string | null, internId?: string): Promise<CompletionResult> {
   const [p] = await tx.select().from(schema.proposals).where(eq(schema.proposals.id, proposalId)).limit(1);
   if (!p || (internId && p.internId !== internId)) return { completed: false, reason: "not_found" };
-  if (p.status !== "hired" && !p.hiredAt) return { completed: false, reason: "not_hired" };
+  if (!isHiredProposal(p)) return { completed: false, reason: "not_hired" };
   if (p.completionBonusAt) return { completed: false, reason: "already" };
   const offer = parseOffer(p.offerDetails, p.currency);
   if (offer.fullTime) return { completed: false, reason: "full_time" };

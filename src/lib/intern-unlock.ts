@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { getDb } from "@/lib/db";
+import { legacyFeeFlagSql } from "@/lib/fee-paid-sql";
 import { AI_INTERVIEW_EMAIL } from "@/lib/admin/scope";
 import { lockEnabled, unlockReason, type UnlockFacts, type UnlockState } from "@/lib/intern-lock";
 
@@ -40,7 +41,7 @@ export async function internUnlockFacts(uid: string): Promise<UnlockFacts> {
       EXISTS (SELECT 1 FROM intern_payments WHERE intern_id = ${uid} AND status = 'paid') AS paid_row,
       EXISTS (
         SELECT 1 FROM intern_onboarding
-        WHERE user_id = ${uid} AND coalesce(extra_data->'payment'->>'isPaid', '') = 'true'
+        WHERE user_id = ${uid} AND ${legacyFeeFlagSql(sql`extra_data`)}
       ) AS legacy_paid,
       EXISTS (SELECT 1 FROM proposals WHERE intern_id = ${uid}) AS has_proposal,
       EXISTS (

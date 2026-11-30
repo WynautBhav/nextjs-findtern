@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, or } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
@@ -8,6 +8,7 @@ import { flattenParams } from "@/lib/admin/params";
 import { allows, EXPORT_PERMISSIONS } from "@/lib/admin/permissions";
 import { realEmployerId } from "@/lib/admin/scope";
 import { filterProposals, matchesSearch, parseIstDay, proposalTimezone } from "@/lib/admin/tracker";
+import { hiredProposalSql } from "@/lib/employer-visibility";
 import { formatIstStamp } from "@/lib/format";
 import { parseOffer } from "@/lib/offer";
 import { getSession } from "@/lib/auth";
@@ -53,8 +54,8 @@ export async function GET(req: Request) {
     .leftJoin(schema.users, eq(schema.users.id, schema.proposals.internId))
     .leftJoin(schema.employers, eq(schema.employers.id, schema.proposals.employerId))
     .leftJoin(schema.projects, eq(schema.projects.id, schema.proposals.projectId))
-    // Same hire rule as the analytics and the college views (lib/hire-status + completed): status hired/completed, or a hire date.
-    .where(and(or(inArray(schema.proposals.status, ["hired", "completed"]), isNotNull(schema.proposals.hiredAt)), realEmployerId(schema.proposals.employerId)))
+    // The one hire rule (lib/hire-status isHiredProposal): status hired/completed, or a hire date.
+    .where(and(hiredProposalSql(), realEmployerId(schema.proposals.employerId)))
     .orderBy(desc(schema.proposals.hiredAt), desc(schema.proposals.createdAt))
     .limit(10_000);
 

@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { getDb, schema } from "@/lib/db";
-import { inrMinorSql } from "@/lib/admin/scope";
+import { hiredWhere, inrMinorSql } from "@/lib/admin/scope";
 import { WAIVER_GATEWAY, waiverFlagOf } from "@/lib/full-waiver";
 import { orderProposalIds } from "@/lib/order-ids";
 import { searchAny } from "@/lib/admin/params";
@@ -253,7 +253,7 @@ export async function loadPlacementDues(internId?: string): Promise<PlacementDue
     .leftJoin(schema.projects, eq(schema.projects.id, schema.proposals.projectId))
     .where(
       and(
-        or(eq(schema.proposals.status, "hired"), sql`${schema.proposals.hiredAt} IS NOT NULL`),
+        hiredWhere("proposals"),
         internId ? eq(schema.proposals.internId, internId) : undefined,
       ),
     )

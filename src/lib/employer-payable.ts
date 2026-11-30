@@ -13,6 +13,7 @@ import { cache } from "react";
 import { and, desc, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 
 import { acceptedLineCharge } from "@/lib/accepted-charge";
+import { ACTIVE_HIRE_STATUS } from "@/lib/hire-status";
 import { fullTimeRate, hireFeeMinor, lineCharge, type LineCharge, type PayMode } from "@/lib/checkout";
 import { feeDisplay, type FeeDisplay } from "@/lib/fee-display";
 import { getDb, schema } from "@/lib/db";
@@ -229,7 +230,7 @@ export async function openProposalsWithDues(db: Db | Tx, employerId: string) {
     db
       .select()
       .from(schema.proposals)
-      .where(and(eq(schema.proposals.employerId, employerId), inArray(schema.proposals.status, ["accepted", "processing", "hired"])))
+      .where(and(eq(schema.proposals.employerId, employerId), inArray(schema.proposals.status, ["accepted", "processing", ACTIVE_HIRE_STATUS])))
       .orderBy(desc(schema.proposals.updatedAt)),
     db
       .select({ status: schema.employerPayments.status, raw: schema.employerPayments.raw, paidAt: schema.employerPayments.paidAt })

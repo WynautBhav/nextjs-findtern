@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { and, eq, inArray } from "drizzle-orm";
+import { isActiveHire } from "@/lib/hire-status";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -68,7 +69,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!placement || placement.employerId !== id) return NextResponse.json({ error: "Unknown placement" }, { status: 404 });
     const td = await assertProposalActionable(b.proposalId, id);
     if (!td.ok) return td.response;
-    if (placement.status !== "hired") return NextResponse.json({ error: "Full-time offers go to interns you've hired." }, { status: 409 });
+    if (!isActiveHire(placement)) return NextResponse.json({ error: "Full-time offers go to interns you've hired." }, { status: 409 });
     base = placement;
     // A PPO keeps the terms the internship was hired on: an intern sourced from a campus drive converts at the drive's 1%,
     // whenever it happens (after the drive ended or the company left). Read from the stored internship, never the request.

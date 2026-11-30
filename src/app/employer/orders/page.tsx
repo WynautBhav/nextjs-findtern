@@ -112,7 +112,7 @@ async function loadOrders(employerId: string) {
   );
 
   // Hired only: an accepted-but-unpaid offer is not a hire and its name stays masked.
-  const hiredInterns = [...new Set(proposalRows.filter((r) => r.proposal.status === "hired").map((r) => r.proposal.internId))];
+  const hiredInterns = [...new Set(proposalRows.filter((r) => isHiredProposal(r.proposal)).map((r) => r.proposal.internId))];
   // A hire keeps its Book meeting button (not on the Candidates list or shortlist any more); dimmed while a meeting is open.
   const openMeetings = hiredInterns.length
     ? await db
@@ -121,7 +121,7 @@ async function loadOrders(employerId: string) {
         .where(and(eq(schema.interviews.employerId, employerId), inArray(schema.interviews.internId, hiredInterns), inArray(schema.interviews.status, ["pending", "scheduled"])))
     : [];
   const hires: HireRow[] = proposalRows
-    .filter((r) => r.proposal.status === "hired")
+    .filter((r) => isHiredProposal(r.proposal))
     .map((r) => {
       const offer = parseOffer(r.proposal.offerDetails, r.proposal.currency);
       const ledger = placementLedger(r.proposal, paymentRows);

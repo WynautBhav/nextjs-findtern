@@ -5,7 +5,7 @@ import { getSession, loginRedirectFor } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { isNewestOnboarding } from "@/lib/onboarding-newest";
 import { getAiLinkExpiryDays } from "@/lib/platform-settings";
-import { aiInterviewStatus, findternScoreSql, realEmployerId } from "@/lib/admin/scope";
+import { aiInterviewStatus, findternScoreSql, hiredWhere, realEmployerId } from "@/lib/admin/scope";
 import type { SessionData } from "@/lib/security/session";
 import {
   canCollegeAdminSee,
@@ -172,7 +172,7 @@ async function loadMembers(collegeId: string, onlyUserId?: string): Promise<Coll
       -- Same rules as master-data.ts: a draft is no offer; a hire is a hire date or a hired/completed status (a finished internship still placed the student).
       (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = ${m.userId} AND pr.status <> 'draft' AND ${realEmployerId(sql`pr.employer_id`)}) AS proposals,
       (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = ${m.userId} AND ${offerWaitingSql('pr', today)} AND ${realEmployerId(sql`pr.employer_id`)}) AS offers_pending,
-      (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = ${m.userId} AND (pr.hired_at IS NOT NULL OR pr.status IN ('hired', 'completed')) AND ${realEmployerId(sql`pr.employer_id`)}) AS hired,
+      (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = ${m.userId} AND ${hiredWhere('pr')} AND ${realEmployerId(sql`pr.employer_id`)}) AS hired,
       (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = ${m.userId} AND pr.status <> 'draft' AND pr.created_at > (now() AT TIME ZONE 'UTC') - interval '24 hours' AND ${realEmployerId(sql`pr.employer_id`)}) AS offers_new,
       (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = ${m.userId} AND pr.hired_at > (now() AT TIME ZONE 'UTC') - interval '24 hours' AND ${realEmployerId(sql`pr.employer_id`)}) AS hired_new,
       (SELECT count(*) FROM ${schema.collegeDriveMeetings} dm JOIN ${schema.collegeDrives} dr ON dr.id = dm.drive_id

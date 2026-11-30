@@ -9,6 +9,7 @@
     "db:reset": "npm run db:seed",
     "db:verify": "DATABASE_URL=postgresql://findtern:findtern_dev@localhost:5432/findtern SESSION_SECRET=verify-only-secret-at-least-32-characters node --experimental-strip-types scripts/db-verify.ts",
     "db:migrate": "node --experimental-strip-types scripts/migrate.ts",
+    "db:health": "node --experimental-strip-types scripts/db-health.ts",
     "db:pull-live": "bash scripts/pull-live.sh",
     "db:make-admin": "node --experimental-strip-types scripts/make-admin.ts",
     "db:studio": "DATABASE_URL=postgresql://findtern:findtern_dev@localhost:5432/findtern drizzle-kit studio",

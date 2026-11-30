@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 
-import { realEmployerId } from "@/lib/admin/scope";
+import { hiredWhere, realEmployerId } from "@/lib/admin/scope";
 import { getDb, schema } from "@/lib/db";
 import { todayIst } from "@/lib/offer";
 import { isNewestOnboarding } from "@/lib/onboarding-newest";
@@ -68,10 +68,10 @@ export async function masterRowsForCollege(ctx: CollegeContext): Promise<MasterR
         (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND pr.status = 'rejected' AND ${realEmployerId(sql`pr.employer_id`)}) AS offers_rejected,
         (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND ${offerLapsedSql('pr', today)} AND ${realEmployerId(sql`pr.employer_id`)}) AS offers_lapsed,
         (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND ${offerOpenSql('pr', today)} AND ${realEmployerId(sql`pr.employer_id`)}) AS offers_open,
-        (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND (pr.hired_at IS NOT NULL OR pr.status IN ('hired', 'completed')) AND ${realEmployerId(sql`pr.employer_id`)}) AS hired,
+        (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND ${hiredWhere('pr')} AND ${realEmployerId(sql`pr.employer_id`)}) AS hired,
         (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND pr.status NOT IN ('draft', 'withdrawn')
           AND jsonb_typeof(pr.offer_details->'fullTimeOffer') = 'object' AND ${realEmployerId(sql`pr.employer_id`)}) AS ppo,
-        (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND (pr.hired_at IS NOT NULL OR pr.status IN ('hired', 'completed'))
+        (SELECT count(*) FROM ${schema.proposals} pr WHERE pr.intern_id = u.id AND ${hiredWhere('pr')}
           AND jsonb_typeof(pr.offer_details->'fullTimeOffer') IS DISTINCT FROM 'object' AND ${realEmployerId(sql`pr.employer_id`)}) AS internship,
         (SELECT count(*) FILTER (WHERE NOT (pr.offer_details->'fullTimeOffer') ? 'baseProposalId') FROM ${schema.proposals} pr WHERE pr.intern_id = u.id
           AND pr.status IN (${acceptedStatusesSql()}) AND jsonb_typeof(pr.offer_details->'fullTimeOffer') = 'object' AND ${realEmployerId(sql`pr.employer_id`)}) AS ppo_direct,

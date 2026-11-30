@@ -1,11 +1,12 @@
 // The drive's Employers panel: who came, who did not, and what each company did. Pure, so node:test runs it.
 // Relative imports only.
 
+import { HIRED_STATUSES } from "../hire-status.ts";
 import { isOnline } from "../presence-logic.ts";
 import { matchInvites, type CameEmployer, type Invite } from "./drive-board.ts";
 import { ago } from "./labels.ts";
 
-const HIRED = new Set(["hired", "completed"]);
+const HIRED = new Set<string>(HIRED_STATUSES);
 
 /** One employer's counts inside the drive. */
 export type EmployerCounts = { meetings: number; offers: number; hires: number };

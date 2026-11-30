@@ -1,5 +1,6 @@
 import { engagementPeriods } from "./employer-timesheets.ts";
 import { isRealDay } from "./offer.ts";
+import { orderProposalIds } from "./order-ids.ts";
 
 /**
  * How an internship hire is billed: the ONE place that reads an employer
@@ -42,7 +43,7 @@ export function orderNotes(raw: unknown): { ids: string[]; dueIds: string[]; fir
   const r = obj(raw);
   const n = obj(r.notes ?? obj(r.order).notes);
   return {
-    ids: list(n.proposalIds ?? n.proposal_ids ?? r.proposalIds ?? r.proposal_ids),
+    ids: orderProposalIds(r),
     dueIds: list(n.dueProposalIds),
     firstMonthIds: list(n.firstMonthProposalIds),
     mode: String(n.paymentMode ?? n.payment_mode ?? "").trim().toLowerCase(),

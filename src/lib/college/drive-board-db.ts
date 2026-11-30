@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, lte, ne, sql, type AnyColumn } from "drizzle-orm";
 
 import { realEmployerId } from "@/lib/admin/scope";
+import { acceptedStatusesSql } from "./count-rules";
 import { getDb, schema } from "@/lib/db";
 import { todayIst } from "@/lib/offer";
 import { startBegunSql } from "@/lib/offer-start-sql";
@@ -102,7 +103,7 @@ export async function loadDrivePool(drive: Drive, studentIds: string[], now = Da
             answeredAt: sql<string | null>`coalesce(
               nullif(${p.offerDetails}->>'acceptedAt', '')::timestamptz,
               nullif(${p.offerDetails}->>'declinedAt', '')::timestamptz,
-              CASE WHEN ${p.status} IN ('accepted', 'rejected', 'processing', 'hired', 'completed') THEN ${p.updatedAt} AT TIME ZONE 'UTC' END)`,
+              CASE WHEN ${p.status} IN ('rejected', ${acceptedStatusesSql()}) THEN ${p.updatedAt} AT TIME ZONE 'UTC' END)`,
           })
           .from(p)
           .where(and(inArray(p.internId, ids), inArray(p.employerId, employerIds), gte(p.createdAt, drive.startsAt), lte(p.createdAt, end), ne(p.status, "draft"), realEmployerId(p.employerId)))

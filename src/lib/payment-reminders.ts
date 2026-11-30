@@ -1,5 +1,6 @@
 import { billingPlanOf, istDay, PAY_WINDOW_DAYS, postpaidAnchor, postpaidDueOn, postpaidMonthsPaid, type PlanOrder } from "./billing-plan.ts";
 import { acceptedLineCharge } from "./accepted-charge.ts";
+import { isActiveHire } from "./hire-status.ts";
 import { emails } from "./emails.ts";
 import { formatDate, formatMoney } from "./format.ts";
 import { monthsOf, parseOffer } from "./offer.ts";
@@ -38,7 +39,7 @@ export function reminderDue(
   sent: ReadonlySet<string>,
   todayIst: string,
 ): Reminder | null {
-  if (hire.status !== "hired" || billingPlanOf(hire.id, orders) !== "postpaid") return null;
+  if (!isActiveHire(hire) || billingPlanOf(hire.id, orders) !== "postpaid") return null;
   const offer = parseOffer(hire.offerDetails, hire.currency);
   const months = monthsOf(offer.duration);
   const k = postpaidMonthsPaid(hire.id, orders) + 1;

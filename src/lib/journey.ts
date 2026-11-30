@@ -1,5 +1,6 @@
 import { formatDate, formatMoney, shortDate } from "./format.ts";
 import { sheetHours } from "./employer-timesheets.ts";
+import { isHiredProposal } from "./hire-status.ts";
 import { feedbackForIntern } from "./interview-feedback.ts";
 import { draftFromRecord, MIN_SKILLS } from "./onboarding.ts";
 import { formatPeriodDays } from "./timesheet-days.ts";
@@ -253,7 +254,7 @@ export function buildThread(src: ProofSource, now: Date = new Date()): ThreadNod
         href: `/intern/proposals/${p.id}`,
         action: "Read the offer",
       });
-    } else if (p.hiredAt || p.status === "hired") {
+    } else if (isHiredProposal(p)) {
       nodes.push({
         id: `p-accepted-${p.id}`,
         kind: "proposal",

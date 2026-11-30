@@ -1,9 +1,10 @@
 import { and, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 
+import { AI_EMPLOYER_ID, AI_INTERVIEW_EMAIL } from "@/lib/ai-employer";
 import { dbPoolBusy, getDb, schema } from "@/lib/db";
 import { SCHEDULER_BUSY_RETRIES, SCHEDULER_BUSY_RETRY_MS, inProcessSchedulersAllowed, schedulerStartDelayMs } from "@/lib/db/pool-config";
 import { readSkills, scoreOf } from "@/lib/employer-candidates";
-import { activeProject } from "@/lib/admin/scope";
+import { activeHireWhere, activeProject } from "@/lib/admin/scope";
 import { notify } from "@/lib/notify";
 import { sendPaymentReminders } from "@/lib/payment-reminders-job";
 import { hasFeedbackText } from "@/lib/interview-feedback";
@@ -75,7 +76,7 @@ function weekKey(d: Date) {
 /* ── Interview reminders: 24h, 12h and 1h before, both parties ───────── */
 
 const REMINDER_HOURS = [24, 12, 1] as const;
-const AI_EMPLOYER_EMAIL = "ai-interview@findtern.ai";
+const AI_EMPLOYER_EMAIL = AI_INTERVIEW_EMAIL;
 
 export async function interviewReminders() {
   const db = getDb();
@@ -100,7 +101,7 @@ export async function interviewReminders() {
   for (const { i, email } of rows) {
     // AI interviews are run by Findtern, not an employer (legacy
     // interviewReminderScheduler.ts skips employerId "admin").
-    if (i.employerId === "admin" || email === AI_EMPLOYER_EMAIL) continue;
+    if (i.employerId === AI_EMPLOYER_ID || email === AI_EMPLOYER_EMAIL) continue;
     // No slot picked yet: the first slot that exists (legacy
     // interviewReminderScheduler.ts:5), not blindly slot 1.
     const slots = [i.slot1, i.slot2, i.slot3];
@@ -259,7 +260,7 @@ async function weeklyHireTip(now: Date) {
       and(
         // The tip tells the employer to approve timesheets or hire full-time: both are blocked on a taken-down project.
         isNull(schema.projects.takenDownAt),
-        eq(schema.proposals.status, "hired"),
+        activeHireWhere("proposals"),
         eq(schema.employers.isActive, true),
         eq(schema.employers.onboardingCompleted, true),
       ),
@@ -409,7 +410,7 @@ async function feedbackRequests(now: Date) {
       ),
     );
   for (const i of rows) {
-    if (i.employerId === "admin" || i.email === "ai-interview@findtern.ai") continue;
+    if (i.employerId === AI_EMPLOYER_ID || i.email === AI_INTERVIEW_EMAIL) continue;
     if (hasFeedbackText(i.notes)) continue; // already given
     await notify({
       to: { type: "employer", id: i.employerId },

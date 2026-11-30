@@ -129,7 +129,10 @@ async function openOrder(
         : !open.some((p) => p.id === l.id && (p.status === "accepted" || p.status === "processing")),
     );
     if (alreadyPaid) return { error: "This was already paid. Refresh the page to see it under Orders." };
-    await tx.insert(schema.employerPayments).values(row);
+    const [payment] = await tx.insert(schema.employerPayments).values(row).returning({ id: schema.employerPayments.id });
+    // Which offers this order covers, as rows the database can check (migration 0061); the notes keep the gateway's copy.
+    const covered = [...new Set(orderProposalIds(row.raw))];
+    if (covered.length) await tx.insert(schema.employerPaymentProposals).values(covered.map((proposalId) => ({ paymentId: payment.id, proposalId }))).onConflictDoNothing();
     return null;
   });
 }

@@ -40,10 +40,16 @@ let seq = 0;
 async function stuckRefund({ gatewayRefundId, minutesOld = 120, amount = 250000, label, entity, entityAmount, byReceipt = false }) {
   const n = ++seq;
   const payId = `pay_e2e${RUN}${n}`;
+  // The payment belongs to a real student row: the database refuses a payment for nobody (foreign keys, migration 0061).
+  const internId = `e2e-money-${RUN}-${n}`;
+  await rows(
+    `INSERT INTO users (id, first_name, last_name, email, phone_number, password, role) VALUES ($1,'E2E','Money',$2,$3,'!no-login','intern')`,
+    [internId, `${internId}@e2e.findtern.test`, `9${String(Date.now() + n).slice(-9)}`],
+  );
   const [pay] = await rows(
     `INSERT INTO intern_payments (intern_id, gateway, order_id, payment_id, amount_minor, status, paid_at)
      VALUES ($1,'razorpay',$2,$3,$4,'paid', now() - interval '3 days') RETURNING id`,
-    [`e2e-money-${RUN}-${n}`, `order_e2e${RUN}${n}`, payId, amount],
+    [internId, `order_e2e${RUN}${n}`, payId, amount],
   );
   const key = `refund:${pay.id}:1`;
   // The entity Razorpay would hold for it: same payment id, same amount (unless a test says otherwise), receipt = the key.
@@ -66,6 +72,9 @@ before(async () => {
 });
 after(async () => {
   await rows(`DELETE FROM email_outbox WHERE campaign_id = $1`, [`e2e-money-${RUN}`]);
+  await rows(`DELETE FROM payment_refunds WHERE intern_payment_id IN (SELECT id FROM intern_payments WHERE intern_id LIKE $1)`, [`e2e-money-${RUN}-%`]);
+  await rows(`DELETE FROM intern_payments WHERE intern_id LIKE $1`, [`e2e-money-${RUN}-%`]);
+  await rows(`DELETE FROM users WHERE id LIKE $1`, [`e2e-money-${RUN}-%`]);
   await closeDb();
 });
 

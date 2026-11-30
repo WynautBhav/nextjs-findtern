@@ -8,7 +8,8 @@
  * - Statements are made idempotent (IF NOT EXISTS) so a half-applied file can
  *   be re-run.
  * - scripts/legacy-backfill.sql runs last on every invocation; it only fixes
- *   legacy rows and is idempotent.
+ *   legacy rows and is idempotent. Then scripts/integrity-ensure.sql adds any
+ *   integrity constraint still missing (each step guarded, never an error).
  *
  * On Vercel it only runs for production builds (or MIGRATE_ALLOW=1); see
  * scripts/migrate-gate.ts. Elsewhere (local, CI, staging workflows) it always runs.
@@ -24,6 +25,8 @@ import { migrateDecision } from "./migrate-gate.ts";
 
 const DIR = join(process.cwd(), "drizzle");
 const BACKFILL = join(process.cwd(), "scripts", "legacy-backfill.sql");
+// Integrity constraints (src/lib/db/integrity.ts): any still missing are added and any NOT VALID validated, every run.
+const INTEGRITY = join(process.cwd(), "scripts", "integrity-ensure.sql");
 
 export function idempotent(stmt: string): string {
   return stmt
@@ -103,6 +106,12 @@ async function main() {
     if (existsSync(BACKFILL)) {
       process.stdout.write("legacy backfill … ");
       await client.query(readFileSync(BACKFILL, "utf8"));
+      console.log("ok");
+    }
+
+    if (existsSync(INTEGRITY)) {
+      process.stdout.write("integrity constraints … ");
+      await client.query(readFileSync(INTEGRITY, "utf8"));
       console.log("ok");
     }
   } finally {

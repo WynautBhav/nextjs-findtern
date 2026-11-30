@@ -7,6 +7,7 @@
 
 import { interviewLifecycle, MEETING_MINUTES } from "./interview-lifecycle.ts";
 import { MAX_DAYS_AHEAD } from "./offer.ts";
+import { AI_EMPLOYER_ID } from "./ai-employer.ts";
 
 export { MEETING_MINUTES };
 
@@ -49,7 +50,6 @@ export const JOIN_EARLY_MINUTES = 15;
  */
 export const NO_SHOW_RULE_FROM = Date.parse("2026-11-14T00:00:00Z");
 /** The AI interviewer's employer id (src/lib/ai-interview.ts); kept here so this file stays alias-free. */
-const AI_EMPLOYER_ID = "admin";
 
 function toTime(value: Date | string | null | undefined): number | null {
   if (!value) return null;

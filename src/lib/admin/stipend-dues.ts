@@ -2,6 +2,7 @@ import { internStipendInrMinor, parseOffer, stipendEligible, type Offer } from "
 import { isHiredProposal } from "../hire-status.ts";
 import { toInrMinor } from "./money.ts";
 import { formatMoney } from "../format.ts";
+import { orderProposalIds } from "../order-ids.ts";
 import { billingPlanOf, postpaidAnchor, postpaidDueOn, postpaidMonthsPaid, stipendMonthDates, type BillingPlan } from "../billing-plan.ts";
 
 /**
@@ -177,7 +178,7 @@ export function orderIdsOf(raw: unknown): { ids: string[]; dueIds: string[]; mod
     }
     return s.split(",").map((x) => x.trim()).filter(Boolean);
   };
-  const ids = list(notes.proposalIds ?? notes.proposal_ids ?? r.proposalIds ?? notes.proposalId ?? notes.proposal_id);
+  const ids = orderProposalIds(r);
   return {
     ids,
     dueIds: list(notes.dueProposalIds),

@@ -13,3 +13,15 @@ export const HIRED_STATUSES = ["hired", "completed"] as const;
 export function isHiredProposal(p: { status?: string | null; hiredAt?: Date | string | null }): boolean {
   return (HIRED_STATUSES as readonly string[]).includes((p.status ?? "").toLowerCase()) || Boolean(p.hiredAt);
 }
+
+/**
+ * Working right now under this placement: status "hired" (paid, not yet finished). Not "completed" (the internship
+ * ended) and not a row with only a hire date. Use it for things that only apply while the hire runs (timesheets, stipend
+ * dues and reminders, payroll, a full-time offer to "an intern you hired"); count hires with `isHiredProposal`.
+ * SQL twin: `activeHireWhere` (admin/scope.ts).
+ */
+export const ACTIVE_HIRE_STATUS = "hired";
+
+export function isActiveHire(p: { status?: string | null }): boolean {
+  return (p.status ?? "").toLowerCase() === ACTIVE_HIRE_STATUS;
+}

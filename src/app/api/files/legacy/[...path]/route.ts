@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
 import { hasAnyPermission } from "@/lib/security/guards";
+import { hiredWhere } from "@/lib/admin/scope";
 import { getDb } from "@/lib/db";
 import { legacyContentType, legacyPath, readLegacy } from "@/lib/security/store";
 
@@ -74,7 +75,7 @@ async function canRead(path: string, folder: string | null): Promise<true | stri
       : await db.execute(sql`
           SELECT 1 FROM proposals WHERE employer_id = ${uid} AND offer_details::text LIKE ${like}
           UNION ALL SELECT 1 FROM intern_document WHERE profile_photo_name = ${name}
-            AND (${Boolean(session.impersonator)} OR user_id IN (SELECT intern_id FROM proposals WHERE employer_id = ${uid} AND (status = 'hired' OR hired_at IS NOT NULL)))
+            AND (${Boolean(session.impersonator)} OR user_id IN (SELECT intern_id FROM proposals WHERE employer_id = ${uid} AND ${hiredWhere("proposals")}))
           LIMIT 1`);
   return owned.rows.length ? true : "Forbidden";
 }

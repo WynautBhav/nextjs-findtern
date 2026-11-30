@@ -2,10 +2,10 @@ import { and, eq, inArray, notInArray } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { aiInviteHoldsSkills, DONE_STATUSES, hasAssessmentRating } from "@/lib/skills-lock-rules";
+import { AI_INTERVIEW_EMAIL as AI_EMAIL } from "./ai-employer.ts";
 
 export { sameSkills } from "@/lib/skills-lock-rules";
 
-const AI_EMAIL = "ai-interview@findtern.ai";
 
 /**
  * Whether an intern's skills are frozen.

@@ -5,8 +5,8 @@ import { notify } from "@/lib/notify";
 
 import { aiInterviewToClose, firstLiveScore, releasePendingResult } from "./ratings";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
+import { AI_INTERVIEW_EMAIL as AI_EMAIL } from "../ai-employer.ts";
 
-const AI_EMAIL = "ai-interview@findtern.ai";
 
 /**
  * What legacy did the moment an intern's score went live: tell them once

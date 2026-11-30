@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, boolean, integer, numeric, timestamp, jsonb, uniqueIndex, index, check } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, boolean, integer, numeric, timestamp, jsonb, uniqueIndex, index, check, primaryKey } from "drizzle-orm/pg-core";
 // --------------------------------------------------
 // User (Intern) Schema
 // --------------------------------------------------
@@ -786,6 +786,19 @@ export const employerPayments = pgTable("employer_payments", {
 }));
 
 export type EmployerPayment = typeof employerPayments.$inferSelect;
+
+/**
+ * Which offers an employer payment covers (migration 0061). Written with the order in the same transaction; the
+ * `raw.notes.proposalIds` list stays as the gateway's copy. Foreign keys to both sides (src/lib/db/integrity.ts).
+ */
+export const employerPaymentProposals = pgTable("employer_payment_proposals", {
+  paymentId: varchar("payment_id").notNull(),
+  proposalId: varchar("proposal_id").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.paymentId, t.proposalId] }),
+  proposalIdx: index("employer_payment_proposals_proposal_idx").on(t.proposalId),
+}));
 
 /**
  * One running invoice serial per Indian financial year (April-March), shared

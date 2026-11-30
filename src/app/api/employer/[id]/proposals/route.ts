@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { isCodeVerifiedMembership } from "@/lib/intern-account";
 import { after, NextResponse } from "next/server";
 
-import { isHiredProposal } from "@/lib/hire-status";
+import { HIRED_STATUSES, isHiredProposal } from "@/lib/hire-status";
 import { z } from "zod";
 
 import { startDateFormat } from "@/components/employer/start-date-model";
@@ -229,7 +229,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       and(
         eq(schema.proposals.employerId, id),
         eq(schema.proposals.internId, b.internId),
-        inArray(schema.proposals.status, [...LIVE, "hired"]),
+        inArray(schema.proposals.status, [...LIVE, ...HIRED_STATUSES]),
       ),
     );
   if (openOffers.some((o) => parseOffer(o.offerDetails, o.currency).fullTime)) {
@@ -316,7 +316,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           and(
             eq(schema.proposals.employerId, id),
             eq(schema.proposals.internId, b.internId),
-            inArray(schema.proposals.status, [...LIVE, "hired"]),
+            inArray(schema.proposals.status, [...LIVE, ...HIRED_STATUSES]),
           ),
         ),
     );

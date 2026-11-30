@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { isActiveHire, isHiredProposal } from "@/lib/hire-status";
 import { Clock } from "lucide-react";
 
 import { getDb, schema } from "@/lib/db";
@@ -206,7 +207,7 @@ export default async function EmployerProposalDetail({
   const score = offerScore(raw) ?? 0;
   // The hiring fee as it is charged now: the offer's amount if its band is switched on, else none. A hire
   // already made keeps the fee it paid (the stored one), so the setting never rewrites a settled order.
-  const shownFeeMinor = proposal.status === "hired" ? offer.perHireMinor : hireFeeMinor(offer, { feeSetting: await getPerHireFeeSetting(), bandScore: score });
+  const shownFeeMinor = isHiredProposal(proposal) ? offer.perHireMinor : hireFeeMinor(offer, { feeSetting: await getPerHireFeeSetting(), bandScore: score });
   // Struck-through "(FREE)" only on an offer still to be paid, where billing re-decides the fee from the live
   // setting (shownFeeMinor is that same figure). A settled hire or a closed offer shows what was charged, or nothing.
   const feeStillToPay = ["draft", "sent", "interview_scheduled", "accepted", "processing"].includes(proposal.status);
@@ -258,7 +259,7 @@ export default async function EmployerProposalDetail({
   );
   const profileHref = `/employer/intern/${encodeURIComponent(proposal.internId)}`;
 
-  const hasActions = state.canWithdraw || state.canEdit || proposal.status === "hired";
+  const hasActions = state.canWithdraw || state.canEdit || isActiveHire(proposal);
   const actionsBody = (
     <>
       {state.canEdit && ft ? (
@@ -326,7 +327,7 @@ export default async function EmployerProposalDetail({
         canPay={false}
         canWithdraw={state.canWithdraw}
       />
-      {proposal.status === "hired" && !ft ? (
+      {isActiveHire(proposal) && !ft ? (
         <Link href="/employer/timesheets" className={buttonClass({ variant: "outline", block: true })}>
           <Clock className="size-4" aria-hidden />
           Timesheets
@@ -376,7 +377,7 @@ export default async function EmployerProposalDetail({
             }
           : null
       }
-      actions={hasActions ? { heading: proposal.status === "hired" ? "Hire" : state.expiredReason ? "Close this offer" : "Change this offer", body: actionsBody } : null}
+      actions={hasActions ? { heading: isActiveHire(proposal) ? "Hire" : state.expiredReason ? "Close this offer" : "Change this offer", body: actionsBody } : null}
     />
   );
 }

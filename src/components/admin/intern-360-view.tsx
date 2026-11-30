@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Download, Eye, EyeOff, File as FileIcon, FileText, Link2, Loader2, Mail, Phone, Video } from "lucide-react";
 
 import { approvalOf } from "@/lib/approval-status";
+import { isHiredProposal } from "@/lib/hire-status";
 import { csrfFetch } from "@/lib/client-fetch";
 import { toInrMinor } from "@/lib/admin/money";
 import { formatDate, formatMoney, formatSlotTime, shortDate } from "@/lib/format";
@@ -160,7 +161,7 @@ export function Intern360View({
     })
     .reduce((sum, p) => sum + toInrMinor(p.amountMinor, p.currency), 0);
   const owedTotalMinor = owedMinor(dues, unlinkedPendingMinor);
-  const hiredCount = proposals.filter((p) => p.status === "hired" || p.hiredAt).length;
+  const hiredCount = proposals.filter(isHiredProposal).length;
   const scheduledCount = interviews.filter((i) => interviewLifecycle(i).state === "upcoming" || interviewLifecycle(i).state === "live").length;
 
   const company = (id: string | null | undefined) => (id && employerNames[id]) || null;
@@ -378,7 +379,7 @@ export function Intern360View({
                             <Eye className="size-4" aria-hidden />
                             View offer
                           </button>
-                          {canWrite && (p.status === "hired" || p.hiredAt) ? (
+                          {canWrite && isHiredProposal(p) ? (
                             <CompletionBonusButton
                               internId={user.id}
                               proposalId={p.id}
@@ -404,7 +405,7 @@ export function Intern360View({
                 internId={user.id}
                 payouts={payouts}
                 placements={proposals
-                  .filter((p) => p.status === "hired" || p.hiredAt)
+                  .filter(isHiredProposal)
                   .map((p) => ({
                     id: p.id,
                     employerId: p.employerId ?? "",

@@ -1,5 +1,6 @@
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
+import { hiredWhere } from "@/lib/admin/scope";
 import { getDb, schema } from "@/lib/db";
 import { isPayrollFullTime, parseOffer } from "@/lib/offer";
 import { realJoiningDay } from "@/lib/intern-offer-view";
@@ -28,7 +29,7 @@ export async function loadPayrollPlacements(seller: InvoiceSeller & { wire?: Inv
     .innerJoin(schema.employers, eq(schema.employers.id, pr.employerId))
     .leftJoin(schema.users, eq(schema.users.id, pr.internId))
     .leftJoin(schema.projects, eq(schema.projects.id, pr.projectId))
-    .where(and(eq(pr.currency, "USD"), or(eq(pr.status, "hired"), sql`${pr.hiredAt} is not null`), sql`${pr.offerDetails}->'fullTimeOffer' is not null`))
+    .where(and(eq(pr.currency, "USD"), hiredWhere("proposals"), sql`${pr.offerDetails}->'fullTimeOffer' is not null`))
     .orderBy(asc(schema.employers.companyName), asc(pr.hiredAt));
 
   const placements = rows.filter((r) => isPayrollFullTime(parseOffer(r.proposal.offerDetails, r.proposal.currency)));

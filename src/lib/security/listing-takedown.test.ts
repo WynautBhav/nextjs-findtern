@@ -60,12 +60,12 @@ function deleteHandler(): string {
 test("employer cannot delete a taken-down listing (would undo the takedown)", () => {
   const del = deleteHandler();
   const at = del.indexOf("if (project.takenDownAt)");
-  assert.ok(at > 0 && at < del.indexOf("db.delete("), "takedown check runs before any delete");
+  assert.ok(at > 0 && at < del.search(/\b(db|tx)\.delete\(/), "takedown check runs before any delete");
   assert.match(del.slice(at, at + 200), /Findtern took this listing down\. Contact support\.[\s\S]*status: 409/);
 });
 
 test("deleting a project also deletes interns' saves of it", () => {
-  assert.match(deleteHandler(), /db\.delete\(schema\.internSavedProjects\)\.where\(eq\(schema\.internSavedProjects\.projectId, id\)\)/);
+  assert.match(deleteHandler(), /\b(db|tx)\.delete\(schema\.internSavedProjects\)\.where\(eq\(schema\.internSavedProjects\.projectId, id\)\)/);
 });
 
 test("closing a taken-down listing is not blocked by the keep-one-active rule", () => {

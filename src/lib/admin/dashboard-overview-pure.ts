@@ -1,3 +1,4 @@
+import { HIRED_STATUSES } from "../hire-status.ts";
 import { formatIst, formatMoney, shortDate, shortDateTime } from "../format.ts";
 import { parseOffer } from "../offer.ts";
 import { fullName } from "./dashboard-queues-pure.ts";
@@ -444,7 +445,7 @@ export const BAND_STAGES = [
   { key: "interview", label: "Interview", statuses: ["interview_scheduled"] },
   { key: "accepted", label: "Accepted", statuses: ["accepted"] },
   { key: "processing", label: "Processing", statuses: ["processing"] },
-  { key: "hired", label: "Hired", statuses: ["hired"] },
+  { key: "hired", label: "Hired", statuses: HIRED_STATUSES },
 ] as const;
 
 export type BandStageKey = (typeof BAND_STAGES)[number]["key"];

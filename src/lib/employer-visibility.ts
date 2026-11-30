@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 
+import { hiredWhere } from "./admin/scope";
 import { getSession } from "./auth";
 import { getDb } from "./db";
 import { interviews, proposals, users } from "./db/schema";
@@ -90,7 +91,7 @@ export function heldElsewhereSql(employerId: string, now: Date = new Date()): SQ
     (hp.hired_at IS NULL AND hp.status = 'processing')
     OR (hp.hired_at IS NULL AND hp.status = 'accepted' AND NOT (${looseDay} AND left(${sd}, 10) <= ${today})
         AND NOT ${fullTimeUnpaidDueSql(sql.raw("hp.offer_details"), sql.raw("hp.updated_at"), fullTimeUnpaidCutoff(now))})
-    OR ((hp.status = 'hired' OR hp.hired_at IS NOT NULL) AND hp.ended_at IS NULL AND ${running}))))`;
+    OR (${hiredWhere("hp")} AND hp.ended_at IS NULL AND ${running}))))`;
 }
 
 /** Of `internIds`, the ones this employer has really hired (same rule as `notHiredByEmployerSql`). */

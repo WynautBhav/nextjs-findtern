@@ -6,6 +6,7 @@ import { forgetAccountStatus } from "@/lib/account-status";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { rowSnapshot } from "@/lib/admin/audit-snapshots";
 import { getDb, schema } from "@/lib/db";
+import { isForeignKeyViolation } from "@/lib/db/integrity";
 import { requireMutation } from "@/lib/guards-mutation";
 import { revalidatePublicRoles } from "@/lib/projects/revalidate-public";
 import { notify } from "@/lib/notify";
@@ -117,17 +118,23 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   // account: reset links, sign-up codes, Google tokens, saved searches,
   // profile views and their notifications.
   const subjects = [id, employer.email.toLowerCase()];
-  await db.transaction(async (tx) => {
-    await tx.delete(schema.employerCartItems).where(eq(schema.employerCartItems.employerId, id));
-    await tx.delete(schema.projects).where(eq(schema.projects.employerId, id));
-    await tx.delete(schema.passwordResetTokens).where(and(eq(schema.passwordResetTokens.subjectType, "employer"), inArray(schema.passwordResetTokens.subjectId, subjects)));
-    await tx.delete(schema.emailOtps).where(and(eq(schema.emailOtps.subjectType, "employer"), inArray(schema.emailOtps.subjectId, subjects)));
-    await tx.delete(schema.employerGoogleTokens).where(eq(schema.employerGoogleTokens.employerId, id));
-    await tx.delete(schema.employerSavedSearches).where(eq(schema.employerSavedSearches.employerId, id));
-    await tx.delete(schema.profileViews).where(eq(schema.profileViews.employerId, id));
-    await tx.delete(schema.notifications).where(and(eq(schema.notifications.recipientType, "employer"), eq(schema.notifications.recipientId, id)));
-    await tx.delete(schema.employers).where(eq(schema.employers.id, id));
-  });
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.employerCartItems).where(eq(schema.employerCartItems.employerId, id));
+      await tx.delete(schema.projects).where(eq(schema.projects.employerId, id));
+      await tx.delete(schema.passwordResetTokens).where(and(eq(schema.passwordResetTokens.subjectType, "employer"), inArray(schema.passwordResetTokens.subjectId, subjects)));
+      await tx.delete(schema.emailOtps).where(and(eq(schema.emailOtps.subjectType, "employer"), inArray(schema.emailOtps.subjectId, subjects)));
+      await tx.delete(schema.employerGoogleTokens).where(eq(schema.employerGoogleTokens.employerId, id));
+      await tx.delete(schema.employerSavedSearches).where(eq(schema.employerSavedSearches.employerId, id));
+      await tx.delete(schema.profileViews).where(eq(schema.profileViews.employerId, id));
+      await tx.delete(schema.notifications).where(and(eq(schema.notifications.recipientType, "employer"), eq(schema.notifications.recipientId, id)));
+      await tx.delete(schema.employers).where(eq(schema.employers.id, id));
+    });
+  } catch (e) {
+    // Campus drives, messages or other records still point at this employer (foreign keys, migration 0061).
+    if (isForeignKeyViolation(e)) return NextResponse.json({ error: "This employer has campus drive or message history on record. Deactivate them instead." }, { status: 409 });
+    throw e;
+  }
   forgetAccountStatus("employer", id);
   revalidatePublicRoles(); // its projects were deleted with it
   await recordAdminAudit(db, { adminId: guard.session.uid, action: "company.delete", targetType: "employer", targetId: id, meta: { email: employer.email, items: [rowSnapshot(employer, ["email"])] } });

@@ -1,7 +1,9 @@
+import { isHiredProposal } from "./hire-status.ts";
+
 /**
  * Who may edit or withdraw a proposal, in each state. ONE table, read by both routes (api/proposals/[id] edit,
  * api/proposals/[id]/status withdraw) and by the employer screens (components/employer/proposal-state.ts), so a button
- * can never be offered that the server refuses, or the reverse. Pure: no imports, so the node tests run it directly.
+ * can never be offered that the server refuses, or the reverse. Pure: its one import is pure too, so the node tests run it directly.
  *
  * Owner rule (Vaibhav, 27 Nov 2026): the employer may WITHDRAW an offer until the hire is paid, even after the candidate
  * accepted, internship or full-time. EDITING closes once the candidate accepts. An unpaid accepted offer still expires
@@ -46,7 +48,7 @@ const VERB: Record<ProposalAction, string> = { edit: "edited", withdraw: "withdr
 export function proposalActionRefusal(action: ProposalAction, actor: ProposalActor, p: ProposalRowForPolicy): string | null {
   const status = (p.status ?? "").toLowerCase();
   const verb = VERB[action];
-  if (p.hiredAt || status === "hired") return "This candidate is already hired, so the offer can't be changed.";
+  if (isHiredProposal(p)) return "This candidate is already hired, so the offer can't be changed.";
   if (p.expired || status === "expired") return `This offer has expired, so it can't be ${verb}. Send a new proposal instead.`;
   const fullTimeOk = !p.fullTime || OPEN.includes(status) || (action === "withdraw" && status === "accepted");
   if (STATES[action][actor].includes(status) && fullTimeOk) return null;

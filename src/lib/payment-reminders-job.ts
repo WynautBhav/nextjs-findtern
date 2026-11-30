@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
 
+import { activeHireWhere } from "@/lib/admin/scope";
 import { getDb, schema } from "@/lib/db";
 import { notify } from "@/lib/notify";
 import { settledOrders } from "@/lib/refund-accounting";
@@ -20,7 +21,7 @@ export async function sendPaymentReminders(now = new Date()): Promise<{ sent: nu
       .select({ p: schema.proposals })
       .from(schema.proposals)
       .leftJoin(schema.projects, eq(schema.projects.id, schema.proposals.projectId))
-      .where(and(eq(schema.proposals.status, "hired"), isNull(schema.projects.takenDownAt)))
+      .where(and(activeHireWhere("proposals"), isNull(schema.projects.takenDownAt)))
   ).map((r) => r.p);
   if (!hired.length) return { sent: 0 };
   // Paid orders of the hiring employers only (not the whole table), then keep just the post-paid hires.

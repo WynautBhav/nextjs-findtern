@@ -1,8 +1,8 @@
-import { and, asc, count, desc, eq, gte, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, notInArray, or, sql } from "drizzle-orm";
 
 import { dbTimestamp, getDb, schema } from "@/lib/db";
 import { loadCompleteProfileIds } from "@/lib/admin/profile-state-load";
-import { realEmployerId, realEmployers } from "@/lib/admin/scope";
+import { activeHireWhere, hiredWhere, realEmployerId, realEmployers } from "@/lib/admin/scope";
 import {
   ACTIVITY_FETCH_LIMIT,
   buildPipelineBand,
@@ -77,7 +77,7 @@ export async function loadActivityAndCounts(now: Date) {
       .from(schema.proposals)
       .leftJoin(schema.users, eq(schema.users.id, schema.proposals.internId))
       .leftJoin(schema.employers, eq(schema.employers.id, schema.proposals.employerId))
-      .where(and(sql`${schema.proposals.status} in ('accepted', 'hired')`, realEmployerId(schema.proposals.employerId)))
+      .where(and(or(eq(schema.proposals.status, "accepted"), activeHireWhere("proposals")), realEmployerId(schema.proposals.employerId)))
       .orderBy(desc(schema.proposals.updatedAt))
       .limit(ACTIVITY_FETCH_LIMIT),
     db
@@ -158,7 +158,7 @@ async function loadPlacements(): Promise<PlacementSummary> {
   const pr = schema.proposals;
   const [row] = await getDb()
     .select({
-      paid: sql<number>`count(*) filter (where ${pr.status} = 'hired')`,
+      paid: sql<number>`count(*) filter (where ${hiredWhere("proposals")})`,
       awaiting: sql<number>`count(*) filter (where ${pr.status} = 'accepted')`,
     })
     .from(pr)
@@ -208,10 +208,10 @@ export async function loadPipelineBand(now: Date): Promise<PipelineBand> {
       .from(pr)
       .leftJoin(schema.users, eq(schema.users.id, pr.internId))
       .leftJoin(schema.employers, eq(schema.employers.id, pr.employerId))
-      .where(and(eq(pr.status, "hired"), realEmployerId(pr.employerId)))
+      .where(and(hiredWhere("proposals"), realEmployerId(pr.employerId)))
       .orderBy(desc(pr.updatedAt), pr.id)
       .limit(3),
-    getDb().select({ value: count() }).from(pr).where(and(eq(pr.status, "hired"), realEmployerId(pr.employerId))),
+    getDb().select({ value: count() }).from(pr).where(and(hiredWhere("proposals"), realEmployerId(pr.employerId))),
   ]);
   const rows = [...open, ...latestHired].map((r) => ({ ...r, since: dbTimestamp(r.since) }));
   return buildPipelineBand(rows, Number(hired?.value ?? 0), now);

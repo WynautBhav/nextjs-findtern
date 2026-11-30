@@ -12,8 +12,9 @@
  */
 
 import { FEEDBACK_TAG_LINE, normaliseNotes } from "../interview-feedback.ts";
+import { AI_INTERVIEW_EMAIL as AI_EMAIL } from "../ai-employer.ts";
 
-export const AI_EMAIL = "ai-interview@findtern.ai";
+export { AI_EMAIL };
 
 /** Legacy AI interviews sit on employer id "admin"; ours on the synthetic AI employer. They have no slots. */
 export const isAiInterview = (employerId: string | null | undefined, employerEmail: string | null | undefined) =>

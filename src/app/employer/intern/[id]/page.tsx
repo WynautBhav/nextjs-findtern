@@ -1,4 +1,5 @@
 import { campusCohort } from "@/lib/college/campus-lock";
+import { isHiredProposal } from "@/lib/hire-status";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
@@ -217,7 +218,7 @@ export default async function EmployerInternDetail({
       const CLOSED = ["rejected", "withdrawn", "expired"];
       // One live offer per candidate across all projects (the send route
       // enforces it), so an open offer on any project is "View proposal".
-      const isOpen = (p: (typeof proposals)[number]) => !CLOSED.includes(p.status) && p.status !== "hired";
+      const isOpen = (p: (typeof proposals)[number]) => !CLOSED.includes(p.status) && !isHiredProposal(p);
       const openForProject = proposals.find((p) => p.projectId === project?.id && isOpen(p)) ?? proposals.find(isOpen);
       if (relation?.hired) {
         // EMB-26: hired on any project locks the candidate for a second internship.

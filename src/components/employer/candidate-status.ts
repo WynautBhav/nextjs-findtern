@@ -1,4 +1,5 @@
 import type { Tone } from "@/components/app/primitives";
+import { isHiredProposal } from "@/lib/hire-status";
 import { proposalPill } from "@/components/employer/proposal-state";
 
 /**
@@ -19,7 +20,7 @@ export function candidateStatusPill(proposal: CandidateProposal | null, expired:
 
 /** The label for the button that opens the existing offer. */
 export function proposalActionLabel(proposal: CandidateProposal): string {
-  if (proposal.status === "hired") return "View placement";
+  if (isHiredProposal(proposal)) return "View placement";
   if (proposal.status === "accepted") return "View accepted offer";
   return proposal.fullTime ? "View full-time offer" : "View sent proposal";
 }

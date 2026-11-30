@@ -1,3 +1,4 @@
+import { HIRED_STATUSES } from "../hire-status.ts";
 import { CALL_GRACE_MS, MEETING_MINUTES } from "./constants.ts";
 import { MEET_LABEL, MEET_STAGE, MEET_STAGES, meetOutcome, type MeetStage } from "./meet-outcome.ts";
 import { ago } from "./labels.ts";
@@ -144,9 +145,9 @@ export type DriveBoard = {
   offlineKnown: boolean;
 };
 
-const HIRED = new Set(["hired", "completed"]);
+const HIRED = new Set<string>(HIRED_STATUSES);
 /** The student said yes (the employer may not have paid yet), or was hired. */
-const ACCEPTED = new Set(["accepted", "processing", "hired", "completed"]);
+const ACCEPTED = new Set(["accepted", "processing", ...HIRED_STATUSES]);
 const DECLINED = new Set(["rejected", "declined"]);
 const isHired = (o: OfferRow) => o.hired || HIRED.has(o.status);
 const accepted = (o: OfferRow) => o.hired || ACCEPTED.has(o.status);

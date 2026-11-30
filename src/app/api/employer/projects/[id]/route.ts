@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { activeProject } from "@/lib/admin/scope";
 import { getDb, schema } from "@/lib/db";
+import { isForeignKeyViolation } from "@/lib/db/integrity";
 import { scopeValue } from "@/lib/db/schema";
 import { STATES } from "@/lib/data/districts";
 import { requireMutation } from "@/lib/guards-mutation";
@@ -220,9 +221,17 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       { status: 409 },
     );
   }
-  await db.delete(schema.employerCartItems).where(eq(schema.employerCartItems.projectId, id));
-  await db.delete(schema.internSavedProjects).where(eq(schema.internSavedProjects.projectId, id));
-  await db.delete(schema.projects).where(eq(schema.projects.id, id));
+  // Cart items and saved copies go with it; past meetings keep their row with no project (foreign keys, migration 0061).
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.employerCartItems).where(eq(schema.employerCartItems.projectId, id));
+      await tx.delete(schema.internSavedProjects).where(eq(schema.internSavedProjects.projectId, id));
+      await tx.delete(schema.projects).where(eq(schema.projects.id, id));
+    });
+  } catch (e) {
+    if (isForeignKeyViolation(e)) return NextResponse.json({ error: "This project has records linked to it, so it can be closed but not deleted." }, { status: 409 });
+    throw e;
+  }
   revalidatePublicRoles();
   return NextResponse.json({ ok: true });
 }

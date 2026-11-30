@@ -38,7 +38,7 @@ test("INT-01: a roster link still upgrades a live membership of the same college
   await inRolledBackTx(async (c) => {
     const m = (await c.query("SELECT user_id, college_id FROM college_memberships WHERE left_at IS NULL LIMIT 1")).rows[0];
     const other = (await c.query("SELECT id FROM colleges WHERE id <> $1 LIMIT 1", [m.college_id])).rows[0];
-    await c.query("UPDATE college_memberships SET status = 'pending', verified_by = NULL WHERE user_id = $1", [m.user_id]);
+    await c.query("UPDATE college_memberships SET status = 'claimed', verified_by = NULL WHERE user_id = $1", [m.user_id]);
     await c.query(VERIFY_MEMBERSHIP_SQL, [m.user_id, m.college_id]);
     const up = (await c.query("SELECT status, verified_by FROM college_memberships WHERE user_id = $1", [m.user_id])).rows[0];
     assert.deepEqual(up, { status: "verified", verified_by: "roster" });

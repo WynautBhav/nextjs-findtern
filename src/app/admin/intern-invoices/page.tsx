@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { desc, eq, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { legacyFeeFlagSql } from "@/lib/fee-paid-sql";
 import { AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel";
 import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { ButtonLink } from "@/components/ui/button";
@@ -62,7 +63,7 @@ async function loadInternInvoices(): Promise<AdminInvoiceRow[]> {
     })
     .from(schema.internOnboarding)
     .leftJoin(schema.users, eq(schema.users.id, schema.internOnboarding.userId))
-    .where(sql`(${schema.internOnboarding.extraData}->'payment'->>'isPaid') = 'true'`);
+    .where(legacyFeeFlagSql(schema.internOnboarding.extraData));
 
   const flagRows: AdminInvoiceRow[] = flagged
     .filter((f) => !withRow.has(f.internId))
