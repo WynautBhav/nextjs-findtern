@@ -20,6 +20,14 @@ test("a message snapshot names the sender and keeps a 200 character excerpt and 
   assert.equal(messageSnapshot({ firstName: "A", lastName: "B", email: "a@b.c", subject: null, message: "m", createdAt: null }).createdAt, undefined);
 });
 
+test("a deleted in-app report is logged as the text staff saw: no header lines, no system ids", () => {
+  const message = "kind: report\nuserType: employer\nuserId: a453151f-5769-46fd-958e-9993930113e2\npageUrl: /employer/projects/b5c679ee-1193-4c61-9c92-02b415dc0e62\ntopic: takedown\nmessage:\nProject: interns (b5c679ee-1193-4c61-9c92-02b415dc0e62)\nCompany: Amazon (a453151f-5769-46fd-958e-9993930113e2)\nplease restore it";
+  const s = messageSnapshot({ firstName: "Amazon", lastName: "HR", email: "hr@amazon.example", queryType: "hiring", subject: "Takedown: interns", message, createdAt: null });
+  assert.equal(s.excerpt, "Project: interns Company: Amazon please restore it");
+  const typed = messageSnapshot({ firstName: "R", lastName: "S", email: "r@s.t", queryType: "intern", subject: null, message: "My order ID: 3f2b1c9d-1111-4abc-9def-123456789abc failed", createdAt: null });
+  assert.equal(typed.excerpt, "My order ID: 3f2b1c9d-1111-4abc-9def-123456789abc failed");
+});
+
 test("a row snapshot keeps readable values, trims long text and drops ids, empties and nested objects", () => {
   const out = rowSnapshot({ id: "r1", title: "T", body: "z".repeat(400), n: 0, on: false, when: new Date("2026-01-02T00:00:00Z"), none: null, blank: "", nested: { a: 1 }, tags: ["a", "b"] });
   assert.deepEqual(Object.keys(out), ["title", "body", "n", "on", "when", "tags"]);

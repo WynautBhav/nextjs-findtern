@@ -20,7 +20,7 @@ function bucketOf(queryType: string | null): "intern" | "employer" {
  */
 async function loadForWrite(ids: string[], permissions: string[] | undefined) {
   const found = await getDb()
-    .select({ id: schema.contactMessages.id, queryType: schema.contactMessages.queryType })
+    .select({ id: schema.contactMessages.id, queryType: schema.contactMessages.queryType, firstName: schema.contactMessages.firstName, lastName: schema.contactMessages.lastName, email: schema.contactMessages.email, subject: schema.contactMessages.subject })
     .from(schema.contactMessages)
     .where(inArray(schema.contactMessages.id, ids));
   if (found.length !== ids.length) {
@@ -32,7 +32,7 @@ async function loadForWrite(ids: string[], permissions: string[] | undefined) {
       return { response: NextResponse.json({ error: "Your role doesn't handle some of these messages" }, { status: 403 }) };
     }
   }
-  return { ids };
+  return { ids, rows: found };
 }
 
 /** One id (`id`) or a bulk selection (`ids`, legacy bulk read / delete). */
@@ -62,7 +62,7 @@ export async function PATCH(req: Request) {
     .set({ isRead: isRead.data })
     .where(inArray(schema.contactMessages.id, ids));
 
-  await recordAdminAudit(getDb(), { adminId: guard.session.uid, action: "message.mark_read", targetType: "message", targetId: ids.length === 1 ? ids[0] : null, meta: { isRead: isRead.data, count: ids.length, ids } });
+  await recordAdminAudit(getDb(), { adminId: guard.session.uid, action: "message.mark_read", targetType: "message", targetId: ids.length === 1 ? ids[0] : null, meta: { isRead: isRead.data, count: ids.length, items: (found.rows ?? []).slice(0, SNAPSHOT_MAX_ITEMS).map((r) => ({ sender: `${r.firstName} ${r.lastName}`.trim() + ` <${r.email}>`, subject: r.subject ?? undefined })) } });
   return NextResponse.json({ ok: true, updated: ids.length });
 }
 

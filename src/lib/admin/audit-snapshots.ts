@@ -5,6 +5,8 @@
 
 /** A bulk delete records at most this many rows; `count` still carries the real total. */
 export const SNAPSHOT_MAX_ITEMS = 50;
+import { cleanContactBody, parseContactMessage } from "./contact-meta.ts";
+
 const EXCERPT = 200;
 
 /** Whitespace collapsed, cut at 200 characters. */
@@ -15,12 +17,18 @@ export function excerpt(text: string | null | undefined, max = EXCERPT): string 
 
 const iso = (d: Date | null | undefined) => (d instanceof Date ? d.toISOString() : undefined);
 
+function readableBody(message: string, queryType?: string | null): string {
+  const meta = parseContactMessage(message, queryType);
+  return cleanContactBody(meta.body, meta.kind).text;
+}
+
 export function messageSnapshot(m: { firstName: string; lastName: string; email: string; queryType?: string | null; subject: string | null; message: string; createdAt: Date | null }) {
   return {
     sender: `${m.firstName} ${m.lastName}`.trim() + ` <${m.email}>`,
     queryType: m.queryType ?? undefined,
     subject: m.subject ?? undefined,
-    excerpt: excerpt(m.message),
+    // The text staff saw in the inbox: header lines and system ids are not part of what was written.
+    excerpt: excerpt(readableBody(m.message, m.queryType)),
     createdAt: iso(m.createdAt),
   };
 }

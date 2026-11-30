@@ -76,7 +76,7 @@ export default async function AdminAuditLogPage({ searchParams }: { searchParams
     {
       header: "Details",
       cell: (r) => (
-        <div className="max-w-md break-words text-xs text-text-subtle max-lg:whitespace-normal max-lg:text-right">
+        <div className="max-w-md whitespace-normal break-words text-xs text-text-subtle max-lg:text-right">
           {r.details || !r.items.length ? <span className="block">{r.details || "-"}</span> : null}
           {r.items.length ? (
             <details className="mt-1 text-left">
