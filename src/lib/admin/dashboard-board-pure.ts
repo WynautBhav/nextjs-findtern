@@ -206,7 +206,8 @@ export function studentMetrics(
     profileComplete: stu(students.filter((s) => s.profileComplete)),
     aiApplied: stu(students.filter((s) => AI_APPLIED.has(s.aiStatus))),
     pendingPayment: stu(students.filter((s) => s.pendingPayment)),
-    aiScheduled: stu(students.filter((s) => s.aiStatus === "scheduled" || s.aiStatus === "sent")),
+    // A booked slot only (Master data's "AI interview: scheduled"). A link sent, not taken yet, stays under Applied.
+    aiScheduled: stu(students.filter((s) => s.aiStatus === "scheduled")),
     aiInterviewed: stu(scored),
     gotOffer: stu(students.filter((s) => withOffer.has(s.id))),
     hired: stu(hired),

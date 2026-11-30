@@ -314,3 +314,13 @@ test("hired branches count every kind of hire a student has, the same rule as Ma
   assert.deepEqual(hiredKindsOf(offers.filter((o) => o.internId === "c")), { internship: false, fullTime: true, ppo: false });
   assert.deepEqual(hiredKindsOf(offers.filter((o) => o.internId === "d")), { internship: false, fullTime: false, ppo: false });
 });
+
+// Owner, 30 Nov 2026 (dashboard "AI interview scheduled" pop-up listed 7: 3 booked + 4 "link sent · not taken yet"):
+// Scheduled means a slot is booked. A link sent and not taken yet stays under "Applied for AI interview" only.
+test("studentMetrics: AI interview scheduled is the booked slot only, not a link sent", () => {
+  const d = data();
+  d.students.push(student("f", { aiStatus: "sent" }), student("g", { aiStatus: "sent" }));
+  const m = studentMetrics(d);
+  assert.deepEqual(m.aiScheduled.ids, ["e"]);
+  assert.ok(m.aiApplied.ids.includes("f") && m.aiApplied.ids.includes("g"), "a link sent still counts as applied");
+});
