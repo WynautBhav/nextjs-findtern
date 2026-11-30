@@ -13,6 +13,7 @@ import { driveActiveSql } from "@/lib/college/drive-active";
 
 import { getDb, schema } from "@/lib/db";
 import { loadDashboardBoard } from "@/lib/admin/dashboard-board";
+import { hiredKindsOf } from "@/lib/admin/dashboard-board-pure";
 import { aiInterviewStatus, openProject, realEmployers } from "@/lib/admin/scope";
 import { callsByTarget, followUpOf, type CallMark, type FollowUpTarget } from "@/lib/admin/follow-ups";
 import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
@@ -114,11 +115,8 @@ export async function loadStudentRows(now: Date): Promise<StudentRow[]> {
     const meets = meetsBy.get(s.id) ?? [];
     const offers = offerTally(mine);
     const meetings = meetTally(meets.map((m) => m.stage));
-    const hired = {
-      internship: hiredOffers.some((o) => o.track === "internship"),
-      fullTime: hiredOffers.some((o) => o.track === "full_time" && !o.ppo),
-      ppo: hiredOffers.some((o) => o.track === "full_time" && o.ppo),
-    };
+    // The dashboard's Hired branches read the same function, so the two screens count hires the same way.
+    const hired = hiredKindsOf(hiredOffers);
     const isHired = hiredOffers.length > 0;
     const followUp = followUpOf(followUps.get(s.id));
     return {

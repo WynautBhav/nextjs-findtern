@@ -127,7 +127,7 @@ function Segment({ from, to, theme }: { from: Station; to: Station; theme: Theme
 
 function StationCell({ s, theme, last }: { s: Station; theme: Theme; last: boolean }) {
   const t = T[theme];
-  const caption = s.caption ?? (s.waiting ? `${fmt(s.waiting)} waiting` : s.waiting === 0 ? "none waiting" : "");
+  const caption = s.caption ?? (s.waiting ? `${fmt(s.waiting)} still at this step` : s.waiting === 0 ? "none still at this step" : "");
   return (
     <div className="relative flex shrink-0 items-start gap-3 md:w-32 md:flex-col md:items-center md:gap-2">
       {!last || s.branch?.length ? <span aria-hidden className="absolute bottom-0 left-[1.75rem] top-8 w-2 -translate-x-1/2 rounded-full md:hidden" style={{ background: t.line }} /> : null}

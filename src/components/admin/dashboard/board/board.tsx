@@ -390,7 +390,8 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
     }),
     st(3, "interviewed", "AI interviewed"),
     {
-      ...st(4, "hired", "Hired", { tone: "end", caption: `${pct(n(m.hired), n(m.signedUp)) ?? 0}% of signups` }),
+      // A student hired both ways is in both branches; the caption says how many, so the branches add up to Hired.
+      ...st(4, "hired", "Hired", { tone: "end", caption: `${pct(n(m.hired), n(m.signedUp)) ?? 0}% of signups${n(m.hiredBoth) ? ` · ${fmt(n(m.hiredBoth))} hired both ways` : ""}` }),
       branch: [
         { key: "int", label: "Internship", count: n(m.hiredInternship), onOpen: () => open("Hired: internship" + tag, m.hiredInternship) },
         { key: "ft", label: "Full-time", count: n(m.hiredFullTime), onOpen: () => open("Hired: full-time" + tag, m.hiredFullTime) },

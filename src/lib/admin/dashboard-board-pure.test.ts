@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   employerMetrics,
   funnel,
+  hiredKindsOf,
   initials,
   stackOf,
   isIndianEmployer,
@@ -108,7 +109,7 @@ test("studentMetrics: every count is its list, and the pairs split their whole",
   assert.deepEqual([m.fullTimeAccepted.ids, m.fullTimeHired.ids, m.fullTimeRejected.ids], [[], ["o2"], ["o4"]]);
   assert.deepEqual(m.offersExpired.ids, ["o5"]);
   assert.deepEqual([m.hiredInternship.ids, m.hiredFullTime.ids], [["a"], ["b"]]);
-  assert.equal(n("hiredInternship") + n("hiredFullTime"), n("hired"));
+  assert.equal(n("hiredInternship") + n("hiredFullTime") - n("hiredBoth"), n("hired"));
   assert.deepEqual([m.workIndia.ids, m.workAbroad.ids], [["a"], ["b"]]);
   assert.equal(n("workIndia") + n("workAbroad"), n("hired"));
   assert.deepEqual([m.guaranteeActive.ids, m.guaranteeEnded.ids, m.guaranteeNone.ids], [["a"], ["c"], ["b"]]);
@@ -289,4 +290,27 @@ test("meetingDetail: a withdrawn meeting says who withdrew it and why; a complet
   assert.deepEqual(meetingDetail({ stage: "completed", cancelledBy: null, cancelReason: null, notes: "admin note\nfeedback_text: Strong React.\nGood fit" }), { reason: null, feedback: "Strong React.\nGood fit" });
   assert.deepEqual(meetingDetail({ stage: "completed", cancelledBy: null, cancelReason: null, notes: "admin note only" }), { reason: null, feedback: "No feedback written" });
   assert.deepEqual(meetingDetail({ stage: "sent", cancelledBy: null, cancelReason: null, notes: null }), { reason: null, feedback: null });
+});
+
+// Bug 30 Nov 2026: the Hired branches counted each student once by their NEWEST hire, so a student hired as an intern
+// and later full-time vanished from Internship, and Master data (every kind of hire) disagreed. One rule now: a student
+// is in a branch when they were hired that way at least once (a PPO is full-time); "both ways" makes the parts add up.
+test("hired branches count every kind of hire a student has, the same rule as Master data", () => {
+  const students = ["a", "b", "c", "d"].map((id) => student(id));
+  const offers = [
+    offer("o1", "a", { hired: true, track: "internship" }),
+    offer("o2", "a", { hired: true, track: "full_time", ppo: true, createdAt: "2026-11-20T00:00:00Z" }), // a: intern, then PPO
+    offer("o3", "b", { hired: true, track: "internship" }),
+    offer("o4", "c", { hired: true, track: "full_time" }),
+    offer("o5", "d", { hired: false, track: "full_time" }),
+  ];
+  const m = studentMetrics({ students, offers, meetings: [], employers: [] } as never, "all");
+  assert.deepEqual([...m.hiredInternship.ids].sort(), ["a", "b"]);
+  assert.deepEqual([...m.hiredFullTime.ids].sort(), ["a", "c"]);
+  assert.deepEqual(m.hiredBoth.ids, ["a"]);
+  assert.equal(m.hiredInternship.ids.length + m.hiredFullTime.ids.length - m.hiredBoth.ids.length, m.hired.ids.length);
+  // Master data reads the same function: a is Internship + PPO, c is Full-time.
+  assert.deepEqual(hiredKindsOf(offers.filter((o) => o.internId === "a")), { internship: true, fullTime: false, ppo: true });
+  assert.deepEqual(hiredKindsOf(offers.filter((o) => o.internId === "c")), { internship: false, fullTime: true, ppo: false });
+  assert.deepEqual(hiredKindsOf(offers.filter((o) => o.internId === "d")), { internship: false, fullTime: false, ppo: false });
 });

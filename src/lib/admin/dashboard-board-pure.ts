@@ -163,6 +163,20 @@ const emp = (rows: { id: string }[]): MetricList => ({ kind: "employers", ids: r
  * Every Students-tab number. `filter` narrows students to tech or non-tech, and offers and meetings to those students.
  * Hired students are split by where their employer is (India or abroad).
  */
+/**
+ * The kinds of hire a student has, from their offers: hired at least once as an intern, full-time (not a PPO), or by PPO
+ * (a full-time offer built on an internship). ONE rule for the dashboard's Hired branches and Master data's Hired
+ * column and filters (bug 30 Nov 2026: the dashboard used only the newest hire, so a student hired both ways vanished).
+ */
+export function hiredKindsOf(offers: readonly Pick<BoardOffer, "hired" | "track" | "ppo">[]): { internship: boolean; fullTime: boolean; ppo: boolean } {
+  const hired = offers.filter((o) => o.hired);
+  return {
+    internship: hired.some((o) => o.track === "internship"),
+    fullTime: hired.some((o) => o.track === "full_time" && !o.ppo),
+    ppo: hired.some((o) => o.track === "full_time" && o.ppo),
+  };
+}
+
 export function studentMetrics(
   data: { students: BoardStudent[]; offers: BoardOffer[]; meetings: BoardMeeting[]; employers: Pick<BoardEmployer, "id" | "indian">[] },
   filter: TrackFilter = "all",
@@ -176,7 +190,10 @@ export function studentMetrics(
   const hiredOffer = new Map<string, BoardOffer>();
   for (const o of offers) if (o.hired && !hiredOffer.has(o.internId)) hiredOffer.set(o.internId, o);
   const hired = students.filter((s) => hiredOffer.has(s.id));
-  const hiredBy = (t: BoardOffer["track"]) => hired.filter((s) => hiredOffer.get(s.id)!.track === t);
+  const offersOf = Map.groupBy(offers, (o) => o.internId);
+  const kindsOf = new Map(hired.map((s) => [s.id, hiredKindsOf(offersOf.get(s.id) ?? [])]));
+  // A student hired both ways is in both branches; hiredBoth says how many, so Internship + Full-time - both = Hired.
+  const hiredBy = (t: BoardOffer["track"]) => hired.filter((s) => { const k = kindsOf.get(s.id)!; return t === "internship" ? k.internship : k.fullTime || k.ppo; });
   const withOffer = new Set(offers.map((o) => o.internId));
   const scored = students.filter((s) => s.aiStatus === "completed");
   const placements = offers.filter((o) => o.hired);
@@ -237,6 +254,7 @@ export function studentMetrics(
     offersExpired: off(offers.filter((o) => o.reply === "expired")),
     hiredFullTime: stu(hiredBy("full_time")),
     hiredInternship: stu(hiredBy("internship")),
+    hiredBoth: stu(hired.filter((s) => { const k = kindsOf.get(s.id)!; return k.internship && (k.fullTime || k.ppo); })),
 
     guaranteeActive: stu(scored.filter((s) => s.guarantee === "active")),
     guaranteeEnded: stu(scored.filter((s) => s.guarantee === "ended")),

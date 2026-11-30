@@ -123,7 +123,8 @@ test("student filters: account type, college, hired kinds, tech, city, search", 
   assert.equal(n({ college: "__none" }), "abce");
   assert.equal(n({ hired: "any" }), "d");
   assert.equal(n({ hired: "ppo" }), "d");
-  assert.equal(n({ hired: "full_time" }), "");
+  // Full-time includes a PPO (the dashboard and the Pipeline count a PPO as full-time).
+  assert.equal(n({ hired: "full_time" }), "d");
   assert.equal(n({ hired: "none" }), "abce");
   assert.equal(n({ track: "unknown" }), "abc");
   assert.equal(n({ city: "Jaipur" }), "e");
