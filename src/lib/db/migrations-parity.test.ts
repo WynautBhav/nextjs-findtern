@@ -217,7 +217,8 @@ describe("migration numbering and schema exports", () => {
     const uniq = [...counts.keys()].sort((a, b) => a - b);
     // 0043-0045 are reserved by in-flight work (meetings, transcripts) that lands in its own order; scripts/migrate.ts applies
     // drizzle/*.sql by filename and records each name, so a number that is not there yet is not an error. Remove once they land.
-    const RESERVED = new Set([43, 44, 45]);
+    // 0062 is reserved by a parallel billing build (wave 1, 1 Dec) that lands beside 0063; remove once it lands.
+    const RESERVED = new Set([43, 44, 45, 62]);
     let want = 0;
     for (const n of uniq) {
       while (RESERVED.has(want) && want !== n) want++;

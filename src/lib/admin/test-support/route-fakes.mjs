@@ -26,8 +26,14 @@ export const NextResponse = {
   json: (body, init) => ({ status: init?.status ?? 200, body }),
 };
 
-// guards-mutation: always an admin
-export const requireMutation = async () => ({ ok: true, session: { uid: "admin-1", role: "admin" } });
+// guards-mutation: an admin, unless a test sets `__fake.guard` (another session, or a refusal as the real guard returns it)
+export const requireMutation = async () => g.__fake.guard ?? { ok: true, session: { uid: "admin-1", role: "admin" } };
+
+// db/pg-tx: one "transaction" on the test's fake client (`__fake.pg`)
+export const withPgTransaction = async (fn) => {
+  if (!g.__fake.pg) throw new Error("no fake pg client set");
+  return fn(g.__fake.pg);
+};
 
 // google
 export const publicOrigin = () => "https://example.test";

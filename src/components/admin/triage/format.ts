@@ -16,6 +16,7 @@ export const plural = (n: number, one: string, many: string) => (n === 1 ? one :
 export const FILTER_LABEL: Record<QueueKey, string> = {
   calendar: "Calendar",
   payouts: "Payouts",
+  surplus: "Surplus",
   nolink: "Links",
   unscored: "Scores",
   messages: "Messages",

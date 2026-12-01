@@ -15,6 +15,7 @@ const FAKED = new Set([
   "@/lib/google",
   "@/lib/guards-mutation",
   "@/lib/admin/ai-report-link",
+  "@/lib/db/pg-tx",
   "next/server",
 ]);
 

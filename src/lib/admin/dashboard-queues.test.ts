@@ -177,7 +177,7 @@ test("totalOwed sums priced offers and counts unparseable ones", () => {
 });
 
 test("groupByQueue keeps every queue present, in the rail's order", () => {
-  assert.deepEqual(QUEUE_ORDER, ["calendar", "payouts", "nolink", "unscored", "messages", "accepted", "sheets"]);
+  assert.deepEqual(QUEUE_ORDER, ["calendar", "payouts", "surplus", "nolink", "unscored", "messages", "accepted", "sheets"]);
   const g = groupByQueue([rec("sheets", "1"), rec("payouts", "2"), rec("payouts", "3")]);
   assert.deepEqual(Object.keys(g), QUEUE_ORDER);
   assert.equal(g.payouts.length, 2);

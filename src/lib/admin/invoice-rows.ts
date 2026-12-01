@@ -30,6 +30,8 @@ export type AdminInvoiceRow = {
   amountMinor: number;
   /** Refunded out of this order, in its own currency (0 or absent when none). The row stays "paid": a refund is a contra record. */
   refundedMinor?: number;
+  /** Employer orders: rolled-over timesheet credit taken off the price ("Credit from Oct 2026"). */
+  timesheetCredits?: { label: string; minor: number }[];
   currency: string;
   status: string;
   paidAt?: string | null;
@@ -201,7 +203,7 @@ export function promoCodeOptions(rows: AdminInvoiceRow[]): string[] {
 export function gatewayLabel(gateway: string | null | undefined): string {
   if (!gateway) return "-";
   const g = gateway.toLowerCase();
-  return g === "razorpay" ? "Razorpay" : g === "free" ? "Free (100% code)" : g === "promo_full_waiver" ? "Complimentary (full waiver)" : g === "manual" ? "Manual" : g === "bank" ? "Bank transfer" : g === "upi" ? "UPI" : g === "cheque" ? "Cheque" : gateway;
+  return g === "razorpay" ? "Razorpay" : g === "free" ? "Free (100% code)" : g === "promo_full_waiver" ? "Complimentary (full waiver)" : g === "manual" ? "Manual" : g === "bank" ? "Bank transfer" : g === "upi" ? "UPI" : g === "cheque" ? "Cheque" : g === "credit" ? "Timesheet credit" : gateway;
 }
 
 /** Per-ledger wording and invoice details. */

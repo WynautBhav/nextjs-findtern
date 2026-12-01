@@ -66,6 +66,8 @@ export type InvoiceInput = {
   lines?: InvoiceLine[];
   /** Promo applied; the total above is already net of it. */
   promo?: { code: string; discountMinor?: number | null } | null;
+  /** Rolled-over timesheet credit taken off this payment ("Credit from Oct 2026"); the total above is already net of it. */
+  credits?: { label: string; minor: number }[];
 };
 
 /**
@@ -255,21 +257,29 @@ export function taxInvoiceHtml(input: InvoiceInput): string {
   // Nothing charged because a code took the whole price: say how it was paid (owner, 23 Nov).
   const paidByPromo =
     input.amountMinor === 0 && input.promo && discountMinor > 0 ? `<p class="note">Paid with ${esc(discountRowLabel(input.promo.code).replace(/^Promo code/, "promo code"))}.</p>` : "";
+  const credits = (input.credits ?? []).filter((c) => c.minor > 0);
+  const creditMinor = credits.reduce((sum, c) => sum + c.minor, 0);
+  const creditRows = credits.map((c) => `<div class="row"><span>${esc(c.label)}</span><span>-${m(c.minor)}</span></div>`).join("");
   const discountRows =
     input.promo && discountMinor
-      ? `<div class="row"><span>Price before discount</span><span>${m(input.amountMinor + discountMinor)}</span></div>
+      ? `<div class="row"><span>Price before discount</span><span>${m(input.amountMinor + creditMinor + discountMinor)}</span></div>
          <div class="row"><span>${esc(discountRowLabel(input.promo.code))}</span><span>-${m(discountMinor)}</span></div>
+         ${creditRows}
          ${
            // The taxable value is without GST: show what is left of the price (GST included) first, so the rows read top to bottom. An export has no tax, so its taxable value is that.
            split.baseMinor === input.amountMinor ? "" : `<div class="row"><span>Price after discount</span><span>${m(input.amountMinor)}</span></div>`
          }`
-      : "";
+      : creditMinor > 0
+        ? `<div class="row"><span>Price before credit</span><span>${m(input.amountMinor + creditMinor)}</span></div>
+         ${creditRows}
+         ${split.baseMinor === input.amountMinor ? "" : `<div class="row"><span>Price after credit</span><span>${m(input.amountMinor)}</span></div>`}`
+        : "";
   const gstLine = seller.gstin ? `GST: ${esc(seller.gstin)}` : `<span class="warn">GST: not configured</span>`;
   const sac = esc(input.sac ?? "998519");
   const address = buyerAddress(buyer);
 
   const items = input.lines?.length
-    ? lineRows(input.lines, input.amountMinor, discountMinor).map(
+    ? lineRows(input.lines, input.amountMinor, discountMinor + creditMinor).map(
         (row) => `<tr>
         <td><div class="item">${esc(row.label)}</div>${row.detail ? `<div class="muted">${esc(row.detail)}</div>` : ""}<div class="muted">SAC ${sac}</div></td>
         <td class="price">${row.priceMinor == null ? "Included" : m(row.priceMinor)}</td>
@@ -280,7 +290,7 @@ export function taxInvoiceHtml(input: InvoiceInput): string {
         <td><div class="item">${esc(input.description)}</div>${
           input.items?.length ? `<div class="muted">${input.items.map((item) => esc(item)).join("<br />")}</div>` : ""
         }<div class="muted">SAC ${sac}</div></td>
-        <td class="price">${m(input.amountMinor + discountMinor)}</td>
+        <td class="price">${m(input.amountMinor + discountMinor + creditMinor)}</td>
       </tr>`,
       ];
 

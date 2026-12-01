@@ -18,6 +18,10 @@ import { CheckoutEmpty } from "./_empty";
 import { ExpiredOffers, VerifyingHeld, type ExpiredOffer } from "./_held";
 import { CheckoutSummary } from "@/components/payments/checkout-summary";
 import { checkoutView, justPaid, selectCheckoutLines } from "@/lib/checkout-selection";
+import { getDb } from "@/lib/db";
+import { creditLabel } from "@/lib/employer-credit";
+import { freeCredits } from "@/lib/employer-credit-server";
+import type { CheckoutCredits } from "@/components/payments/checkout-summary";
 
 export const metadata: Metadata = {
   title: "Checkout",
@@ -51,6 +55,9 @@ export default async function EmployerCheckout({
   let result: PayableCheckout | null = null;
   let counts: HireFlowCounts | null = null;
   let proposals: FlowProposal[] = [];
+  // Rolled-over timesheet credit, shown as a deduction; the server takes the same amount off at checkout (order route).
+  // Only amounts and the month: never anything about the intern. Ids are not sent to the page.
+  let credits: CheckoutCredits = { INR: [], USD: [] };
   try {
     await expireStaleEmployerOrders(uid).catch(() => 0);
     // The payable figures and the proposal states are independent reads: one round trip, not two.
@@ -60,6 +67,9 @@ export default async function EmployerCheckout({
     // page never relies on that.)
     const held = heldIds(proposals);
     counts = await hireFlowCounts(uid, result.lines.filter((l) => !held.has(l.id)).length, proposals);
+    const [inr, usd] = await Promise.all([freeCredits(getDb(), uid, "INR"), freeCredits(getDb(), uid, "USD")]);
+    const shape = (list: typeof inr) => list.map((c, i) => ({ id: String(i), amountMinor: c.amountMinor, label: creditLabel(c.monthStart) }));
+    credits = { INR: shape(inr), USD: shape(usd) };
   } catch (err) {
     console.error("[employer/checkout] load failed", err);
   }
@@ -191,6 +201,7 @@ export default async function EmployerCheckout({
         <CheckoutSummary
           employerId={uid}
           testMode={paymentsAreFree()}
+          credits={credits}
           prefill={prefill}
           initialId={sp.proposal ?? sp.proposalId ?? null}
           lines={lines.map((line) => ({

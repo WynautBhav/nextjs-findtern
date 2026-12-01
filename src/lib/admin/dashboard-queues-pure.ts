@@ -18,7 +18,7 @@ export const DAY_MS = 86_400_000;
 export const RECORD_CAP = 6;
 
 /** The queues, in the rail's order: calendar first, then money, meetings, scores, the rest. */
-export const QUEUE_ORDER: QueueKey[] = ["calendar", "payouts", "nolink", "unscored", "messages", "accepted", "sheets"];
+export const QUEUE_ORDER: QueueKey[] = ["calendar", "payouts", "surplus", "nolink", "unscored", "messages", "accepted", "sheets"];
 
 const clean = (v: string | null | undefined) => (v ?? "").trim();
 

@@ -38,6 +38,8 @@ type Props = {
   paymentIndex?: number;
   /** PAYMENTS_MODE=free: the order completes without Razorpay. */
   testMode?: boolean;
+  /** Rolled-over timesheet credit the server takes off this payment (shown on the button); 0 when none. */
+  creditMinor?: number;
   /** Tells the page which promo is applied (and its discount), so it can lock the monthly option and show the discounted total. */
   onPromoChange?: (promo: { code: string; discountMinor: number; fullWaiver?: boolean } | null) => void;
 };
@@ -50,7 +52,7 @@ function errorText(e: unknown, fallback: string): string {
   return e instanceof Error && e.message ? e.message : fallback;
 }
 
-export function CheckoutPay({ employerId, currency, amountMinor, prefill, proposalIds, mode = "upfront", paymentIndex = 0, testMode = false, onPromoChange }: Props) {
+export function CheckoutPay({ employerId, currency, amountMinor, prefill, proposalIds, mode = "upfront", paymentIndex = 0, testMode = false, creditMinor = 0, onPromoChange }: Props) {
   const router = useRouter();
   const [state, setState] = useState<"idle" | "busy" | "paid">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +62,9 @@ export function CheckoutPay({ employerId, currency, amountMinor, prefill, propos
   const inFlight = useRef(false);
   const [promoError, setPromoError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const payable = promo ? Math.max(0, amountMinor - promo.discountMinor) : amountMinor;
+  const payable = Math.max(0, (promo ? Math.max(0, amountMinor - promo.discountMinor) : amountMinor) - creditMinor);
+  // Credit covers the whole payment: the server completes it without Razorpay.
+  const covered = creditMinor > 0 && payable === 0;
   // A full-waiver code makes the order free: no Razorpay popup, the server completes the hire itself.
   const waived = Boolean(promo?.fullWaiver) && payable === 0;
   // An ordinary promo code is for upfront payment only (the server refuses it on monthly); a full-waiver code works on any plan.
@@ -102,7 +106,7 @@ export function CheckoutPay({ employerId, currency, amountMinor, prefill, propos
     setError(null);
     try {
       const [Razorpay, order] = await Promise.all([
-        testMode || waived ? Promise.resolve(null) : loadRazorpay(),
+        testMode || waived || covered ? Promise.resolve(null) : loadRazorpay(),
         csrfFetch(`/api/employer/${encodeURIComponent(employerId)}/payment/razorpay/order`, {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -257,8 +261,8 @@ export function CheckoutPay({ employerId, currency, amountMinor, prefill, propos
         ) : (
           <CreditCard className="size-4" aria-hidden />
         )}
-        {testMode ? "Complete for free (test mode)" : waived ? "Complete hire (free, code applied)" : `Pay ${formatMoney(payable, currency)}`}
-        {promo && !testMode && !waived ? (
+        {testMode ? "Complete for free (test mode)" : waived ? "Complete hire (free, code applied)" : covered ? "Complete payment (covered by credit)" : `Pay ${formatMoney(payable, currency)}`}
+        {(promo || creditMinor > 0) && !testMode && !waived ? (
           <span className="text-xs font-normal line-through opacity-70">
             {formatMoney(amountMinor, currency)}
           </span>

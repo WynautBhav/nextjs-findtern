@@ -5,7 +5,7 @@
  */
 
 /** Same keys and order as the rail and the old task list: money first, then meetings, then scores, then the rest. */
-export type QueueKey = "calendar" | "payouts" | "nolink" | "unscored" | "messages" | "accepted" | "sheets";
+export type QueueKey = "calendar" | "payouts" | "surplus" | "nolink" | "unscored" | "messages" | "accepted" | "sheets";
 
 export type QueueRecord = {
   /** Stable React key and selection id: unique across all groups, e.g. "payouts:<payoutId>". */

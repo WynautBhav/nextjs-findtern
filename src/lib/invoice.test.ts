@@ -225,3 +225,16 @@ test("the discount rows chain: price before, discount, price after (GST included
   const exp = taxInvoiceHtml({ ...promoBase, buyer: { name: "Acme Inc", place: { kind: "export" as const } }, amountMinor: 400_000, promo: { code: "WELCOME", discountMinor: 100_000 } });
   assert.doesNotMatch(exp, /Price after discount/);
 });
+
+test("a rolled-over timesheet credit prints as its own row: price before credit, the credit line, and the total after", () => {
+  const html = taxInvoiceHtml({ ...promoBase, amountMinor: 400_000, credits: [{ label: "Credit from Oct 2026", minor: 100_000 }] });
+  assert.match(html, /Price before credit<\/span><span>₹\s?5,000\.00/);
+  assert.match(html, /Credit from Oct 2026<\/span><span>-₹\s?1,000\.00/);
+  assert.match(html, /Total<\/span><span>₹\s?4,000\.00/);
+  assert.match(html, /class="price">₹\s?5,000\.00/, "the item row is the price before the credit, so the rows add up");
+  // with a promo too: one "price before", the code, then the credit
+  const both = taxInvoiceHtml({ ...promoBase, amountMinor: 300_000, promo: { code: "WELCOME", discountMinor: 100_000 }, credits: [{ label: "Credit from Oct 2026", minor: 100_000 }] });
+  assert.match(both, /Price before discount<\/span><span>₹\s?5,000\.00/);
+  assert.match(both, /Credit from Oct 2026<\/span><span>-₹\s?1,000\.00/);
+  assert.doesNotMatch(both, /Price before credit/);
+});

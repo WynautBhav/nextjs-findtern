@@ -8,7 +8,10 @@ import { BILLING_TABS, parseTab, TAB_LABEL } from "@/lib/admin/billing/types";
 import { flattenParams, type RawSearchParams } from "@/lib/admin/params";
 import { getSession } from "@/lib/auth";
 
+import { loadSurplusCredits, type SurplusRow } from "@/lib/admin/employer-credits-load";
+
 import { BillingView } from "./billing-view";
+import { SurplusPanel } from "./surplus-panel";
 
 export const metadata: Metadata = { title: "Billing · Admin" };
 export const dynamic = "force-dynamic";
@@ -32,10 +35,14 @@ export default async function AdminBillingPage({ searchParams }: { searchParams?
     console.error("[admin/billing] load failed", error);
   }
 
+  // Employer tab: timesheet surplus to roll over or refund (owner, 1 Dec 2026). A failed load hides the panel, never the tab.
+  const surplus: SurplusRow[] | null = tab === "employer" ? await loadSurplusCredits().catch((error) => (console.error("[admin/billing] surplus load failed", error), null)) : null;
+
   return (
     <div className="space-y-6 lg:space-y-8">
       <AdminPageHeader title="Billing" subtitle={SUBTITLE[tab]} className="!mb-0" />
       <AdminTabs label="Billing" active={tab} items={BILLING_TABS.map((t) => ({ key: t, label: TAB_LABEL[t], href: `/admin/billing?tab=${t}` }))} />
+      {surplus ? <SurplusPanel rows={surplus} mayWrite={mayWrite} /> : null}
       {summary ? (
         <BillingView key={tab} summary={summary} mayLog={mayWrite && tab === "intern"} />
       ) : (

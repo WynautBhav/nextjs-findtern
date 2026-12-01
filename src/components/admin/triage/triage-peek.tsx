@@ -28,6 +28,8 @@ export function primaryLabel(r: QueueRecord): string {
       return "Open the inbox";
     case "sheets":
       return `Review the timesheet for ${r.title}`;
+    case "surplus":
+      return `Decide the surplus for ${r.title}`;
     case "calendar":
       return "Connect the Google calendar";
     case "payouts":

@@ -16,6 +16,7 @@ import { assignInvoiceNumber } from "@/lib/invoice-number";
 import { internInvoiceNumbered } from "@/lib/intern-invoice";
 import { invoiceBuyerPatch } from "@/lib/invoice-buyer";
 import { monthMismatches } from "@/lib/billing-plan";
+import { consumeOrderCredits } from "@/lib/employer-credit-server";
 import { orderProposalIds } from "@/lib/order-ids";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { hireAuditEntry } from "@/lib/hire-audit";
@@ -193,6 +194,9 @@ export async function settleEmployerOrder(input: {
       .update(schema.employerPayments)
       .set({ raw: sql`coalesce(${schema.employerPayments.raw}, '{}'::jsonb) || ${JSON.stringify(invoiceBuyerPatch(buyer))}::jsonb` })
       .where(and(eq(schema.employerPayments.id, order.id), sql`not (coalesce(${schema.employerPayments.raw}, '{}'::jsonb) ? 'invoiceBuyer')`));
+
+    // Rolled-over timesheet surplus this order took off its price is marked used by it, once (lib/employer-credit-server.ts).
+    await consumeOrderCredits(tx, order);
 
     const promo = promoOf(order.raw);
     if (waived) {

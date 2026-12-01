@@ -139,6 +139,7 @@ export default async function AdminCompanyDetailPage({
       ledger={ledger}
       activities={activities}
       canWrite={mayWrite}
+      canRefund={canWrite(session?.permissions, "/api/admin/orders")}
       actions={
         mayWrite ? (
         <>

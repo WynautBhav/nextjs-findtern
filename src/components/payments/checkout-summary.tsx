@@ -8,6 +8,7 @@ import { Pill } from "@/components/app/primitives";
 import { scheduleSummary } from "@/lib/dues-display";
 import { promoTotals } from "@/lib/checkout-selection";
 import { FULL_TIME_FEE, feeRateLabel } from "@/lib/checkout";
+import { planCreditUse } from "@/lib/employer-credit";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { CheckoutPay } from "./checkout-pay";
@@ -58,6 +59,9 @@ export type SummaryLine = {
 
 type Mode = "upfront" | "monthly" | "postpaid";
 
+/** Rolled-over timesheet credit per currency, oldest first ("Credit from Oct 2026"). */
+export type CheckoutCredits = Record<"INR" | "USD", { id: string; amountMinor: number; label: string }[]>;
+
 /**
  * Checkout, as one flow: pick the hire on the left, see exactly what is
  * charged on the right, pay. One hire per payment (legacy checkout), so an
@@ -72,9 +76,11 @@ export function CheckoutSummary({
   prefill,
   initialId,
   testMode = false,
+  credits,
 }: {
   employerId: string;
   testMode?: boolean;
+  credits?: CheckoutCredits;
   lines: SummaryLine[];
   prefill: { name?: string; email?: string; contact?: string };
   /** Preselected line (?proposal=). */
@@ -93,7 +99,11 @@ export function CheckoutSummary({
   const amountOf = (l: SummaryLine, m: Mode) =>
     l.due ? (l.monthlyMinor ?? 0) : m === "postpaid" && l.postpaidMinor != null ? l.postpaidMinor : l.upfrontMinor;
   const amountMinor = line ? amountOf(line, mode) : 0;
-  const { discountMinor, totalMinor } = promoTotals(amountMinor, promo?.discountMinor ?? 0);
+  const { discountMinor, totalMinor: beforeCreditMinor } = promoTotals(amountMinor, promo?.discountMinor ?? 0);
+  // The same rule the server applies at checkout (lib/employer-credit.ts planCreditUse): never on a full waiver or in test mode.
+  const credit = line && !testMode && !promo?.fullWaiver ? planCreditUse(credits?.[line.currency] ?? [], beforeCreditMinor) : { appliedMinor: 0, uses: [] };
+  const creditLabelOf = (id: string) => credits?.[line?.currency ?? "INR"]?.find((c) => c.id === id)?.label ?? "Credit";
+  const totalMinor = beforeCreditMinor - credit.appliedMinor;
   const m = (minor: number, cur: string) => formatMoney(minor, cur, { zeroLabel: false });
   // The one-time fee row: the amount when charged; struck through with (FREE) when the band is waived.
   const fee = line ? (
@@ -285,6 +295,7 @@ export function CheckoutSummary({
               </>
             )}
             {line && promo && discountMinor > 0 ? <Row label={`Promo ${promo.code}`}>{`−${m(discountMinor, line.currency)}`}</Row> : null}
+            {line ? credit.uses.map((u) => <Row key={u.id} label={creditLabelOf(u.id)}>{`−${m(u.minor, line.currency)}`}</Row>) : null}
             {line && promo?.fullWaiver ? (
               <p role="status" className="rounded-apple-sm bg-success-soft px-3 py-2 text-xs font-medium text-success">
                 Complimentary (full waiver): nothing is charged, hiring fee included.
@@ -331,6 +342,7 @@ export function CheckoutSummary({
               mode={mode}
               paymentIndex={line.monthsPaid}
               testMode={testMode}
+              creditMinor={credit.appliedMinor}
               onPromoChange={setPromo}
             />
           </div>
