@@ -386,7 +386,7 @@ export function PromoPanel({ promos, onOpen }: { promos: PromoSeries[]; onOpen: 
                       disabled={x.n === 0}
                       className="group flex h-full w-full max-w-9 min-w-0 flex-col items-center justify-end rounded-t-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
                     >
-                      <span className={cn("nums mb-1 text-[11px]", x.n ? "font-semibold text-foreground" : "text-text-subtle")}>{n(x.n)}</span>
+                      <span className={cn("nums mb-1 text-[11px]", x.n ? "font-semibold text-foreground" : "text-text-subtle max-sm:invisible")}>{n(x.n)}</span>
                       <span
                         aria-hidden
                         className={cn("block w-full rounded-t-[3px] transition-opacity group-hover:opacity-80", PROMO_TONE[i])}
@@ -401,7 +401,8 @@ export function PromoPanel({ promos, onOpen }: { promos: PromoSeries[]; onOpen: 
           <div aria-hidden className="mt-2 grid grid-cols-10 gap-1 text-center text-[11px] leading-tight text-text-subtle sm:gap-2">
             {promos[0]?.bands.map((band, b) => (
               <span key={band.label} className={b % 2 ? "max-sm:invisible" : undefined}>
-                {band.label.replace("%", "")}%
+                {band.label.replace("%", "")}
+                <span className="max-sm:hidden">%</span>
               </span>
             ))}
           </div>
