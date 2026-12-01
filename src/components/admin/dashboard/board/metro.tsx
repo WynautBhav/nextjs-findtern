@@ -137,7 +137,7 @@ function StationCell({ s, theme, last, narrow }: { s: Station; theme: Theme; las
         {caption ? <div className={cn("mt-0.5 text-xs tabular-nums", s.waiting ? t.wait : t.sub)}>{caption}</div> : null}
         {s.faces?.length && s.waiting ? (
           <div className="mt-2 flex md:justify-center">
-            <FacePile faces={s.faces} total={s.waiting} max={4} size="sm" ring={t.ring} onOpen={s.onOpenWaiting} label={`See the ${fmt(s.waiting)} waiting at ${s.label}`} />
+            <FacePile faces={s.faces} total={s.waiting} max={narrow ? 3 : 4} size="sm" ring={t.ring} onOpen={s.onOpenWaiting} label={`See the ${fmt(s.waiting)} waiting at ${s.label}`} />
           </div>
         ) : null}
         {s.spurs?.length ? (
