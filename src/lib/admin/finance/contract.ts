@@ -107,7 +107,7 @@ export type FinanceOverview = {
   gst: { cgstMinor: number; sgstMinor: number; igstMinor: number; href: string };
   cards: Metric[];
   alerts: Alert[];
-  monthly: { month: string; inMinor: number; outMinor: number }[]; // ₹ combined, last 12 months
+  monthly: { month: string; inMinor: number; outMinor: number }[]; // ₹ combined, one entry per month for the past year
   asOf: string;
 };
 
