@@ -171,7 +171,8 @@ export type Part = { key: string; label: string; value: number; color: string; o
  * A whole and its parts: the total (opens everyone), one stacked bar where every part is its share, and a legend of
  * buttons with each count and share. Parts must add up to the total; a part with nothing in it stays in the legend at 0.
  */
-export function Breakdown({ title, total, onOpenTotal, parts }: { title: string; total: number; onOpenTotal: () => void; parts: Part[] }) {
+/** `unit`: what the total counts, said after it ("38 proposals to 35 students"); without it the total reads "Total N". */
+export function Breakdown({ title, total, onOpenTotal, parts, unit }: { title: string; total: number; onOpenTotal: () => void; parts: Part[]; unit?: string }) {
   const sum = parts.reduce((s, p) => s + p.value, 0) || 1;
   return (
     <div className="min-w-0">
@@ -180,11 +181,12 @@ export function Breakdown({ title, total, onOpenTotal, parts }: { title: string;
         <button
           type="button"
           onClick={onOpenTotal}
-          aria-label={`${title}: ${fmt(total)} in total. Open the list`}
+          aria-label={`${title}: ${fmt(total)} ${unit ?? "in total"}. Open the list`}
           className="inline-flex items-baseline gap-1.5 rounded-md text-xs text-text-subtle outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          Total
+          {unit ? null : "Total"}
           <CountUp value={total} className="text-xl font-semibold text-foreground" />
+          {unit}
         </button>
       </div>
       <div role="img" aria-label={`${title}: ${parts.map((p) => `${p.label} ${p.value}`).join(", ")}`} className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-ink-100">

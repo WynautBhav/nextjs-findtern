@@ -42,7 +42,6 @@ const T = {
     label: "text-foreground",
     sub: "text-text-subtle",
     wait: "text-accent-700",
-    rate: "text-text-subtle",
     flow: "var(--color-brand-300)",
     spur: "border-brand-300 text-foreground hover:border-brand-500 hover:bg-brand-50",
     ring: "var(--admin-panel)",
@@ -57,7 +56,6 @@ const T = {
     label: "text-[#f2faf6]",
     sub: "text-[#a9cbbd]",
     wait: "text-accent-300",
-    rate: "text-[#a9cbbd]",
     flow: "#d9f2e6",
     spur: "border-[#3f7f69] text-[#e3f3eb] hover:border-[#8cbaa9] hover:bg-white/5",
     ring: "#0a3a2c",
@@ -73,7 +71,7 @@ function Ring({ s, theme, small = false }: { s: Pick<Station, "label" | "reached
       type="button"
       onClick={s.onOpen}
       disabled={!s.onOpen}
-      aria-label={`${s.label}: ${fmt(s.reached)}${s.waiting ? `, ${fmt(s.waiting)} still at this step` : ""}. Open the list`}
+      aria-label={`${s.label}: ${fmt(s.reached)}${s.waiting ? `, ${fmt(s.waiting)} still here` : ""}. Open the list`}
       className={cn(
         "relative z-10 grid shrink-0 place-items-center rounded-full outline-none transition-transform duration-300 ease-out motion-safe:hover:scale-[1.08] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-default",
         small ? "size-11" : end ? "size-[4.5rem]" : "size-16",
@@ -90,13 +88,13 @@ function Ring({ s, theme, small = false }: { s: Pick<Station, "label" | "reached
   );
 }
 
-/** The line between two stations (ring centre to ring centre, under the rings), people flowing along it, the rate. */
+/** The line between two stations (ring centre to ring centre, under the rings), people flowing along it. Who stopped is
+ * said once, under the station they stopped at ("N still here"), so the line carries no numbers of its own. */
 function Segment({ from, to, theme, narrow }: { from: Station; to: Station; theme: Theme; narrow?: boolean }) {
   const t = T[theme];
-  const conv = from.reached > 0 ? Math.round((to.reached / from.reached) * 100) : null;
-  const drop = from.reached - to.reached;
+  const share = from.reached > 0 ? to.reached / from.reached : 0;
   // More travellers where more people get through; none on a dead segment.
-  const flow = to.reached === 0 ? 0 : Math.max(1, Math.min(4, Math.round(((conv ?? 0) / 100) * 4)));
+  const flow = to.reached === 0 ? 0 : Math.max(1, Math.min(4, Math.round(share * 4)));
   return (
     <div className={cn("relative min-h-12 md:h-8 md:flex-1", narrow ? "md:min-w-9" : "md:min-w-12")}>
       <span
@@ -112,24 +110,15 @@ function Segment({ from, to, theme, narrow }: { from: Station; to: Station; them
           />
         ))}
       </span>
-      <span className={cn("absolute whitespace-nowrap text-xs font-medium leading-none tabular-nums max-md:left-14 max-md:top-1/2 max-md:-translate-y-1/2 md:bottom-4 md:left-1/2 md:-translate-x-1/2", t.rate)}>
-        {conv === null ? "—" : `${conv}%`}
-        {drop > 0 ? <span className="font-normal opacity-80 md:hidden"> · {fmt(drop)} stopped</span> : null}
-      </span>
-      {drop > 0 ? (
-        <span className={cn("absolute left-1/2 top-[calc(100%+0.75rem)] hidden -translate-x-1/2 whitespace-nowrap text-[0.6875rem] leading-none tabular-nums opacity-80 md:block", t.rate)}>
-          {fmt(drop)} stopped
-        </span>
-      ) : null}
     </div>
   );
 }
 
 function StationCell({ s, theme, last, narrow }: { s: Station; theme: Theme; last: boolean; narrow?: boolean }) {
   const t = T[theme];
-  const caption = s.caption ?? (s.waiting ? `${fmt(s.waiting)} still at this step` : s.waiting === 0 ? "none still at this step" : "");
+  const caption = s.caption ?? (s.waiting ? `${fmt(s.waiting)} still here` : s.waiting === 0 ? "none still here" : "");
   return (
-    <div className={cn("relative flex shrink-0 items-start gap-3 md:flex-col md:items-center md:gap-2", narrow ? "md:w-[6.5rem]" : "md:w-32")}>
+    <div className={cn("relative flex shrink-0 items-start gap-3 md:flex-col md:items-center md:gap-2", narrow && s.tone !== "end" ? "md:w-[6.5rem]" : s.tone === "end" ? "md:w-44" : "md:w-32")}>
       {!last || s.branch?.length ? <span aria-hidden className="absolute bottom-0 left-[1.75rem] top-8 w-2 -translate-x-1/2 rounded-full md:hidden" style={{ background: t.line }} /> : null}
       <Ring s={s} theme={theme} />
       <div className="min-w-0 pt-1.5 md:w-full md:pt-0 md:text-center">

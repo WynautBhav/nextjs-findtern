@@ -108,7 +108,7 @@ function DrawerBody({ spec: full, canNudge, onToast: pageToast }: { spec: Drawer
   }, [full, tab, q]);
   // The header counts the tab (not the search), in words that match it.
   const tabCount = tab === "wait" && full.waitingIds ? full.waitingIds.size : full.rows.length;
-  const tabLabel = full.waitingIds ? (tab === "wait" ? "still at this step" : "reached this step (some have moved on)") : full.sub.replace(/^[\d,]+\s/, "");
+  const tabLabel = full.waitingIds ? (tab === "wait" ? "still here" : "reached this step (some have moved on)") : full.sub.replace(/^[\d,]+\s/, "");
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [limit, setLimit] = useState(PAGE);
   // Reason and Feedback only when some row has one (a completed meeting has no reason, a withdrawn one no feedback).

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   journey,
+  mostStuck,
   employerMetrics,
   funnel,
   stopParts,
@@ -374,4 +375,39 @@ test("journey: six nested stages, parts and stop-points add up, lanes split ever
   assert.deepEqual(j.stages[5].waiting, ["i"]);
   assert.deepEqual(j.internship, { received: ["g", "h"], hired: ["g"], acceptedOnly: [], awaiting: ["h"], closed: [] });
   assert.deepEqual(j.fullTime, { received: ["g"], hired: [], acceptedOnly: [], awaiting: ["g"], closed: [] });
+});
+
+test("journey: who got a proposal splits into internship only, full-time only and both; same for hired", () => {
+  const S = (id: string, aiStatus = "completed") => ({ id, profileComplete: true, feePaid: true, feeRoute: "paid" as const, aiStatus });
+  const students = ["a", "b", "c", "d", "e", "f", "g"].map((id) => S(id));
+  const O = (internId: string, track: "internship" | "full_time", reply: "accepted" | "pending" | "rejected", hired = false) => ({ internId, track, reply, hired });
+  const offers = [
+    O("a", "internship", "accepted", true), O("a", "full_time", "accepted", true), // both, hired both ways
+    O("b", "internship", "accepted", true), O("b", "full_time", "pending"), // both, hired on internship only
+    O("c", "internship", "pending"), O("c", "internship", "rejected"), // internship only, two proposals
+    O("d", "full_time", "accepted", true), // full-time only, hired
+    O("e", "internship", "rejected"), // internship only
+  ];
+  const j = journey(students, offers);
+  const len = (x: Record<string, string[]>) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, v.length]));
+  assert.deepEqual(len(j.split), { any: 5, internshipOnly: 2, fullTimeOnly: 1, both: 2 });
+  assert.deepEqual(len(j.hiredSplit), { any: 3, internshipOnly: 1, fullTimeOnly: 1, both: 1 });
+  for (const s of [j.split, j.hiredSplit]) assert.equal(s.internshipOnly.length + s.fullTimeOnly.length + s.both.length, s.any.length);
+  // The split agrees with the lanes and with the last stage's "no proposal yet".
+  assert.equal(j.split.internshipOnly.length + j.split.both.length, j.internship.received.length);
+  assert.equal(j.split.fullTimeOnly.length + j.split.both.length, j.fullTime.received.length);
+  assert.equal(j.hiredSplit.internshipOnly.length + j.hiredSplit.both.length, j.internship.hired.length);
+  assert.equal(j.split.any.length + j.stages[5].waiting.length, j.stages[5].reached.length);
+});
+
+test("mostStuck: the stop holding the most people, in plain words, counting the lanes' unanswered students", () => {
+  const S = (id: string, o: Partial<{ profileComplete: boolean; feePaid: boolean; aiStatus: string }> = {}) => ({ id, profileComplete: false, feePaid: false, feeRoute: null, aiStatus: "not_applied", ...o });
+  const done = { profileComplete: true, feePaid: true, aiStatus: "completed" };
+  const students = [S("a"), S("b", done), S("c", done), S("d", done), S("e", done)];
+  const pending = (internId: string) => ({ internId, track: "internship" as const, reply: "pending" as const, hired: false });
+  // 3 interviewed with no proposal beat 1 who has not finished the profile.
+  assert.deepEqual(mostStuck(journey(students, [pending("e")])), { count: 3, text: "3 interviewed, no proposal yet" });
+  // 4 waiting on an internship reply beat everything else.
+  assert.deepEqual(mostStuck(journey(students, ["b", "c", "d", "e"].map(pending))), { count: 4, text: "4 haven't replied to an internship proposal" });
+  assert.equal(mostStuck(journey([], [])), null);
 });
