@@ -116,7 +116,7 @@ function Stages({ stages, open, faces }: { stages: JourneyStage[]; open: OpenIds
               <p className="text-[0.8125rem] text-[#a9cbbd]">No one stopped</p>
             )}
             {s.waiting.length > 0 ? <FacePile faces={faces(s.waiting)} total={s.waiting.length} max={4} size="sm" ring="var(--admin-deep)" onOpen={() => open(`${s.label}: stopped here`, s.waiting)} label={`See the ${fmt(s.waiting.length)} who stopped at ${s.label}`} /> : null}
-            <PartList parts={s.parts.length ? s.parts : s.waitingParts.length > 1 ? s.waitingParts : []} total={s.parts.length ? s.reached.length : s.waiting.length} swatch={s.parts.length > 0} label={s.label} open={open} />
+            <PartList parts={s.parts.length ? s.parts : s.waiting.length && s.waitingParts.length > 1 ? s.waitingParts.filter((p) => p.ids.length > 0) : []} total={s.parts.length ? s.reached.length : s.waiting.length} swatch={s.parts.length > 0} label={s.label} open={open} />
           </li>
         ))}
       </ol>
@@ -130,11 +130,12 @@ function PartList({ parts, total, swatch, label, open }: { parts: JourneyPart[];
     <ul className="space-y-0.5">
       {parts.map((p) => (
         <li key={p.key}>
-          <button type="button" onClick={() => open(`${label}: ${p.label}`, p.ids)} className={cn(BTN, "flex w-full items-baseline gap-1.5 py-0.5 text-xs text-[#cfe6db] hover:text-white")}>
+          <button type="button" onClick={() => open(`${label}: ${p.label}`, p.ids)} className={cn(BTN, "flex w-full flex-wrap items-baseline gap-x-1.5 py-0.5 text-xs text-[#cfe6db] hover:text-white")}>
             {swatch ? <span aria-hidden className="inline-block size-2 shrink-0 translate-y-px rounded-[2px]" style={{ background: PART_FILL[p.key] ?? C.go }} /> : null}
-            <span className="min-w-0 truncate">{p.label}</span>
-            <span className="ml-auto shrink-0 tabular-nums text-[#f2faf6]">{fmt(p.ids.length)}</span>
-            <span className="w-8 shrink-0 text-right tabular-nums text-[#a9cbbd]">{pctOf(p.ids.length, total)}%</span>
+            <span>{p.label}</span>
+            <span className="whitespace-nowrap tabular-nums">
+              <span className="font-semibold text-[#f2faf6]">{fmt(p.ids.length)}</span> <span className="text-[#a9cbbd]">{pctOf(p.ids.length, total)}%</span>
+            </span>
           </button>
         </li>
       ))}
@@ -273,9 +274,14 @@ function PhoneList({ journey, open }: { journey: Journey; open: OpenIds }) {
   return (
     <div className="space-y-4 md:hidden">
       <ol>
-        {journey.stages.map((s, i) =>
+        {journey.stages.map((s, i) => [
           row(s.key, s.label, s.reached, top, i === journey.stages.length - 1 ? C.hired : C.go, () => open(s.label, s.reached, s.waiting), s.waiting.length ? `${fmt(s.waiting.length)} ${i === journey.stages.length - 1 ? "without a proposal" : "stopped here"}` : undefined),
-        )}
+          s.parts.length ? (
+            <li key={`${s.key}-parts`} className="pb-1">
+              <PartList parts={s.parts} total={s.reached.length} swatch label={s.label} open={open} />
+            </li>
+          ) : null,
+        ])}
       </ol>
       {lane("Internship", journey.internship)}
       {lane("Full-time", journey.fullTime)}
