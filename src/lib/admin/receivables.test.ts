@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { computeReceivables, moneyRowFilter, narrowReceivables, type ReceivablesInput } from "./receivables.ts";
+import { computeReceivables, moneyRowFilter, narrowReceivables, receivedBySource, type ReceivablesInput } from "./receivables.ts";
 
 test("receivables and payables with INR totals", () => {
   const input: ReceivablesInput = {
@@ -116,4 +116,49 @@ test("college seat batches count as money received; paid college withdrawals as 
   const candidateOnly = computeReceivables(input, { receivables: "candidate", payables: "candidate" });
   assert.equal(candidateOnly.totals.receivedMinor, 0);
   assert.equal(candidateOnly.totals.paidOutMinor, 0);
+});
+
+test("college on every row, a college filter, and money received split Employer / Intern / College that adds up", () => {
+  const input: ReceivablesInput = {
+    since: new Date("2026-01-01T00:00:00Z"),
+    until: new Date("2027-01-01T00:00:00Z"),
+    employerName: (id) => (id === "e1" ? "Acme" : "Beta"),
+    internName: (id) => ({ i1: "Asha K", i2: "Ravi M", i3: "Neha P" })[id] ?? "Candidate",
+    collegeOfIntern: (id) => ({ i1: "JKLU", i2: "Poornima" })[id] ?? null, // i3 is not in a college
+    scoreOf: () => 7,
+    activationFeeMinor: 249_900,
+    proposals: [{ id: "a", employerId: "e1", internId: "i2", status: "accepted", currency: "INR", offerDetails: { monthlyAmount: 10000, duration: "1m", startDate: "2026-11-01" } }],
+    employerPayments: [
+      { id: "o1", employerId: "e1", orderId: "ord1", paymentId: "pay1", status: "paid", amountMinor: 2_000_000, currency: "INR", paidAt: new Date("2026-05-20"), createdAt: null, raw: {} },
+      { id: "o2", employerId: "e2", orderId: "ord2", paymentId: "pay2", status: "paid", amountMinor: 700_000, currency: "INR", paidAt: new Date("2026-05-21"), createdAt: null, raw: {} },
+    ],
+    internPayments: [
+      { id: "f1", internId: "i1", paymentId: "r1", status: "paid", amountMinor: 249_900, currency: "INR", paidAt: new Date("2026-02-01"), createdAt: null },
+      { id: "f3", internId: "i3", paymentId: "r3", status: "paid", amountMinor: 100_000, currency: "INR", paidAt: new Date("2026-02-02"), createdAt: null },
+    ],
+    unpaidProfiles: [],
+    payouts: [{ id: "po1", internId: "i1", status: "paid", amountMinor: 1_000_000, currency: "INR", referenceId: "U1", paidAt: new Date("2026-07-01"), createdAt: null, raw: {} }],
+    collegeName: () => "IIT X",
+    collegeBatches: [{ id: "b1", collegeId: "c1", status: "paid", amountMinor: 24_000_000, invoiceNumber: null, referenceId: null, paidAt: new Date("2026-11-05T06:00:00Z"), createdAt: null }],
+  };
+  const r = computeReceivables(input, { receivables: "both", payables: "both" });
+  const col = (id: string) => r.receivables.find((x) => x.id === id)?.collegeName ?? null;
+  assert.deepEqual([col("fee:f1"), col("fee:f3"), col("order:o1"), col("college_batch:b1"), col("due:a")], ["JKLU", null, null, "IIT X", "Poornima"]);
+  assert.equal(r.payables[0].collegeName, "JKLU");
+
+  const split = receivedBySource(r.receivables);
+  assert.deepEqual(split, { employerMinor: 2_700_000, internMinor: 349_900, collegeMinor: 24_000_000 });
+  assert.equal(split.employerMinor + split.internMinor + split.collegeMinor, r.totals.receivedMinor);
+
+  // A college filter narrows both tables and the totals, and the parts still add up.
+  const jklu = narrowReceivables(r, moneyRowFilter({ college: "jklu" }));
+  assert.deepEqual(jklu.receivables.map((x) => x.id), ["fee:f1"]);
+  assert.deepEqual(jklu.payables.map((x) => x.id), ["payout:po1"]);
+  assert.equal(jklu.totals.receivedMinor, 249_900);
+  assert.deepEqual(receivedBySource(jklu.receivables), { employerMinor: 0, internMinor: 249_900, collegeMinor: 0 });
+  assert.equal(jklu.refunds.length, 0); // refunds are company rows
+  // The college seat sale belongs to its own college.
+  const iit = narrowReceivables(r, moneyRowFilter({ college: "IIT X" }));
+  assert.equal(receivedBySource(iit.receivables).collegeMinor, iit.totals.receivedMinor);
+  assert.equal(moneyRowFilter({ college: "  JKLU " }).college, "JKLU");
 });

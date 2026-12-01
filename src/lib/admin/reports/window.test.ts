@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bucketKeys, bucketKeyOf, bucketLabel, parseReportWindow, trendSpec } from "./window.ts";
+import { REPORT_TABS, TAB_LABELS, bucketKeys, bucketKeyOf, bucketLabel, parseReportWindow, trendSpec } from "./window.ts";
 
 // 17 Nov 2026 is a Tuesday. 10:00 IST = 04:30 UTC.
 const NOW = new Date("2026-11-17T04:30:00Z");
@@ -71,7 +71,7 @@ test("all time has no start and no previous period", () => {
 });
 
 test("tab and range are validated", () => {
-  assert.equal(parseReportWindow({ tab: "finance" }, NOW).tab, "finance");
+  assert.equal(parseReportWindow({ tab: "transactions" }, NOW).tab, "transactions");
   assert.equal(parseReportWindow({ tab: "nope", range: "decade" }, NOW).tab, "overview");
   assert.equal(parseReportWindow({ range: "decade" }, NOW).kind, "month");
 });
@@ -121,7 +121,25 @@ test("bucket labels are short and unambiguous", () => {
 test("exportRange: a tab link means the tab's window; a legacy link keeps its own reading", async () => {
   const { exportRange } = await import("./window.ts");
   const legacy = () => ({ since: new Date("2020-01-01T00:00:00Z"), until: null });
-  assert.equal(iso(exportRange({ tab: "finance", range: "today" }, legacy, NOW).since), "2026-11-16T18:30:00.000Z");
+  assert.equal(iso(exportRange({ tab: "transactions", range: "today" }, legacy, NOW).since), "2026-11-16T18:30:00.000Z");
   assert.equal(iso(exportRange({ period: "30d" }, legacy, NOW).since), "2020-01-01T00:00:00.000Z");
   assert.equal(exportRange({ range: "all" }, legacy, NOW).since, null);
+});
+
+test("the tabs are the old report's, in its order, and the old tab links still land on their new tab", () => {
+  assert.deepEqual(REPORT_TABS, ["overview", "interns", "companies", "performance", "transactions"]);
+  assert.deepEqual(REPORT_TABS.map((t) => TAB_LABELS[t]), ["Overview", "Interns", "Companies", "Performance", "Transactions"]);
+  assert.equal(parseReportWindow({ tab: "employers" }, NOW).tab, "companies");
+  assert.equal(parseReportWindow({ tab: "finance" }, NOW).tab, "transactions");
+});
+
+test("the old presets: 7 days, 30 days, 3, 6 and 18 months, each a calendar-aligned window ending now", () => {
+  const w = (period: string) => parseReportWindow({ period }, NOW);
+  assert.deepEqual(["7d", "30d", "90d", "180d", "540d"].map((p) => w(p).label), ["Last 7 days", "Last 30 days", "Last 3 months", "Last 6 months", "Last 18 months"]);
+  assert.ok(["7d", "30d", "90d", "180d", "540d"].every((p) => w(p).kind === "preset"));
+  assert.equal(iso(w("540d").since), "2025-05-26T18:30:00.000Z"); // 540 India days: today (17 Nov 2026) and the 539 before
+  // A longer window gets month buckets, at most 24 of them.
+  const spec = trendSpec(w("540d"), NOW);
+  assert.equal(spec.bucket, "month");
+  assert.ok(spec.keys.length <= 24 && spec.keys.length >= 17);
 });

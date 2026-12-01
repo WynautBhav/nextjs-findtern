@@ -89,3 +89,16 @@ test("rejects something that is not a zip", () => {
   assert.equal(isXlsx(Buffer.from("email,coding\n")), false);
   assert.throws(() => readXlsxRows(Buffer.from("PK\x03\x04 nope")));
 });
+
+test("a workbook has one worksheet per sheet, in order, and a one-sheet workbook is exactly buildXlsx", async () => {
+  const { buildXlsx, buildXlsxWorkbook, readXlsxRows } = await import("./xlsx.ts");
+  const hires = [["Intern", "Billed"], ["Asha", 12.5]];
+  const money = [["Date", "Amount"], ["2026-03-01", 99]];
+  const book = buildXlsxWorkbook([{ name: "Hired interns", rows: hires, moneyCols: [1] }, { name: "Receivables: all/any", rows: money }]);
+  const text = Buffer.from(book).toString("latin1");
+  assert.ok(text.indexOf('name="Hired interns" sheetId="1"') < text.indexOf('sheetId="2"'));
+  assert.ok(text.includes('name="Receivables  all any"')); // Excel's forbidden characters are blanked
+  assert.ok(text.includes("xl/worksheets/sheet1.xml") && text.includes("xl/worksheets/sheet2.xml") && !text.includes("sheet3.xml"));
+  assert.deepEqual(readXlsxRows(book), [["Intern", "Billed"], ["Asha", "12.5"]]); // the first sheet reads back
+  assert.deepEqual(buildXlsxWorkbook([{ name: "Interns", rows: hires, moneyCols: [1] }]), buildXlsx("Interns", hires, [1]));
+});

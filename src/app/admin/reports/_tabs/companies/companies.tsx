@@ -42,7 +42,7 @@ export default async function Companies({ window: w, params }: TabProps) {
         action={<ExportLink href={csv} label="Export the filtered companies as CSV" />}
       />
       <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--admin-rule)] px-[var(--admin-pad-panel)] py-3.5">
-        <SearchForm params={params} name="cq" label="Search companies" placeholder="Company, email, city" drop={["cpage"]}>
+        <SearchForm params={params} name="cq" label="Search companies" placeholder="Company, email, city" drop={["cpage", "cstatus"]}>
           <SelectField name="cstatus" label="Show" value={f.status} options={STATUS_OPTIONS} />
         </SearchForm>
         <nav aria-label="Sort companies" className="ml-auto flex flex-wrap gap-1 text-sm">

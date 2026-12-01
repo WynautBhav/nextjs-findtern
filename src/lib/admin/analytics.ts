@@ -1,9 +1,10 @@
 import { isSettledStatus } from "../refund-accounting.ts";
 import { parseOffer } from "../offer.ts";
 import { toInrMinor } from "./money.ts";
-import { revenueMinorOf } from "./revenue.ts";
+import { istDayKey, revenueMinorOf } from "./revenue.ts";
 import { shortDateTime } from "../format.ts";
 import { isHiredProposal } from "../hire-status.ts";
+import { hiredKindsOf, isPpoOffer } from "./dashboard-board-pure.ts";
 import { effectiveProposalStatus } from "../proposal-expiry.ts";
 
 /**
@@ -48,7 +49,21 @@ export type AnalyticsInput = {
   /** Interns who gave a city, most first, already grouped and limited in SQL; `citiesTotal` is everyone who gave one. */
   cities?: { city: string; count: number }[];
   citiesTotal?: number;
+  /** The college each intern belongs to now (an active college membership); an intern with none is not in the map. */
+  collegeOf?: Map<string, { id: string; name: string }>;
+  /** What the employer was billed for each hire, in INR minor, by proposal id (companyLedger); a hire with none recorded is not in the map. */
+  billedInrMinor?: Map<string, number>;
 };
+
+/** How a hire is shown: an internship, a full-time job, or a full-time job that followed an internship (PPO). */
+export type HireType = "internship" | "full-time" | "ppo";
+
+/** The type of one hire, by the same rule as the dashboard and Master data (hiredKindsOf): PPO is a full-time offer built on an internship. */
+export function hireTypeOf(offerDetails: unknown, currency: string | null): HireType {
+  const fullTime = Boolean(parseOffer(offerDetails, currency).fullTime);
+  const k = hiredKindsOf([{ hired: true, track: fullTime ? "full_time" : "internship", ppo: isPpoOffer(offerDetails, fullTime) }]);
+  return k.ppo ? "ppo" : k.fullTime ? "full-time" : "internship";
+}
 
 const pct = (n: number, d: number) => (d > 0 ? Number(((n / d) * 100).toFixed(1)) : 0);
 const ratio = (n: number, d: number) => (d > 0 ? Number((n / d).toFixed(1)) : 0);
@@ -128,6 +143,8 @@ export function computeAnalytics(input: AnalyticsInput) {
     signups,
     activeUsers,
     companies,
+    /** Every real company, whenever it joined (the Companies tile; `companies` is only those who joined in the range). */
+    totalCompanies: input.employers.length,
     projects: projectsIn.length,
     activeProjects,
     activeEmployers: activeEmployerIds.size,
@@ -137,7 +154,10 @@ export function computeAnalytics(input: AnalyticsInput) {
     fullTimeProposals,
     pendingProposals: proposalsIn.filter((p) => ["sent", "draft", "interview_scheduled", "under_review"].includes(effectiveProposalStatus(p))).length,
     hires: hiresIn.length,
+    // Internship + full-time = hires. A PPO is a full-time job, so it is inside fullTimeHires; ppoHires is the part of it.
+    internshipHires: hiresIn.length - hiresIn.filter(isFullTime).length,
     fullTimeHires: hiresIn.filter(isFullTime).length,
+    ppoHires: hiresIn.filter((p) => hireTypeOf(p.offerDetails, p.currency) === "ppo").length,
     revenueMinor: revenueEmployersMinor + revenueInternsMinor + revenueCollegesMinor,
     revenueEmployersMinor,
     revenueInternsMinor,
@@ -280,12 +300,17 @@ export function computeAnalytics(input: AnalyticsInput) {
   const employerName = new Map(input.employers.map((e) => [e.id, e.companyName]));
   const hiredList = hiresIn
     .map((p) => ({
+      proposalId: p.id,
       internId: p.internId,
       internName: internName.get(p.internId) ?? "Candidate",
+      collegeId: input.collegeOf?.get(p.internId)?.id ?? null,
+      collegeName: input.collegeOf?.get(p.internId)?.name ?? null,
       companyId: p.employerId,
       companyName: employerName.get(p.employerId) ?? "Company",
       hiredAt: p.hiredAt ? new Date(p.hiredAt).toISOString() : null,
-      kind: isFullTime(p) ? ("full-time" as const) : ("internship" as const),
+      type: hireTypeOf(p.offerDetails, p.currency),
+      status: p.status.trim().toLowerCase() === "completed" ? ("completed" as const) : ("hired" as const),
+      billedInrMinor: input.billedInrMinor?.get(p.id) ?? null,
     }))
     .sort((a, b) => String(b.hiredAt).localeCompare(String(a.hiredAt)));
 
@@ -338,17 +363,19 @@ export function filterCompanies<T extends { name: string; status: string }>(list
 
 export type Analytics = ReturnType<typeof computeAnalytics>;
 
-export type HireFilter = { kind: "" | "internship" | "full-time"; from: string; to: string; q: string };
+export type HireFilter = { type: "" | HireType; from: string; to: string; q: string; college: string };
 
-/** The hires list filters (legacy: type, hired-date range, search). Dates are `YYYY-MM-DD`, inclusive. */
+/** The hires list filters: type (full-time includes PPO, as in the totals; ppo is just those), college, hired-date range, search. Dates are `YYYY-MM-DD`, inclusive. */
 export function filterHires(list: Analytics["hiredList"], f: HireFilter): Analytics["hiredList"] {
   const q = f.q.trim().toLowerCase();
   return list.filter((h) => {
-    if (f.kind && h.kind !== f.kind) return false;
-    const day = h.hiredAt ? h.hiredAt.slice(0, 10) : "";
+    if (f.type === "full-time" ? h.type === "internship" : f.type && h.type !== f.type) return false;
+    if (f.college && h.collegeId !== f.college) return false;
+    // India calendar day, like every date filter on the Reports page.
+    const day = h.hiredAt ? (istDayKey(new Date(h.hiredAt)) ?? "") : "";
     if (f.from && (!day || day < f.from)) return false;
     if (f.to && (!day || day > f.to)) return false;
-    if (q && !`${h.internName} ${h.companyName}`.toLowerCase().includes(q)) return false;
+    if (q && !`${h.internName} ${h.companyName} ${h.collegeName ?? ""}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }

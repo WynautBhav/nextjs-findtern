@@ -171,6 +171,13 @@ const emp = (rows: { id: string }[]): MetricList => ({ kind: "employers", ids: r
  * (a full-time offer built on an internship). ONE rule for the dashboard's Hired branches and Master data's Hired
  * column and filters (bug 30 Nov 2026: the dashboard used only the newest hire, so a student hired both ways vanished).
  */
+/** A full-time offer built on an internship with the same company (offerDetails.fullTimeOffer.baseProposalId): the one PPO rule. */
+export function isPpoOffer(offerDetails: unknown, fullTime: boolean): boolean {
+  const od = offerDetails && typeof offerDetails === "object" ? (offerDetails as Record<string, unknown>) : {};
+  const ft = od.fullTimeOffer && typeof od.fullTimeOffer === "object" ? (od.fullTimeOffer as Record<string, unknown>) : {};
+  return fullTime && typeof ft.baseProposalId === "string";
+}
+
 export function hiredKindsOf(offers: readonly Pick<BoardOffer, "hired" | "track" | "ppo">[]): { internship: boolean; fullTime: boolean; ppo: boolean } {
   const hired = offers.filter((o) => o.hired);
   return {

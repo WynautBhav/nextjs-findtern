@@ -7,15 +7,17 @@
  * bucket computed here and one computed in SQL always agree.
  *
  * URL: `?tab=interns&range=week` (today | week | month | all). The older
- * `period=30d` presets and a custom `from`/`to` still work and win over
+ * `period=30d` presets (7d, 30d, 90d, 180d, 540d) and a custom `from`/`to` still work and win over
  * `range`, so every link the old Reports, Analytics and Money pages made keeps
  * its meaning.
  */
 import { istDateRange, istDayKey, istDayKeys, istDayStart } from "../revenue.ts";
 
-export const REPORT_TABS = ["overview", "interns", "employers", "finance"] as const;
+export const REPORT_TABS = ["overview", "interns", "companies", "performance", "transactions"] as const;
 export type ReportTab = (typeof REPORT_TABS)[number];
-export const TAB_LABELS: Record<ReportTab, string> = { overview: "Overview", interns: "Interns", employers: "Employers", finance: "Finance" };
+export const TAB_LABELS: Record<ReportTab, string> = { overview: "Overview", interns: "Interns", companies: "Companies", performance: "Performance", transactions: "Transactions" };
+/** Names the tabs had before they matched the old report: a saved link with one still opens the right tab. */
+const TAB_ALIAS: Record<string, ReportTab> = { employers: "companies", finance: "transactions" };
 
 export type RangeKind = "today" | "week" | "month" | "preset" | "custom" | "all";
 export type BucketUnit = "day" | "week" | "month";
@@ -96,10 +98,12 @@ const shortDay = (key: string) => {
   return `${Number(d)} ${MON[Number(m) - 1]}`;
 };
 
-const PRESET_LABEL: Record<string, string> = { "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 3 months", "180d": "Last 6 months", "365d": "Last 12 months" };
+/** The old report's presets, from Last 7 days to Last 18 months; 365d is kept for links made before. */
+const PRESET_LABEL: Record<string, string> = { "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 3 months", "180d": "Last 6 months", "540d": "Last 18 months", "365d": "Last 12 months" };
 
 export function parseReportWindow(params: Record<string, string | undefined>, now: Date = new Date()): ReportWindow {
-  const tab = (REPORT_TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as ReportTab) : "overview";
+  const asked = TAB_ALIAS[params.tab ?? ""] ?? params.tab ?? "";
+  const tab = (REPORT_TABS as readonly string[]).includes(asked) ? (asked as ReportTab) : "overview";
   const custom = istDateRange(params.from, params.to);
   const base = { tab, until: null as Date | null };
 

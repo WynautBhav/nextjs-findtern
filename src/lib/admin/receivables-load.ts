@@ -1,4 +1,4 @@
-import { eq, inArray, or, sql, type SQL } from "drizzle-orm";
+import { eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 
 import { hiredProposalSql } from "@/lib/employer-visibility";
 import { getDb, schema } from "@/lib/db";
@@ -23,7 +23,7 @@ export async function loadReceivables(
   filter: { receivables: MoneyFilter; payables: MoneyFilter },
 ) {
   const db = getDb();
-  const [employers, interns, onboarding, proposals, employerPayments, internPayments, payouts, feeMinor, collegeBatches, collegePayouts, colleges] = await Promise.all([
+  const [employers, interns, onboarding, proposals, employerPayments, internPayments, payouts, feeMinor, collegeBatches, collegePayouts, colleges, memberships] = await Promise.all([
     db.select({ id: schema.employers.id, name: schema.employers.companyName }).from(schema.employers).where(realEmployers()),
     db
       .select({ id: schema.users.id, firstName: schema.users.firstName, lastName: schema.users.lastName })
@@ -88,8 +88,11 @@ export async function loadReceivables(
     db.select().from(schema.collegeSeatBatches).where(eq(schema.collegeSeatBatches.status, PAID_STATUS)),
     db.select().from(schema.collegePayouts).where(eq(schema.collegePayouts.status, PAID_STATUS)),
     db.select({ id: schema.colleges.id, name: schema.colleges.name }).from(schema.colleges),
+    // The college each intern is in now (an active membership).
+    db.select({ userId: schema.collegeMemberships.userId, collegeId: schema.collegeMemberships.collegeId }).from(schema.collegeMemberships).where(isNull(schema.collegeMemberships.leftAt)),
   ]);
   const collegeNames = new Map(colleges.map((c) => [c.id, c.name]));
+  const internCollege = new Map(memberships.map((m) => [m.userId, collegeNames.get(m.collegeId) ?? null]));
 
   const employerName = new Map(employers.map((e) => [e.id, e.name]));
   const realIds = new Set(employers.map((e) => e.id));
@@ -125,6 +128,7 @@ export async function loadReceivables(
       collegeBatches,
       collegePayouts,
       collegeName: (id) => collegeNames.get(id) ?? "College",
+      collegeOfIntern: (id) => internCollege.get(id) ?? null,
     },
     filter,
   );

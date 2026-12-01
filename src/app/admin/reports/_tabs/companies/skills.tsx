@@ -2,31 +2,26 @@ import { Panel, PanelHeader } from "@/components/admin/panel";
 import { RankCard } from "@/components/admin/reports/rank-card";
 import { SimpleTable } from "@/components/admin/reports/simple-table";
 import { demandSupplyGap, SHORT_BELOW, SURPLUS_FROM } from "@/lib/admin/reports/employers";
-import { loadHighestPaying, loadSkillDemand } from "@/lib/admin/reports/employers-load";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { loadSkillDemand } from "@/lib/admin/reports/employers-load";
+import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import type { TabProps } from "../types";
 
 const VERDICT = { short: "Short of interns", balanced: "Balanced", surplus: "Plenty of interns" } as const;
 const TONE = { short: "bg-red-500/12 text-red-800 dark:text-red-300", balanced: "bg-[color:var(--admin-panel-2)] text-foreground", surplus: "bg-emerald-500/12 text-emerald-800 dark:text-emerald-300" } as const;
 
-/** What employers ask for, how many interns have it, and what pays most. */
-export default async function Skills({ window: w }: TabProps) {
-  const [d, pay] = await Promise.all([loadSkillDemand(w), loadHighestPaying(w)]);
+/** What employers ask for in live projects, and how many interns have it. */
+export default async function Skills() {
+  const d = await loadSkillDemand();
   const gap = demandSupplyGap(d.live, d.supply);
-  const win = w.kind === "all" ? "all time" : w.label.toLowerCase();
 
   return (
     <div className="space-y-5 lg:space-y-6" data-rp="employers-skills">
       <RankCard
         title="Skills employers ask for"
-        description="How many projects list each skill (top 20 each)."
+        description="How many live projects list each skill (top 20). Skills asked for in the period are on the Overview tab."
         empty="No project lists a skill yet."
-        groups={[
-          { title: "In live projects now", rows: d.live.map((r) => ({ label: r.label, value: r.count })) },
-          { title: `In projects posted ${win}`, rows: d.posted.map((r) => ({ label: r.label, value: r.count })) },
-        ]}
+        groups={[{ title: "In live projects now", rows: d.live.map((r) => ({ label: r.label, value: r.count })) }]}
       />
       <Panel>
         <PanelHeader
@@ -47,12 +42,6 @@ export default async function Skills({ window: w }: TabProps) {
           empty={{ title: "No live demand", body: "No published project lists a skill right now." }}
         />
       </Panel>
-      <RankCard
-        title="Highest-paying skills"
-        description={`Average monthly offer in rupees on internship offers sent ${win}${pay.capped ? " (the latest 2,000 offers)" : ""}.`}
-        empty="No internship offer with a monthly amount in this period."
-        groups={[{ title: "Average monthly offer", note: `${formatNumber(pay.sampled)} offers read`, rows: pay.rows.map((r) => ({ label: `${r.skill} (${r.offers})`, value: r.avgMonthlyMinor, display: formatMoney(r.avgMonthlyMinor, "INR") })) }]}
-      />
     </div>
   );
 }

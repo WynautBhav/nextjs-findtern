@@ -13,7 +13,7 @@ test("changing a filter resets that table's page when asked", () => {
 });
 
 test("switching range clears the period and custom dates so they cannot win", () => {
-  assert.equal(reportHref({ tab: "finance", period: "30d", from: "2026-11-01" }, { range: "week" }, ["period", "from", "to"]), "/admin/reports?tab=finance&range=week");
+  assert.equal(reportHref({ tab: "transactions", period: "30d", from: "2026-11-01" }, { range: "week" }, ["period", "from", "to"]), "/admin/reports?tab=transactions&range=week");
 });
 
 test("no query at all is the bare path", () => {

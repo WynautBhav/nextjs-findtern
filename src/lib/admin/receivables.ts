@@ -35,6 +35,8 @@ export type MoneyRow = {
   description: string;
   companyName: string | null;
   candidateName: string | null;
+  /** The college the row belongs to: the candidate's college (an active membership), or the college itself for a seat sale or withdrawal. Left out when there is none, so a ledger with no college reads exactly as before. */
+  collegeName?: string;
   amountMinor: number;
   currency: string;
   inrMinor: number;
@@ -96,6 +98,8 @@ export type ReceivablesInput = {
   collegeBatches?: { id: string; collegeId: string; status: string; amountMinor: number; invoiceNumber: string | null; referenceId: string | null; paidAt: Date | null; createdAt: Date | null; seats?: number }[];
   collegePayouts?: { id: string; collegeId: string; status: string; amountMinor: number; referenceId: string | null; paidAt: Date | null; createdAt: Date | null }[];
   collegeName?: (id: string) => string;
+  /** The college an intern is in now, or null; rows of that intern carry it. */
+  collegeOfIntern?: (internId: string) => string | null;
   /** The live hiring-fee setting, for offers accepted but not yet paid. */
   feeSetting?: PerHireFeeSetting;
 };
@@ -123,7 +127,8 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
   const payables: MoneyRow[] = [];
   const refunds: RefundRow[] = [];
   const refundFlags: RefundFlag[] = [];
-  const row = (r: Omit<MoneyRow, "inrMinor">): MoneyRow => ({ ...r, inrMinor: toInrMinor(r.amountMinor, r.currency) });
+  const row = (r: Omit<MoneyRow, "inrMinor" | "collegeName"> & { collegeName?: string | null }): MoneyRow => ({ ...r, collegeName: r.collegeName || undefined, inrMinor: toInrMinor(r.amountMinor, r.currency) });
+  const collegeOf = (internId: string) => input.collegeOfIntern?.(internId) ?? null;
 
   /** The contra rows of one order, dated by the refund's own day, and the payout flag when an intern was already paid. */
   const refundRowsOf = (p: ReceivablesInput["employerPayments"][number]) => {
@@ -208,6 +213,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           status: "received",
           description: `College seat batch${b.invoiceNumber ? ` (invoice ${b.invoiceNumber})` : ""}`,
           companyName: input.collegeName?.(b.collegeId) ?? "College",
+          collegeName: input.collegeName?.(b.collegeId) ?? "College",
           candidateName: null,
           amountMinor: b.amountMinor,
           currency: "INR",
@@ -230,6 +236,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           description: offer.fullTime ? "Full-time hiring fee (offer accepted, unpaid)" : "Offer accepted, awaiting payment",
           companyName: input.employerName(p.employerId),
           candidateName: input.internName(p.internId),
+          collegeName: collegeOf(p.internId),
           amountMinor: acceptedLineCharge(offer, "upfront", { feeSetting: input.feeSetting, bandScore: input.scoreOf?.(p.internId) }).totalMinor,
           currency: offer.currency,
           reference: null,
@@ -258,6 +265,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
             description: postpaid ? `Month ${i + 1} of ${d.months} stipend (due 2 days before the intern is paid)` : `Monthly instalment ${i + 1} of ${d.months}`,
             companyName: input.employerName(p.employerId),
             candidateName: input.internName(p.internId),
+            collegeName: collegeOf(p.internId),
             amountMinor: instalment,
             currency: offer.currency,
             reference: null,
@@ -281,6 +289,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           description: "Activation fee",
           companyName: null,
           candidateName: input.internName(p.internId),
+          collegeName: collegeOf(p.internId),
           amountMinor: p.amountMinor,
           currency: p.currency,
           reference: p.paymentId,
@@ -299,6 +308,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           description: "Profile created, activation fee not paid",
           companyName: null,
           candidateName: input.internName(o.userId),
+          collegeName: collegeOf(o.userId),
           amountMinor: input.activationFeeMinor,
           currency: "INR",
           reference: null,
@@ -319,6 +329,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           status: "paid",
           description: "College withdrawal paid",
           companyName: input.collegeName?.(p.collegeId) ?? "College",
+          collegeName: input.collegeName?.(p.collegeId) ?? "College",
           candidateName: null,
           amountMinor: p.amountMinor,
           currency: "INR",
@@ -348,6 +359,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           description: p.kind === "completion_bonus" ? "Completion bonus" : "Stipend payout",
           companyName: null,
           candidateName: input.internName(p.internId),
+          collegeName: collegeOf(p.internId),
           amountMinor: p.amountMinor,
           currency: p.currency,
           reference: p.referenceId,
@@ -374,6 +386,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
               description: `Stipend month ${i + 1} of ${d.months}`,
               companyName: input.employerName(d.employerId),
               candidateName: input.internName(internId),
+              collegeName: collegeOf(internId),
               amountMinor: d.monthlyShareMinor,
               currency: "INR",
               reference: null,
@@ -427,14 +440,24 @@ export function moneyTotals(receivables: MoneyRow[], payables: MoneyRow[]) {
 
 export type Receivables = ReturnType<typeof computeReceivables>;
 
-export type MoneyRowFilter = { company: string; candidate: string; status: string };
+export type MoneyRowFilter = { company: string; candidate: string; college: string; status: string };
 
 export const MONEY_STATUSES: MoneyRow["status"][] = ["received", "due", "upcoming", "unpaid", "paid", "pending"];
 
-/** Reads the report's row filters from the query (`company`, `candidate`, `status`). */
+/** How the report names a row's status and source, on screen and in the workbook. */
+export const MONEY_STATUS_LABEL: Record<MoneyRow["status"], string> = { received: "Received", due: "Due", upcoming: "Upcoming", unpaid: "Fee not paid", paid: "Paid", pending: "Pending" };
+export const MONEY_SOURCE_LABEL: Record<MoneyRow["source"], string> = { company: "Company", candidate: "Candidate", college: "College" };
+
+/** Money received split by who paid: companies (Employer), candidates (Intern), colleges (seat sales). The parts add up to `moneyTotals(...).receivedMinor` of the same rows. */
+export function receivedBySource(rows: MoneyRow[]): { employerMinor: number; internMinor: number; collegeMinor: number } {
+  const by = (source: MoneyRow["source"]) => rows.filter((r) => r.status === "received" && r.source === source).reduce((s, r) => s + r.inrMinor, 0);
+  return { employerMinor: by("company"), internMinor: by("candidate"), collegeMinor: by("college") };
+}
+
+/** Reads the report's row filters from the query (`company`, `candidate`, `college`, `status`). */
 export function moneyRowFilter(params: Record<string, string | undefined>): MoneyRowFilter {
   const status = MONEY_STATUSES.find((s) => s === params.status) ?? "";
-  return { company: (params.company ?? "").trim(), candidate: (params.candidate ?? "").trim(), status };
+  return { company: (params.company ?? "").trim(), candidate: (params.candidate ?? "").trim(), college: (params.college ?? "").trim(), status };
 }
 
 /**
@@ -444,23 +467,25 @@ export function moneyRowFilter(params: Record<string, string | undefined>): Mone
 export function filterMoneyRows(rows: MoneyRow[], f: MoneyRowFilter): MoneyRow[] {
   const company = f.company.toLowerCase();
   const candidate = f.candidate.toLowerCase();
+  const college = f.college.toLowerCase();
   return rows.filter(
     (r) =>
       (!company || (r.companyName ?? "").toLowerCase().includes(company)) &&
       (!candidate || (r.candidateName ?? "").toLowerCase().includes(candidate)) &&
+      (!college || (r.collegeName ?? "").toLowerCase() === college) &&
       (!f.status || r.status === f.status),
   );
 }
 
 /** Applies the row filters to a computed report and re-totals it. */
 export function narrowReceivables(data: Receivables, f: MoneyRowFilter): Receivables {
-  if (!f.company && !f.candidate && !f.status) return data;
+  if (!f.company && !f.candidate && !f.college && !f.status) return data;
   const receivables = filterMoneyRows(data.receivables, f);
   const payables = filterMoneyRows(data.payables, f);
   const totals = moneyTotals(receivables, payables);
-  // Refunds are company rows: a candidate or status filter hides them, a company filter narrows them by name.
+  // Refunds are company rows: a candidate, college or status filter hides them, a company filter narrows them by name.
   const company = f.company.toLowerCase();
-  const refunds = f.candidate || f.status ? [] : data.refunds.filter((r) => !company || (r.companyName ?? "").toLowerCase().includes(company));
+  const refunds = f.candidate || f.college || f.status ? [] : data.refunds.filter((r) => !company || (r.companyName ?? "").toLowerCase().includes(company));
   const shown = new Set(refunds.map((r) => r.orderId));
   return { receivables, payables, totals, refunds, refundFlags: data.refundFlags.filter((x) => shown.has(x.orderId)), refundTotals: refundTotalsOf(refunds, totals.receivedMinor), ...(data.waived ? { waived: data.waived } : {}) };
 }
