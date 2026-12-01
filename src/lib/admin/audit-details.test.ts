@@ -121,6 +121,8 @@ test("the new export actions read as 'Exported N rows of <type>' and point at th
   assert.equal(describeAudit("export.proposals", { rows: 14 }), "Exported 14 rows of offers");
   assert.equal(describeAudit("export.cgpa", { rows: 3, filters: { filter: "pending" } }), "Exported 3 rows of CGPA checks");
   assert.equal(describeAudit("export.payments", { rows: 2, filters: { type: "payments" } }), "Exported 2 rows of employer payments");
+  // The Transactions ledger export (all four tabs) says so.
+  assert.equal(describeAudit("export.payments", { rows: 14, ledger: "transactions", view: "all" }), "Exported 14 rows of transactions");
   assert.deepEqual(describeTarget("export.cgpa", "intern", null, {}, names), { name: "CGPA checks", href: "/admin/cgpa-verifications" });
   assert.deepEqual(describeTarget("export.companies", "employer", null, {}, names), { name: "Companies", href: "/admin/companies" });
 });

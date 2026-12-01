@@ -1,54 +1,43 @@
-import { and, asc, count, desc, eq, gte, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import Link from "next/link";
 
-import { getDb, schema } from "@/lib/db";
-import { q } from "@/lib/college/sql";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
-import { flattenParams, parsePageRequest, PERIOD_OPTIONS, periodStart, searchAny, toPage, type RawSearchParams } from "@/lib/admin/params";
+import { formatDate, formatIstClock, formatMoney, formatNumber } from "@/lib/format";
+import { flattenParams, parsePageRequest, toPage, type RawSearchParams } from "@/lib/admin/params";
 import { AdminLoadError, AdminPageHeader, Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
 import { AdminTabs } from "@/components/admin/admin-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { StatCard, StatGrid } from "@/components/admin/stat-card";
-import { DataTable, IdentityCell, parseSort } from "@/components/admin/data-table";
+import { DataTable } from "@/components/admin/data-table";
 import { StatusBadge } from "@/components/admin/status-badge";
-import { DateRangeForm } from "@/components/admin/report-range";
-import { dateRangeConditions } from "@/lib/admin/date-range";
-import { displayStatus } from "@/lib/admin/invoice-rows";
+import { displayStatus, gatewayLabel } from "@/lib/admin/invoice-rows";
 import { viewInvoice } from "@/lib/admin/view-invoice";
 import { isManualInvoiceRaw } from "@/lib/payroll-invoice";
 import { orderRefunds } from "@/lib/refund-accounting";
 import { orderReview } from "@/lib/payment-flags";
-import { gatewayLabel } from "@/lib/admin/invoice-rows";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 import { fillBuckets, istDayKeys, istMonthKeys, istMonthLabel, istWeekdayLabel } from "@/lib/admin/revenue";
 import { loadCollected, loadPayoutTotals, loadReceiptBuckets, loadRefundedWithin } from "@/lib/admin/receivables-load";
+import { loadTransactionCounts, loadTransactions } from "@/lib/admin/transactions/load";
+import { parseTxFilters, parseView, rowNumber, totalTransactions, txStatusLabel, txType, type TxRow, type TxSource, type TxView } from "@/lib/admin/transactions/model";
 import { PayoutEditor } from "@/components/admin/payout-editor";
 import { getSession } from "@/lib/auth";
 import { allows } from "@/lib/admin/permissions";
 import { RevenueChart, VolumeBars, type RevenuePoint, type VolumePoint } from "@/components/admin/finance-charts";
+import { TransactionControls } from "./transaction-controls";
+import { TransactionDetails, type TxDetail } from "./transaction-details";
 
 /**
- * Financial ledger: money in (employer orders, intern fees) and money out
- * (intern payouts), one tab each. Every list filter, the custom date range
- * and the column sort are URL params, and the CSV export reads the same
- * params, so the file is the population on screen (ADM-07).
+ * Financial ledger. The old Transactions page, rebuilt: tiles, the revenue and daily-volume charts, then one
+ * filterable list. The All tab is every payment in date order (employer, intern, college); the four tabs after it
+ * each read one source through the same query (lib/admin/transactions/load.ts). Search, every filter, the sort and
+ * the page are URL params, and the CSV export reads the same params, so the file is the population on screen.
  */
-
-type View = "employer" | "intern" | "college" | "payouts";
-
-function ViewInvoiceLink({ v }: { v: ReturnType<typeof viewInvoice> }) {
-  return v.href ? (
-    <a href={v.href} className="whitespace-nowrap text-sm font-medium text-brand-700 hover:underline max-lg:inline-flex max-lg:min-h-11 max-lg:items-center">View invoice</a>
-  ) : (
-    <span title={v.reason ?? undefined} aria-disabled="true" className="whitespace-nowrap text-sm text-text-subtle">{v.reason}</span>
-  );
-}
 
 const money = (minor: number, currency: string) => formatMoney(minor, currency === "USD" ? "USD" : "INR", { zeroLabel: false });
 
 async function loadMetrics() {
-  // Received = paid rows (employer orders + intern fees), outflow = settled payouts; one definition in lib/admin/revenue.
-  const [collected, payouts, refundedMinor] = await Promise.all([loadCollected(), loadPayoutTotals(), loadRefundedWithin()]);
+  // Received = paid rows (employer orders + intern fees + college seats), outflow = settled payouts; one definition in lib/admin/revenue.
+  const [collected, payouts, refundedMinor, counts] = await Promise.all([loadCollected(), loadPayoutTotals(), loadRefundedWithin(), loadTransactionCounts()]);
   return {
     refundedMinor,
     inflowMinor: collected.receivedMinor,
@@ -57,6 +46,7 @@ async function loadMetrics() {
     outflowPaid: payouts.paidOutCount,
     outflowTotal: payouts.totalCount,
     pendingPayouts: payouts.pendingCount,
+    counts,
   };
 }
 
@@ -72,8 +62,7 @@ async function loadCharts(): Promise<{ revenue: RevenuePoint[]; volume: VolumePo
 
 export default async function AdminTransactionsPage({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
-  // `?view=payouts` and `?source=intern` are the old links; both still land.
-  const view: View = params.view === "payouts" ? "payouts" : params.source === "intern" ? "intern" : params.source === "college" ? "college" : "employer";
+  const view = parseView(params);
 
   const [metrics, charts] = await Promise.all([
     loadMetrics().catch((error) => {
@@ -88,7 +77,7 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
 
   let table: React.ReactNode;
   try {
-    table = view === "payouts" ? await PayoutsTable({ params }) : view === "intern" ? await InternFeesTable({ params }) : view === "college" ? await CollegeBatchesTable({ params }) : await EmployerPaymentsTable({ params });
+    table = await LedgerTable({ view, params });
   } catch (error) {
     console.error("[admin/transactions] list failed", error);
     table = (
@@ -98,13 +87,16 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
     );
   }
 
+  const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: "₹0" });
+  const counts = metrics?.counts;
+
   return (
     <div className="space-y-6 lg:space-y-8">
       <AdminPageHeader
         title="Transactions"
         subtitle={
           metrics
-            ? `${formatMoney(metrics.inflowMinor, "INR", { zeroLabel: "₹0" })} received (employer orders, intern fees and college seats), ${formatMoney(metrics.outflowMinor, "INR", { zeroLabel: "₹0" })} paid out to interns and colleges, ${formatNumber(metrics.pendingPayouts)} ${metrics.pendingPayouts === 1 ? "payout" : "payouts"} waiting for a bank reference.`
+            ? `${inr(metrics.inflowMinor)} received (employer orders, intern fees and college seats), ${inr(metrics.outflowMinor)} paid out to interns and colleges, ${formatNumber(metrics.pendingPayouts)} ${metrics.pendingPayouts === 1 ? "payout" : "payouts"} waiting for a bank reference.`
             : "Money in from employers, interns and colleges, and money out to interns and colleges."
         }
         action={
@@ -115,24 +107,16 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
       />
 
       {metrics ? (
-        <StatGrid cols={4}>
+        <StatGrid cols={3}>
+          <StatCard label="Total revenue" featured value={inr(metrics.inflowMinor - metrics.refundedMinor)} hint="All time, after refunds" />
+          <StatCard label="Total transactions" value={formatNumber(totalTransactions(metrics.counts))} hint="All payment records, any status" />
           <StatCard
             label="Received"
-            featured
-            value={formatMoney(metrics.inflowMinor, "INR", { zeroLabel: "₹0" })}
-            hint={`${formatNumber(metrics.inflowCount)} paid receipts · gross · USD at ₹100/$${metrics.refundedMinor > 0 ? ` · ${formatMoney(metrics.refundedMinor, "INR", { zeroLabel: "₹0" })} refunded, net ${formatMoney(metrics.inflowMinor - metrics.refundedMinor, "INR", { zeroLabel: "₹0" })}` : ""}`}
+            value={inr(metrics.inflowMinor)}
+            hint={`${formatNumber(metrics.inflowCount)} paid receipts · gross · USD at ₹100/$${metrics.refundedMinor > 0 ? ` · ${inr(metrics.refundedMinor)} refunded, net ${inr(metrics.inflowMinor - metrics.refundedMinor)}` : ""}`}
           />
-          <StatCard
-            label="Paid out"
-            value={formatMoney(metrics.outflowMinor, "INR", { zeroLabel: "₹0" })}
-            hint={`${formatNumber(metrics.outflowPaid)} of ${formatNumber(metrics.outflowTotal)} payouts settled`}
-          />
-          <StatCard
-            label="Payouts pending"
-            value={formatNumber(metrics.pendingPayouts)}
-            hint="Waiting for a bank reference"
-            href="/admin/transactions?view=payouts&status=pending"
-          />
+          <StatCard label="Paid out" value={inr(metrics.outflowMinor)} hint={`${formatNumber(metrics.outflowPaid)} of ${formatNumber(metrics.outflowTotal)} payouts settled`} />
+          <StatCard label="Payouts pending" value={formatNumber(metrics.pendingPayouts)} hint="Waiting for a bank reference" href="/admin/transactions?view=payouts&status=pending" />
           <StatCard
             label="Settlement rate"
             value={metrics.outflowTotal ? `${Math.round((metrics.outflowPaid / metrics.outflowTotal) * 100)}%` : "-"}
@@ -147,17 +131,11 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
 
       <div className="grid gap-[var(--admin-gap)] lg:grid-cols-2">
         <Panel>
-          <PanelHeader
-            title="Revenue collected"
-            description="Each point is one month's paid employer orders, intern fees and college seat batches, in INR. A dip means less money arrived that month, not refunds."
-          />
+          <PanelHeader title="Revenue overview" description="Monthly revenue trend, last 6 months" />
           <PanelBody>{charts ? <RevenueChart data={charts.revenue} /> : <ChartError />}</PanelBody>
         </Panel>
         <Panel>
-          <PanelHeader
-            title="Payments, last 7 days"
-            description="Bar height is the number of paid transactions that day (India time). Today is filled, empty days are hatched."
-          />
+          <PanelHeader title="Daily transaction volume" description="Paid transactions per day, last 7 days" />
           <PanelBody>{charts ? <VolumeBars data={charts.volume} /> : <ChartError />}</PanelBody>
         </Panel>
       </div>
@@ -167,10 +145,11 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
           label="Ledger view"
           active={view}
           items={[
-            { key: "employer", href: "/admin/transactions", label: "Employer payments" },
-            { key: "intern", href: "/admin/transactions?source=intern", label: "Intern fees" },
-            { key: "college", href: "/admin/transactions?source=college", label: "College seats" },
-            { key: "payouts", href: "/admin/transactions?view=payouts", label: "Intern payouts" },
+            { key: "all", href: "/admin/transactions", label: "All", count: counts ? totalTransactions(counts) : undefined },
+            { key: "employer", href: "/admin/transactions?view=employer", label: "Employer payments", count: counts?.employer },
+            { key: "intern", href: "/admin/transactions?view=intern", label: "Intern fees", count: counts?.intern },
+            { key: "college", href: "/admin/transactions?view=college", label: "College seats", count: counts?.college },
+            { key: "payouts", href: "/admin/transactions?view=payouts", label: "Intern payouts", count: counts?.payout },
           ]}
         />
         {table}
@@ -183,355 +162,181 @@ function ChartError() {
   return <p className="py-12 text-center text-sm font-medium text-danger">This chart couldn&apos;t be loaded. The tables below are unaffected.</p>;
 }
 
-function exportHref(type: string, params: Record<string, string>) {
-  const q = new URLSearchParams({ ...params, type });
-  q.delete("page");
-  return `/api/admin/export?${q.toString()}`;
+const COMPANY_HEADER: Record<TxView, string> = { all: "Company / college", employer: "Company", intern: "Company", college: "College", payouts: "Company" };
+const SOURCE_LABEL: Record<TxSource, string> = { employer: "Employer", intern: "Intern", college: "College", payout: "Payout" };
+const CAPTION: Record<TxView, string> = { all: "All transactions", employer: "Employer payments", intern: "Intern activation payments", college: "College seat batches", payouts: "Intern payouts" };
+
+/** The CSV link: this tab and these filters (never the page), read back by the export route through the same parser. */
+function exportHref(view: TxView, params: Record<string, string>) {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value && !["page", "per", "view", "source"].includes(key)) q.set(key, value);
+  q.set("view", view);
+  return `/api/admin/transactions/export?${q.toString()}`;
 }
 
-const STATUS_FILTER = {
-  key: "status",
-  label: "Status",
-  options: [
-    { value: "paid", label: "Paid" },
-    { value: "created", label: "Created" },
-    { value: "failed", label: "Failed" },
-    { value: "cancelled", label: "Cancelled" },
-  ],
-};
-
-function order(params: Record<string, string>, amount: AnyColumn, created: AnyColumn) {
-  const s = parseSort(params, ["date", "amount"] as const, { key: "date", dir: "desc" });
-  const col = s.key === "amount" ? amount : created;
-  return s.dir === "asc" ? asc(col) : desc(col);
+/** Where an employer or intern payment's invoice opens (the existing viewer), or why it has none. Seats and payouts have no invoice here. */
+function invoiceOf(r: TxRow): TxDetail["invoice"] {
+  if (r.source === "employer" && isManualInvoiceRaw(r.raw) && r.invoiceNumber) return { href: "/admin/invoices?tab=payroll", reason: null };
+  if (r.source === "employer" || r.source === "intern") return viewInvoice({ kind: r.source, status: r.status, amountMinor: r.amountMinor, invoiceNumber: r.invoiceNumber, orderId: r.txId });
+  return null;
 }
 
-async function EmployerPaymentsTable({ params }: { params: Record<string, string> }) {
-  const db = getDb();
+function companyHref(r: TxRow): string | null {
+  if (!r.companyId) return null;
+  return r.source === "college" ? `/admin/colleges/${r.companyId}` : `/admin/companies/${r.companyId}`;
+}
+
+type Shown = TxRow & { refundedMinor: number; needsReview: boolean; shownStatus: string; invoice: TxDetail["invoice"] };
+
+function detailOf(r: Shown): TxDetail {
+  const sign = txType(r) === "credit" ? "+" : "−";
+  return {
+    amount: `${sign}${money(r.amountMinor, r.currency)}`,
+    refunded: r.refundedMinor > 0 ? money(r.refundedMinor, r.currency) : null,
+    status: r.shownStatus,
+    statusLabel: txStatusLabel(r.shownStatus),
+    needsReview: r.needsReview,
+    txId: r.txId,
+    reference: r.reference,
+    date: formatDate(r.at),
+    time: r.at ? formatIstClock(r.at) : "-",
+    type: txType(r) === "credit" ? "Credit" : "Debit",
+    source: SOURCE_LABEL[r.source],
+    description: r.description,
+    company: r.company || "-",
+    intern: r.source === "intern" || r.source === "payout" ? r.person : null,
+    method: r.source === "college" ? (r.method ? r.method.toUpperCase() : "-") : r.source === "payout" ? (r.method ? r.method.toUpperCase() : "-") : gatewayLabel(r.method),
+    invoice: r.invoice,
+  };
+}
+
+async function LedgerTable({ view, params }: { view: TxView; params: Record<string, string> }) {
+  const f = parseTxFilters(params);
   const req = parsePageRequest(params);
-  const conditions = [
-    searchAny([sql`${schema.employers.companyName}`, sql`${schema.employers.companyEmail}`, sql`${schema.employerPayments.orderId}`, sql`coalesce(${schema.employerPayments.paymentId}, '')`, sql`coalesce(${schema.employerPayments.invoiceNumber}, '')`], req.search),
-    params.status ? eq(schema.employerPayments.status, params.status) : undefined,
-    params.currency ? eq(schema.employerPayments.currency, params.currency) : undefined,
-    periodStart(params.period) ? gte(schema.employerPayments.createdAt, periodStart(params.period)!) : undefined,
-    // The column shown as "Date" (paid, else created), as Orders filters it.
-    ...dateRangeConditions(sql`coalesce(${schema.employerPayments.paidAt}, ${schema.employerPayments.createdAt})`, params),
-  ].filter(Boolean) as SQL[];
-  const where = conditions.length ? and(...conditions) : undefined;
+  const canPay = view === "payouts" && allows((await getSession())?.permissions, ["transactions:write"]);
+  const { rows, total } = await loadTransactions(view, f, { limit: req.perPage, offset: req.offset });
+  const page = toPage(rows, total, req.page, req.perPage);
+  // Money back and review flags live on employer orders only; the stored status stays "paid" (a refund is a contra record).
+  const shown: Shown[] = rows.map((r) => {
+    const refundedMinor = r.source === "employer" ? orderRefunds({ status: r.status, amountMinor: r.amountMinor, currency: r.currency, raw: r.raw }).refundedMinor : 0;
+    return {
+      ...r,
+      refundedMinor,
+      needsReview: r.source === "employer" && orderReview(r.raw).flagged,
+      shownStatus: r.source === "employer" ? displayStatus({ status: r.status, amountMinor: r.amountMinor, refundedMinor }) : r.status,
+      invoice: invoiceOf(r),
+    };
+  });
 
-  const [rows, [totalRow]] = await Promise.all([
-    db
-      .select({
-        id: schema.employerPayments.id,
-        orderId: schema.employerPayments.orderId,
-        invoiceNumber: schema.employerPayments.invoiceNumber,
-        amountMinor: schema.employerPayments.amountMinor,
-        currency: schema.employerPayments.currency,
-        gateway: schema.employerPayments.gateway,
-        status: schema.employerPayments.status,
-        paidAt: schema.employerPayments.paidAt,
-        createdAt: schema.employerPayments.createdAt,
-        employerId: schema.employerPayments.employerId,
-        companyName: schema.employers.companyName,
-        companyEmail: schema.employers.companyEmail,
-        raw: schema.employerPayments.raw,
-      })
-      .from(schema.employerPayments)
-      .innerJoin(schema.employers, eq(schema.employers.id, schema.employerPayments.employerId))
-      .where(where)
-      .orderBy(order(params, schema.employerPayments.amountMinor, schema.employerPayments.createdAt))
-      .limit(req.perPage)
-      .offset(req.offset),
-    db.select({ c: count() }).from(schema.employerPayments).innerJoin(schema.employers, eq(schema.employers.id, schema.employerPayments.employerId)).where(where),
-  ]);
-  const page = toPage(rows, Number(totalRow?.c ?? 0), req.page, req.perPage);
-  // Money back beside the amount, as on Orders: the stored status stays "paid" (a refund is a contra record).
-  const shown = rows.map((r) => ({ ...r, refundedMinor: orderRefunds(r).refundedMinor, needsReview: orderReview(r.raw).flagged }));
+  const showCompany = view !== "intern";
+  const filtersOn = Boolean(f.q || f.company || f.currency || f.status || f.from || f.to || (view === "all" && f.src));
+  const basePath = view === "all" ? "/admin/transactions" : `/admin/transactions?view=${view}`;
 
   return (
     <DataTable
       basePath="/admin/transactions"
-      params={params}
+      // An empty result keeps the controls but drops `q`, so the table shows our own "clear" (which resets every control), not its search-only one.
+      params={rows.length ? params : { ...params, q: "" }}
       page={page.page}
       pages={page.pages}
       total={page.total}
       perPage={page.perPage}
       rows={shown}
-      noun="employer payments"
-      caption="Employer payments"
-      searchPlaceholder="Search company, invoice, order or payment ID…"
-      exportHref={exportHref("payments", params)}
-      extraControls={<DateRangeForm params={params} />}
-      filters={[
-        STATUS_FILTER,
-        { key: "currency", label: "Currency", options: [{ value: "INR", label: "INR" }, { value: "USD", label: "USD" }] },
-        { key: "period", label: "Period", options: PERIOD_OPTIONS },
-      ]}
-      empty={{ title: "No employer payments match", body: "Clear a filter or widen the dates.", action: { href: "/admin/transactions", label: "Clear filters" } }}
+      noun="transactions"
+      caption={CAPTION[view]}
+      searchPlaceholder="Search ID, description, reference, intern…"
+      exportHref={exportHref(view, params)}
+      extraControls={
+        <TransactionControls
+          params={params}
+          showCompany={showCompany}
+          showCurrency={view !== "college"}
+          showSource={view === "all"}
+          companyLabel={view === "college" ? "College" : "Company"}
+          sortOptions={[
+            { value: "date", label: "Date" },
+            { value: "amount", label: "Amount" },
+            ...(showCompany ? [{ value: "company", label: COMPANY_HEADER[view] }] : []),
+          ]}
+        />
+      }
+      empty={
+        filtersOn
+          ? { title: "No transactions match", body: "Clear a filter or widen the dates.", action: { href: basePath, label: "Clear filters" } }
+          : { title: "No transactions yet", body: "Payments and payouts appear here as they are recorded." }
+      }
       columns={[
+        { header: <><span className="sr-only">Row number</span><span aria-hidden>#</span></>, cell: (_row, index) => <span className="nums text-text-subtle">{rowNumber(index, req.offset)}</span> },
+        { header: "Transaction ID", cell: (row) => <span title={row.txId} className="nums block max-w-[10rem] truncate text-[0.8125rem] text-text-subtle max-lg:max-w-none">{row.txId}</span> },
         {
-          header: "Company",
-          cell: (row) => <IdentityCell name={row.companyName} id={row.employerId} sub={row.companyEmail} href={`/admin/companies/${row.employerId}`} />,
-        },
-        {
-          header: "Amount",
-          numeric: true,
-          sort: "amount",
+          header: "Date & Time",
           cell: (row) => (
             <>
-              <span className="font-semibold">{money(row.amountMinor, row.currency)}</span>
-              {row.refundedMinor > 0 ? <span className="nums block text-xs font-normal text-text-subtle">refunded {money(row.refundedMinor, row.currency)}</span> : null}
+              <span className="block">{formatDate(row.at)}</span>
+              <span className="block text-xs text-text-subtle">{row.at ? formatIstClock(row.at) : "-"}</span>
             </>
           ),
         },
         {
-          header: "Invoice",
-          // A payroll invoice is not on Orders (it has no GST invoice); its viewer is under Invoices.
-          cell: (row) => <ViewInvoiceLink v={isManualInvoiceRaw(row.raw) && row.invoiceNumber ? { href: "/admin/invoices?tab=payroll", reason: null } : viewInvoice({ kind: "employer", ...row })} />,
+          header: "Description",
+          cell: (row) => (
+            <>
+              <span className="block truncate font-medium">{row.description}</span>
+              {row.person && (row.source === "intern" || row.source === "payout") ? <span className="block truncate text-xs text-text-subtle">{row.person}</span> : null}
+            </>
+          ),
         },
-        { header: "Gateway", cell: (row) => gatewayLabel(row.gateway) },
-        { header: "Order ID", cell: (row) => <span className="nums break-all text-[0.8125rem] text-text-subtle">{row.orderId}</span> },
+        {
+          header: COMPANY_HEADER[view],
+          cell: (row) => {
+            const href = companyHref(row);
+            if (!row.company) return <span className="text-text-subtle">-</span>;
+            return href ? (
+              <Link href={href} className="block max-w-[11rem] truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:max-w-none">
+                {row.company}
+              </Link>
+            ) : (
+              <span className="block max-w-[11rem] truncate max-lg:max-w-none">{row.company}</span>
+            );
+          },
+        },
+        {
+          header: "Amount",
+          numeric: true,
+          cell: (row) => (
+            <>
+              <span className="font-semibold">
+                {txType(row) === "credit" ? "+" : "−"}
+                {money(row.amountMinor, row.currency)}
+              </span>
+              {row.refundedMinor > 0 ? <span className="nums block text-xs font-normal text-text-subtle">refunded {money(row.refundedMinor, row.currency)}</span> : null}
+              {row.source === "payout" ? <span className={row.detail === "completion_bonus" ? "block text-xs font-semibold text-foreground" : "block text-xs font-normal text-text-subtle"}>{payoutKindLabel(row.detail)}</span> : null}
+            </>
+          ),
+        },
         {
           header: "Status",
           cell: (row) => (
             <span className="inline-flex flex-wrap items-center gap-1">
-              <StatusBadge value={displayStatus(row)} />
+              <StatusBadge value={row.shownStatus} label={txStatusLabel(row.shownStatus)} />
               {row.needsReview ? <StatusBadge tone="danger" label="Needs review" /> : null}
             </span>
           ),
         },
-        { header: "Date", numeric: true, sort: "date", cell: (row) => formatDate((row.paidAt ?? row.createdAt)?.toISOString() ?? null) },
-      ]}
-    />
-  );
-}
-
-/** Paid and pending college seat batches: the college side of the ledger (money in). */
-async function CollegeBatchesTable({ params }: { params: Record<string, string> }) {
-  const db = getDb();
-  const req = parsePageRequest(params);
-  const b = schema.collegeSeatBatches;
-  const conditions = [
-    searchAny([sql`${schema.colleges.name}`, sql`coalesce(${b.invoiceNumber}, '')`, sql`coalesce(${b.referenceId}, '')`], req.search),
-    params.status ? eq(b.status, params.status) : undefined,
-    periodStart(params.period) ? gte(b.createdAt, periodStart(params.period)!) : undefined,
-    ...dateRangeConditions(b.createdAt, params),
-  ].filter(Boolean) as SQL[];
-  const where = conditions.length ? and(...conditions) : undefined;
-  const [rows, [totalRow]] = await Promise.all([
-    db
-      .select({
-        id: b.id,
-        collegeId: b.collegeId,
-        college: schema.colleges.name,
-        city: schema.colleges.city,
-        seats: b.seats,
-        amountMinor: b.amountMinor,
-        status: b.status,
-        invoiceNumber: b.invoiceNumber,
-        referenceId: b.referenceId,
-        paidAt: b.paidAt,
-        createdAt: b.createdAt,
-      })
-      .from(b)
-      .innerJoin(schema.colleges, eq(schema.colleges.id, b.collegeId))
-      .where(where)
-      .orderBy(order(params, b.amountMinor, b.createdAt))
-      .limit(req.perPage)
-      .offset(req.offset),
-    db.select({ c: count() }).from(b).innerJoin(schema.colleges, eq(schema.colleges.id, b.collegeId)).where(where),
-  ]);
-  const page = toPage(rows, Number(totalRow?.c ?? 0), req.page, req.perPage);
-
-  return (
-    <DataTable
-      basePath="/admin/transactions"
-      params={params}
-      page={page.page}
-      pages={page.pages}
-      total={page.total}
-      perPage={page.perPage}
-      rows={rows}
-      noun="college seat batches"
-      caption="College seat batches"
-      searchPlaceholder="Search college, invoice or reference…"
-      exportHref={exportHref("payments", { ...params, source: "college" })}
-      extraControls={<DateRangeForm params={params} />}
-      filters={[
-        { key: "status", label: "Status", options: [{ value: "paid", label: "Paid" }, { value: "pending", label: "Pending" }, { value: "void", label: "Void" }] },
-        { key: "period", label: "Period", options: PERIOD_OPTIONS },
-      ]}
-      empty={{ title: "No college seat batches match", body: "Clear a filter or widen the dates.", action: { href: "/admin/transactions?source=college", label: "Clear filters" } }}
-      columns={[
-        { header: "College", cell: (row) => <IdentityCell name={row.college} id={row.collegeId} sub={row.city ?? ""} href={`/admin/colleges/${row.collegeId}`} /> },
-        { header: "Seats", numeric: true, cell: (row) => row.seats.toLocaleString("en-IN") },
-        { header: "Amount", numeric: true, sort: "amount", cell: (row) => <span className="font-semibold">{money(row.amountMinor, "INR")}</span> },
-        { header: "Invoice", cell: (row) => <span className="nums text-[0.8125rem] text-text-subtle">{row.invoiceNumber ?? "-"}</span> },
-        { header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-        { header: "Date", numeric: true, sort: "date", cell: (row) => formatDate((row.paidAt ?? row.createdAt)?.toISOString() ?? null) },
-      ]}
-    />
-  );
-}
-
-async function InternFeesTable({ params }: { params: Record<string, string> }) {
-  const db = getDb();
-  const req = parsePageRequest(params);
-  const conditions = [
-    searchAny(
-      [sql`${schema.users.firstName}`, sql`${schema.users.lastName}`, sql`${schema.users.email}`, sql`${schema.internPayments.orderId}`, sql`coalesce(${schema.internPayments.paymentId}, '')`, sql`coalesce(${schema.internPayments.invoiceNumber}, '')`],
-      req.search,
-    ),
-    params.status ? eq(schema.internPayments.status, params.status) : undefined,
-    periodStart(params.period) ? gte(schema.internPayments.createdAt, periodStart(params.period)!) : undefined,
-    ...dateRangeConditions(schema.internPayments.createdAt, params),
-  ].filter(Boolean) as SQL[];
-  const where = conditions.length ? and(...conditions) : undefined;
-  const [rows, [totalRow]] = await Promise.all([
-    db
-      .select({
-        id: schema.internPayments.id,
-        internId: schema.internPayments.internId,
-        orderId: schema.internPayments.orderId,
-        invoiceNumber: schema.internPayments.invoiceNumber,
-        amountMinor: schema.internPayments.amountMinor,
-        currency: schema.internPayments.currency,
-        gateway: schema.internPayments.gateway,
-        status: schema.internPayments.status,
-        paidAt: schema.internPayments.paidAt,
-        createdAt: schema.internPayments.createdAt,
-        name: sql<string>`${schema.users.firstName} || ' ' || ${schema.users.lastName}`,
-        email: schema.users.email,
-      })
-      .from(schema.internPayments)
-      .innerJoin(schema.users, eq(schema.users.id, schema.internPayments.internId))
-      .where(where)
-      .orderBy(order(params, schema.internPayments.amountMinor, schema.internPayments.createdAt))
-      .limit(req.perPage)
-      .offset(req.offset),
-    db.select({ c: count() }).from(schema.internPayments).innerJoin(schema.users, eq(schema.users.id, schema.internPayments.internId)).where(where),
-  ]);
-  const page = toPage(rows, Number(totalRow?.c ?? 0), req.page, req.perPage);
-
-  return (
-    <DataTable
-      basePath="/admin/transactions"
-      params={params}
-      page={page.page}
-      pages={page.pages}
-      total={page.total}
-      perPage={page.perPage}
-      rows={rows}
-      noun="intern payments"
-      caption="Intern activation payments"
-      searchPlaceholder="Search intern, invoice, order or payment ID…"
-      exportHref={exportHref("intern-payments", params)}
-      extraControls={<DateRangeForm params={params} />}
-      filters={[STATUS_FILTER, { key: "period", label: "Period", options: PERIOD_OPTIONS }]}
-      empty={{ title: "No intern payments match", body: "Clear a filter or widen the dates.", action: { href: "/admin/transactions?source=intern", label: "Clear filters" } }}
-      columns={[
         {
-          header: "Intern",
-          cell: (row) => <IdentityCell name={row.name.trim() || "Candidate"} id={row.internId} sub={row.email} href={`/admin/interns/${row.internId}`} />,
-        },
-        { header: "Amount", numeric: true, sort: "amount", cell: (row) => <span className="font-semibold">{money(row.amountMinor, row.currency)}</span> },
-        { header: "Invoice", cell: (row) => <ViewInvoiceLink v={viewInvoice({ kind: "intern", ...row })} /> },
-        { header: "Gateway", cell: (row) => gatewayLabel(row.gateway) },
-        { header: "Order ID", cell: (row) => <span className="nums break-all text-[0.8125rem] text-text-subtle">{row.orderId}</span> },
-        { header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-        { header: "Date", numeric: true, sort: "date", cell: (row) => formatDate((row.paidAt ?? row.createdAt)?.toISOString() ?? null) },
-      ]}
-    />
-  );
-}
-
-async function PayoutsTable({ params }: { params: Record<string, string> }) {
-  const db = getDb();
-  const canPay = allows((await getSession())?.permissions, ["transactions:write"]);
-  const req = parsePageRequest(params);
-  const company = sql`coalesce((select e.company_name from ${schema.employers} e where e.id::text = ${q(schema.internPayouts, schema.internPayouts.raw)}->>'employerId'), '')`;
-  const conditions = [
-    searchAny([sql`${schema.users.firstName}`, sql`${schema.users.lastName}`, sql`${schema.users.email}`, sql`coalesce(${schema.internPayouts.referenceId}, '')`, company], req.search),
-    params.status ? eq(schema.internPayouts.status, params.status) : undefined,
-    ...dateRangeConditions(schema.internPayouts.createdAt, params),
-  ].filter(Boolean) as SQL[];
-  const where = conditions.length ? and(...conditions) : undefined;
-
-  const [rows, [totalRow]] = await Promise.all([
-    db
-      .select({
-        id: schema.internPayouts.id,
-        internId: schema.internPayouts.internId,
-        kind: schema.internPayouts.kind,
-        amountMinor: schema.internPayouts.amountMinor,
-        currency: schema.internPayouts.currency,
-        status: schema.internPayouts.status,
-        method: schema.internPayouts.method,
-        referenceId: schema.internPayouts.referenceId,
-        paidAt: schema.internPayouts.paidAt,
-        createdAt: schema.internPayouts.createdAt,
-        company: sql<string>`${company}`,
-        name: sql<string>`${schema.users.firstName} || ' ' || ${schema.users.lastName}`,
-        email: schema.users.email,
-      })
-      .from(schema.internPayouts)
-      .innerJoin(schema.users, eq(schema.users.id, schema.internPayouts.internId))
-      .where(where)
-      .orderBy(order(params, schema.internPayouts.amountMinor, schema.internPayouts.createdAt))
-      .limit(req.perPage)
-      .offset(req.offset),
-    db.select({ c: count() }).from(schema.internPayouts).innerJoin(schema.users, eq(schema.users.id, schema.internPayouts.internId)).where(where),
-  ]);
-  const page = toPage(rows, Number(totalRow?.c ?? 0), req.page, req.perPage);
-
-  return (
-    <DataTable
-      basePath="/admin/transactions"
-      params={params}
-      page={page.page}
-      pages={page.pages}
-      total={page.total}
-      perPage={page.perPage}
-      rows={rows}
-      noun="payouts"
-      caption="Intern payouts"
-      searchPlaceholder="Search intern, company or bank reference…"
-      exportHref={exportHref("payouts", params)}
-      extraControls={<DateRangeForm params={params} />}
-      filters={[
-        {
-          key: "status",
-          label: "Status",
-          options: [
-            { value: "paid", label: "Paid" },
-            { value: "pending", label: "Pending" },
-            { value: "failed", label: "Failed" },
-          ],
-        },
-      ]}
-      empty={{
-        title: "No payouts match",
-        body: "Payouts are recorded from an intern's record or the Intern disbursements page.",
-        action: { href: "/admin/payouts", label: "Open disbursements" },
-      }}
-      columns={[
-        {
-          header: "Intern",
-          cell: (row) => <IdentityCell name={row.name.trim() || "Candidate"} id={row.internId} sub={row.company || row.email} href={`/admin/interns/${row.internId}`} />,
-        },
-        { header: "Amount", numeric: true, sort: "amount", cell: (row) => (
-          <>
-            <span className="font-semibold">{money(row.amountMinor, row.currency)}</span>
-            <span className={row.kind === "completion_bonus" ? "block text-xs font-semibold text-foreground" : "block text-xs font-normal text-text-subtle"}>{payoutKindLabel(row.kind)}</span>
-          </>
-        ) },
-        { header: "Method", cell: (row) => (row.method ? row.method.toUpperCase() : <span className="text-text-subtle">-</span>) },
-        { header: "Bank reference", cell: (row) => (row.referenceId ? <span className="nums break-all text-[0.8125rem] text-text-subtle">{row.referenceId}</span> : <span className="text-text-subtle">Not yet</span>) },
-        { header: "Status", cell: (row) => <StatusBadge value={row.status} /> },
-        { header: "Date", numeric: true, sort: "date", cell: (row) => (row.paidAt ? `Paid ${formatDate(row.paidAt.toISOString())}` : formatDate(row.createdAt?.toISOString() ?? null)) },
-        {
-          header: "Update",
-          cell: (row) => (canPay && row.status === "pending" ? <PayoutEditor payoutId={row.id} initialReference={row.referenceId} status={row.status} /> : <span className="text-text-subtle">-</span>),
+          header: "Actions",
+          align: "right",
+          cell: (row) => (
+            <div className="flex flex-wrap items-center justify-end gap-x-1 gap-y-1 max-lg:justify-start">
+              <TransactionDetails tx={detailOf(row)} />
+              {row.invoice?.href ? (
+                <a href={row.invoice.href} className="whitespace-nowrap px-2 text-sm font-medium text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:inline-flex max-lg:min-h-11 max-lg:items-center">
+                  View invoice
+                </a>
+              ) : null}
+              {canPay && row.source === "payout" && row.status === "pending" ? <PayoutEditor payoutId={row.id} initialReference={row.reference || null} status={row.status} /> : null}
+            </div>
+          ),
         },
       ]}
     />
