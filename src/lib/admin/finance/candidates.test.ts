@@ -122,8 +122,8 @@ test("bonus row: amount from the live bands by the score before the +1; paid vs 
 test("guarantee row: refundable is what was paid incl. the promo discount (50% off = ₹12,499), date = live + 6 months + 7 working days", () => {
   const now = new Date("2026-12-01T06:00:00Z");
   const mk = (id: string, live: string | null, over: Partial<Parameters<typeof guaranteeRefund>[0]> = {}): GuaranteeRefundRow => ({
-    internId: id, name: `S ${id}`, email: `${id}@x.in`, paid: { amountMinor: 1_249_900, currency: "INR" }, target: null,
-    result: guaranteeRefund({ scoreLiveAt: live, paid: { amountMinor: 1_249_900, currency: "INR" }, refundedMinor: 0, refundStarted: false, guarantee: "active" as never, guaranteeWhy: null, hired: false, ...over }, now),
+    internId: id, name: `S ${id}`, email: `${id}@x.in`, paid: { amountMinor: 1_249_900 }, target: null,
+    result: guaranteeRefund({ scoreLiveAt: live, paid: { amountMinor: 1_249_900 }, refundedMinor: 0, refundStarted: false, guarantee: "active" as never, guaranteeWhy: null, hired: false, ...over }, now),
   });
   const due = guaranteeRowOf(mk("a", "2026-01-10T06:00:00Z"));
   assert.equal(due.eligibleOn, "2026-07-21");
