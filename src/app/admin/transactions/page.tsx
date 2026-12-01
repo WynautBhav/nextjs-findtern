@@ -43,6 +43,8 @@ async function loadMetrics() {
     inflowMinor: collected.receivedMinor,
     inflowCount: collected.receivedCount,
     outflowMinor: payouts.paidOutMinor,
+    outflowInternMinor: payouts.internPaidOutMinor,
+    outflowCollegeMinor: payouts.collegePaidOutMinor,
     outflowPaid: payouts.paidOutCount,
     outflowTotal: payouts.totalCount,
     pendingPayouts: payouts.pendingCount,
@@ -108,14 +110,14 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
 
       {metrics ? (
         <StatGrid cols={3}>
-          <StatCard label="Total revenue" featured value={inr(metrics.inflowMinor - metrics.refundedMinor)} hint="All time, after refunds" />
+          <StatCard label="Total revenue" featured value={inr(metrics.inflowMinor - metrics.refundedMinor)} hint="All time: received minus refunds" />
           <StatCard label="Total transactions" value={formatNumber(totalTransactions(metrics.counts))} hint="All payment records, any status" />
           <StatCard
             label="Received"
             value={inr(metrics.inflowMinor)}
             hint={`${formatNumber(metrics.inflowCount)} paid receipts · gross · USD at ₹100/$${metrics.refundedMinor > 0 ? ` · ${inr(metrics.refundedMinor)} refunded, net ${inr(metrics.inflowMinor - metrics.refundedMinor)}` : ""}`}
           />
-          <StatCard label="Paid out" value={inr(metrics.outflowMinor)} hint={`${formatNumber(metrics.outflowPaid)} of ${formatNumber(metrics.outflowTotal)} payouts settled`} />
+          <StatCard label="Paid out" value={inr(metrics.outflowMinor)} hint={`${inr(metrics.outflowInternMinor)} to interns · ${inr(metrics.outflowCollegeMinor)} to colleges`} />
           <StatCard label="Payouts pending" value={formatNumber(metrics.pendingPayouts)} hint="Waiting for a bank reference" href="/admin/transactions?view=payouts&status=pending" />
           <StatCard
             label="Settlement rate"

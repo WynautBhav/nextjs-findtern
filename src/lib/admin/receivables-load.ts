@@ -215,6 +215,9 @@ export async function loadPayoutTotals() {
   const { rows: cRows } = await getDb().execute<{ paid: string | number; n: string | number }>(sql`
     SELECT coalesce(sum(${cp.amountMinor}), 0)::bigint AS paid, count(*)::int AS n FROM ${cp} WHERE ${cp.status} = ${PAID_STATUS}`);
   return {
+    // The two parts of paidOutMinor, so a screen that lists only intern payouts can say what the total includes.
+    internPaidOutMinor: Number(r?.paid ?? 0),
+    collegePaidOutMinor: Number(cRows[0]?.paid ?? 0),
     paidOutMinor: Number(r?.paid ?? 0) + Number(cRows[0]?.paid ?? 0),
     paidOutCount: Number(r?.paid_n ?? 0) + Number(cRows[0]?.n ?? 0),
     pendingMinor: Number(r?.pending ?? 0),

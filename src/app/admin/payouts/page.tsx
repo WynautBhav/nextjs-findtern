@@ -80,7 +80,8 @@ function heatColumn<T extends { heat: Heat | null }>(idOf: (r: T) => string): Co
 }
 
 
-const TABS = ["payouts", "dues", "college", "run"] as const;
+// Old admin order: Employer dues first (and the default), then intern payouts. College payouts and the run desk follow.
+const TABS = ["dues", "payouts", "college", "run"] as const;
 
 /** A row of KPI tiles: two across on a phone (an odd last tile fills its row), one row from xl. */
 function TileRow({ cols, children }: { cols: 3 | 5; children: React.ReactNode }) {
@@ -110,7 +111,8 @@ const dash = <span className="text-text-subtle">-</span>;
  */
 export default async function AdminPayouts({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
-  const tab = (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as (typeof TABS)[number]) : "payouts";
+  // A link with a payout status and no tab (the dashboard's "pending payouts") still opens Intern payouts.
+  const tab = (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as (typeof TABS)[number]) : params.status ? "payouts" : "dues";
 
   return (
     <div className="space-y-6">
@@ -134,8 +136,8 @@ export default async function AdminPayouts({ searchParams }: { searchParams?: Pr
         label="Payout views"
         active={tab}
         items={[
-          { key: "payouts", label: "Intern payouts", href: `${BASE}?tab=payouts` },
           { key: "dues", label: "Employer dues", href: `${BASE}?tab=dues` },
+          { key: "payouts", label: "Intern payouts", href: `${BASE}?tab=payouts` },
           { key: "college", label: "College payouts", href: `${BASE}?tab=college` },
           { key: "run", label: "Run desk", href: `${BASE}?tab=run` },
         ]}

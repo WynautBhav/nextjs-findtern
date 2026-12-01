@@ -101,7 +101,7 @@ const META: Record<QueueKey, Meta> = {
     key: "sheets",
     label: "Timesheets waiting on employer approval",
     detail: "Interns are not paid until these are approved.",
-    moreHref: "/admin/payouts",
+    moreHref: "/admin/payouts?tab=payouts",
     moreLabel: "Review",
   },
 };
@@ -479,7 +479,7 @@ async function loadSheets(now: Date, weekAgo: Date): Promise<Result> {
       amountMinorInr: null,
       ageDays: ageInDays(since, now),
       when: isoOrNull(since),
-      href: "/admin/payouts",
+      href: "/admin/payouts?tab=payouts",
       props: [
         { label: "Period", value: period },
         { label: "Company", value: company || "Not recorded" },
