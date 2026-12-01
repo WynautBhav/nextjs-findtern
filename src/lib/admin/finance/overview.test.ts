@@ -67,7 +67,7 @@ test("each alert count is what its own list function returns", () => {
   const due = guaranteeTotals(i.guaranteeRows, now).due;
   assert.equal(alert("guaranteeDue").count, rowsInView(i.guaranteeRows, "due", now).length);
   assert.equal(alert("guaranteeDue").count, 2);
-  assert.equal(alert("guaranteeDue").amountMinorInr, due.inrMinor + due.usdMinor * 100);
+  assert.equal(alert("guaranteeDue").amountMinorInr, due.inrMinor);
   assert.equal(alert("bonusesOwed").count, filterBonuses(i.bonusRows, "owed", "").length);
   assert.equal(alert("bonusesOwed").count, 3);
   assert.equal(alert("bonusesOwed").amountMinorInr, bonusTotals(i.bonusRows).owedMinor);
