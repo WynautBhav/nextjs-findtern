@@ -271,7 +271,7 @@ export async function buildEmployer(): Promise<Built> {
 
   const paidRecords = paidOrders.map(orderRecord);
   // The amount that went back, not the order amount. shortcut: dated by the order's payment, since refunds carry no date of their own here.
-  const refundRecords = refunded.map((o) => ({ ...orderRecord(o), money: m(o.refundedMinor, o.currency) }));
+  const refundRecords = refunded.map((o) => ({ ...orderRecord(o), id: `refund:${o.id}`, money: m(o.refundedMinor, o.currency) }));
   const flow = monthlyFlow(paidRecords, refundRecords, flowMonths());
   const top = rankBy(paidRecords, (r) => r.subtitle || r.title, (r) => r.title);
   const orderedIds = new Set(real.map((o) => o.partyId));
@@ -455,7 +455,11 @@ export async function buildAll(): Promise<Built> {
 
   const receivedRows = [...receipts.intern, ...receipts.employer, ...receipts.college];
   const flow = monthlyFlow(receivedRows, [...outRows, ...tagged("refund", rec(e, "refund_money"))], flowMonths());
-  const top = rankBy(receivedRows, (r) => `${r.tag.split(" · ")[0]}|${r.subtitle || r.title}`, (r) => r.title);
+  const top = rankBy(receivedRows, (r) => {
+    // Colleges by name (a batch's subtitle is its seat count); people and companies by email.
+    const src = r.tag.split(" · ")[0];
+    return `${src}|${src === "College" ? r.title : r.subtitle || r.title}`;
+  }, (r) => r.title);
   const insights: BillingInsights = {
     flow: { inLabel: "Received", outLabel: "Paid out and refunded", months: flow.points, approx: flow.approx, note: "Employer refunds are shown in the month the order was paid." },
     funnel: null,

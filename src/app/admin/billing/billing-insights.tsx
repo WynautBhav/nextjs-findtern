@@ -36,11 +36,14 @@ function FlowChart({ months, inLabel, outLabel, selected, onSelect, onOpen }: { 
   const maxIn = Math.max(0, ...months.map((m) => m.inMinor));
   const maxOut = Math.max(0, ...months.map((m) => m.outMinor));
   // One scale above and below the zero line, so a rupee out is as long as a rupee in.
-  const up = niceTicks(Math.max(maxIn, 1), 4);
-  const step = up[1] ?? up[0] ?? 1;
+  // The step comes from the larger side, so the gridlines stay 4-8 in all whatever the mix of in and out.
+  const ticks = niceTicks(Math.max(maxIn, maxOut, 1), 4);
+  const step = ticks[1] ?? 1;
+  const upSteps = Math.max(1, Math.ceil(maxIn / step - 1e-9));
   const downSteps = maxOut > 0 ? Math.ceil(maxOut / step - 1e-9) : 0;
+  const up = Array.from({ length: upSteps + 1 }, (_, i) => i * step);
   const down = Array.from({ length: downSteps }, (_, i) => -(i + 1) * step);
-  const top = up[up.length - 1];
+  const top = upSteps * step;
   const bottom = downSteps * step;
   const plotW = Math.max(1, width - PAD.left - PAD.right);
   const plotH = height - PAD.top - PAD.bottom;
