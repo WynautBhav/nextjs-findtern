@@ -46,3 +46,20 @@ test("paginate: 25 per page, clamps the page, reports the range", () => {
   assert.equal(paginate(many, 9, 25).page, 3);
   assert.deepEqual(paginate([], 1, 25), { items: [], page: 1, pages: 1, from: 0, to: 0, total: 0 });
 });
+
+import { filterPromosByAudience, type PromoAudienceFilter } from "./promo-redemptions.ts";
+
+const a = (collegeId: string | null, appliesTo: string) => ({ collegeId, appliesTo });
+const mixed = [a("c1", "intern"), a("c2", "intern"), a("c3", "intern"), a(null, "intern"), a(null, "employer"), a(null, "both"), a(null, "subscription")];
+
+test("audience filter: college keeps only college-linked codes; the rest are audiences by who can use them", () => {
+  const count = (f: PromoAudienceFilter) => filterPromosByAudience(mixed, f).length;
+  assert.equal(count("all"), 7);
+  assert.equal(count("college"), 3);
+  assert.equal(count("intern"), 1, "college codes are not counted as plain intern codes");
+  assert.equal(count("employer"), 1);
+  assert.equal(count("both"), 1);
+  assert.equal(count("subscription"), 1);
+  // parts add up to the whole
+  assert.equal(count("college") + count("intern") + count("employer") + count("both") + count("subscription"), count("all"));
+});
