@@ -8,6 +8,8 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { collegeAccountPayBlock } from "@/lib/college/account-state";
 import { openOrder } from "@/lib/intern-order-open";
+import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
+import { billingAddressProblem } from "@/lib/gst";
 import { getInternActivationFeeMinor } from "@/lib/platform-settings";
 import { consentProblem } from "@/lib/college/promo-membership";
 import { activationRaw } from "@/lib/intern-invoice";
@@ -69,6 +71,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
+  // The state and PIN set the GST on the invoice, so a payment is never opened without them. They are frozen on the payment
+  // below (raw.buyer): a later profile edit never changes this invoice.
+  const [addr] = await getDb()
+    .select({ state: schema.internOnboarding.state, pincode: schema.internOnboarding.pinCode })
+    .from(schema.internOnboarding)
+    .where(eq(schema.internOnboarding.userId, id))
+    .orderBy(...latestOnboardingOrder(schema.internOnboarding))
+    .limit(1);
+  const addressProblem = billingAddressProblem({ state: addr?.state, pincode: addr?.pincode });
+  if (addressProblem) return NextResponse.json({ error: addressProblem, missing: ["Your address"] }, { status: 400 });
+  const buyer = { state: String(addr?.state).trim(), pincode: String(addr?.pincode).trim() };
+
   const parsed = bodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: "Invalid input" }, { status: 400 });
   if (parsed.data.testPay && !testPayEnabled()) return NextResponse.json({ error: "Test payments are off" }, { status: 403 });
@@ -99,7 +113,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     amountMinor = quote.payableMinor;
     if (isFullWaiver(quote.promo)) waiver = waiverPromoRaw({ code: quote.promo.code, promoCodeId: quote.promo.id, waivedMinor: quote.discountMinor });
   }
-  const raw = activationRaw(promo, discountMinor);
+  const raw = activationRaw(promo, discountMinor, buyer);
 
   // Full waiver: no Razorpay order at all. The order is marked as a waiver (code id, list value waived); settlement locks the code,
   // consumes its use once and audits it. The order id carries no code text.

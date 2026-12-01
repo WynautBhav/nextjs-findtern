@@ -98,3 +98,23 @@ test("college order cells: seats, and the invoice serial", () => {
   assert.equal(body[head.indexOf("Students")], "100");
   assert.equal(body[head.indexOf("Invoice number")], "021126-124");
 });
+
+test("the Intern invoices export splits GST into CGST, SGST and IGST by the buyer's state", () => {
+  const at = (r: Partial<AdminInvoiceRow>, h: string) => {
+    const [head, body] = cells(toCsv([row(r)], invoiceCsvColumns("intern", "invoices")));
+    return body[head.indexOf(h)];
+  };
+  const raj = { buyer: { name: "A", state: "Rajasthan", pincode: "302001" } };
+  assert.deepEqual(["CGST", "SGST", "IGST"].map((h) => at(raj, h)), ["9.00", "9.00", "0.00"]);
+  const kar = { buyer: { name: "A", state: "Karnataka", pincode: "560001" } };
+  assert.deepEqual(["CGST", "SGST", "IGST"].map((h) => at(kar, h)), ["0.00", "0.00", "18.00"]);
+  // no address on file: IGST, and the row is flagged
+  const none = { buyer: { name: "A" } };
+  assert.deepEqual(["CGST", "SGST", "IGST"].map((h) => at(none, h)), ["0.00", "0.00", "18.00"]);
+  assert.equal(at(none, "Address missing"), "yes");
+  assert.equal(at(raj, "Address missing"), "");
+  // the parts always add up to the GST column
+  for (const r of [raj, kar, none]) assert.equal((Number(at(r, "CGST")) + Number(at(r, "SGST")) + Number(at(r, "IGST"))).toFixed(2), at(r, "GST"));
+  // a dollar fee carries no GST at all
+  assert.deepEqual(["CGST", "SGST", "IGST"].map((h) => at({ currency: "USD", buyer: { name: "A", country: "United States" } }, h)), ["0.00", "0.00", "0.00"]);
+});

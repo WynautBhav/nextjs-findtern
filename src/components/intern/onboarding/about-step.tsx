@@ -116,7 +116,7 @@ export function AboutStep({ values, update, errors, documents, account, idOnFile
         </Grid>
       </Section>
 
-      <Section title="Where you live">
+      <Section title="Where you live" hint="State and PIN code are required to pay: they set the GST on your invoice.">
         <Grid cols={3}>
           <CityStatePicker
             state={values.state}

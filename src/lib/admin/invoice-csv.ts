@@ -1,9 +1,10 @@
 import { formatIstStamp } from "../format.ts";
 import { LUT_NUMBER, placeOfSupply, splitGst } from "../gst.ts";
 import type { CsvColumn } from "./csv.ts";
-import { displayInvoiceNumber, INVOICE_KINDS, PAID_BY_LABEL, type AdminInvoiceRow, type InvoiceKind, type InvoiceLayout } from "./invoice-rows.ts";
+import { addressMissing, displayInvoiceNumber, INVOICE_KINDS, PAID_BY_LABEL, type AdminInvoiceRow, type InvoiceKind, type InvoiceLayout } from "./invoice-rows.ts";
 
-const gstBase = (r: AdminInvoiceRow) => splitGst(r.amountMinor, placeOfSupply({ ...r.buyer, currency: r.currency })).baseMinor;
+const gstSplit = (r: AdminInvoiceRow) => splitGst(r.amountMinor, placeOfSupply({ ...r.buyer, currency: r.currency }));
+const gstBase = (r: AdminInvoiceRow) => gstSplit(r).baseMinor;
 const rupees = (minor: number) => (minor / 100).toFixed(2);
 const day = (iso: string | null | undefined) => formatIstStamp(iso).slice(0, 10);
 
@@ -83,6 +84,15 @@ export function invoiceCsvColumns(kind: InvoiceKind, layout: InvoiceLayout = kin
     { header: "Gateway", value: (r) => r.gateway ?? "" },
     { header: "Currency", value: (r) => r.currency },
     { header: "Amount before GST", value: (r) => rupees(gstBase(r)) },
+    // Intern fees: Rajasthan is 9% + 9%, any other state 18% IGST (the state frozen at checkout); the parts add up to GST.
+    ...(kind === "intern"
+      ? [
+          { header: "CGST", value: (r: AdminInvoiceRow) => rupees(gstSplit(r).cgstMinor) },
+          { header: "SGST", value: (r: AdminInvoiceRow) => rupees(gstSplit(r).sgstMinor) },
+          { header: "IGST", value: (r: AdminInvoiceRow) => rupees(gstSplit(r).igstMinor) },
+          { header: "Address missing", value: (r: AdminInvoiceRow) => (addressMissing(r) ? "yes" : "") },
+        ]
+      : []),
     ...refunds,
     ...(kind === "employer" ? review : []),
     ...stamps,

@@ -3,9 +3,10 @@ import { withPgTransaction, type PgClient } from "../db/pg-tx.ts";
 import { getDb } from "../db/index.ts";
 import { createRefund } from "../razorpay.ts";
 import {
-  applyWebhook, initiateRefundFlow, type InitiateResult, type RefundExecutor, type RefundGateway,
+  applyWebhook, buildRefundRow, initiateRefundFlow, type InitiateResult, type RefundExecutor, type RefundGateway,
 } from "./refunds.ts";
 import { AUDIT_SQL, recordEmployerRefund, WEBHOOK_ACTOR, type EmployerRefundOutcome } from "./employer-refund.ts";
+import { GUARANTEE_REFUND_REASON } from "../guarantee-refund.ts";
 import { parseRefundWebhook, planScan, type RazorpayRefundPayload, type ScanRow } from "./refunds-plan.ts";
 
 export function pgExecutor(c: PgClient): RefundExecutor {
@@ -78,6 +79,23 @@ export async function scanAndCreate(actor: string): Promise<{ created: number; r
     if (r.rowCount) { created += 1; if (p.status === "review") review += 1; }
   }
   return { created, review, candidates: plan.length };
+}
+
+/**
+ * A refund row for the guarantee window, ready for the usual initiate step. The amount is the payment's own, and the
+ * one-live-refund-per-payment index plus the idempotency key make a double click (or a second admin) create nothing twice:
+ * null means a live refund already exists. A retry after a failed attempt takes the next attempt number.
+ */
+export async function createGuaranteeRefund(input: { paymentRowId: string; amountMinor: number; actor: string }): Promise<{ id: string } | null> {
+  const pool = getDb().$client;
+  const failed = await pool.query(`SELECT count(*)::int AS n FROM payment_refunds WHERE intern_payment_id=$1 AND status='failed'`, [input.paymentRowId]);
+  const row = buildRefundRow({ id: input.paymentRowId, amountMinor: input.amountMinor }, input.actor, (failed.rows[0]?.n ?? 0) + 1);
+  const res = await pool.query(
+    `INSERT INTO payment_refunds (intern_payment_id, amount_minor, status, idempotency_key, reason, actor)
+     VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`,
+    [row.internPaymentId, row.amountMinor, row.status, row.idempotencyKey, GUARANTEE_REFUND_REASON, input.actor],
+  );
+  return res.rows[0] ? { id: res.rows[0].id as string } : null;
 }
 
 export interface RefundListRow {

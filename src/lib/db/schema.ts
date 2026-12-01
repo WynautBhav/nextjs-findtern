@@ -704,6 +704,8 @@ export const internOnboarding = pgTable("intern_onboarding", {
   hasLaptop: boolean("has_laptop"),
   previewSummary: text("preview_summary"),
   extraData: jsonb("extra_data").$type<Record<string, unknown>>().default({}),
+  /** When the first live AI interview score was published: starts the guarantee window (migration 0062). Never overwritten. */
+  aiScoreLiveAt: timestamp("ai_score_live_at", { withTimezone: true }),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (t) => ({

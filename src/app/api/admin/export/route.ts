@@ -17,6 +17,7 @@ import { LUT_NUMBER, placeOfSupply, sellerStateCode, splitGst } from "@/lib/gst"
 import { formatIstStamp } from "@/lib/format";
 import { placeLabel } from "@/lib/invoice";
 import { invoiceBuyerOf } from "@/lib/invoice-buyer";
+import { internFeeGst } from "@/lib/intern-invoice";
 import { dateRangeConditions } from "@/lib/admin/date-range";
 import { orderRefunds } from "@/lib/refund-accounting";
 import { orderReview } from "@/lib/payment-flags";
@@ -566,6 +567,8 @@ async function exportInternPayments(search: string, params: Record<string, strin
       currency: schema.internPayments.currency,
       status: schema.internPayments.status,
       raw: schema.internPayments.raw,
+      state: schema.internOnboarding.state,
+      pinCode: schema.internOnboarding.pinCode,
       paidAt: schema.internPayments.paidAt,
       createdAt: schema.internPayments.createdAt,
     })
@@ -576,6 +579,7 @@ async function exportInternPayments(search: string, params: Record<string, strin
     .orderBy(desc(schema.internPayments.createdAt))
     .limit(MAX_ROWS);
   const promoOf = (r: (typeof rows)[number]) => paymentPromo(r.raw, r.onboardingPayment, r.amountMinor);
+  const gstOf = (r: (typeof rows)[number]) => internFeeGst(r);
   const columns: CsvColumn<(typeof rows)[number]>[] = [
     { header: "Invoice number", value: (r) => r.invoiceNumber ?? "" },
     { header: "Intern", value: (r) => r.intern },
@@ -584,9 +588,14 @@ async function exportInternPayments(search: string, params: Record<string, strin
     { header: "Payment ID", value: (r) => r.paymentId ?? "" },
     { header: "Amount", value: (r) => (r.amountMinor / 100).toFixed(2) },
     { header: "Currency", value: (r) => r.currency },
-    // Interns are billed in India with GST included; no state is known, so IGST.
-    { header: "Amount before GST", value: (r) => (splitGst(r.amountMinor, placeOfSupply({ currency: r.currency })).baseMinor / 100).toFixed(2) },
-    { header: "GST", value: (r) => ((r.amountMinor - splitGst(r.amountMinor, placeOfSupply({ currency: r.currency })).baseMinor) / 100).toFixed(2) },
+    // GST is included in the fee and split by the state frozen on the payment at checkout (Rajasthan 9% + 9%, elsewhere 18% IGST;
+    // the profile fills old payments, and no address on file is IGST and flagged).
+    { header: "Amount before GST", value: (r) => (gstOf(r).baseMinor / 100).toFixed(2) },
+    { header: "GST", value: (r) => ((r.amountMinor - gstOf(r).baseMinor) / 100).toFixed(2) },
+    { header: "CGST", value: (r) => (gstOf(r).cgstMinor / 100).toFixed(2) },
+    { header: "SGST", value: (r) => (gstOf(r).sgstMinor / 100).toFixed(2) },
+    { header: "IGST", value: (r) => (gstOf(r).igstMinor / 100).toFixed(2) },
+    { header: "Address missing", value: (r) => (gstOf(r).addressMissing ? "yes" : "") },
     // Legacy keeps the code in the order notes or on the onboarding row (ADM-02).
     { header: "Discount", value: (r) => (promoOf(r).discountMinor / 100).toFixed(2) },
     { header: "Promo code", value: (r) => promoOf(r).code ?? "" },

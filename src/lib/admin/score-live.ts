@@ -1,4 +1,4 @@
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { notify } from "@/lib/notify";
@@ -44,6 +44,19 @@ export async function afterRatingsSaved(
       }
     }
     if (firstLiveScore(prev, next)) {
+      // Starts the guarantee window (lib/guarantee-refund.ts). Only the first live score sets it; later edits never move it.
+      const [latest] = await db
+        .select({ id: schema.internOnboarding.id })
+        .from(schema.internOnboarding)
+        .where(eq(schema.internOnboarding.userId, internId))
+        .orderBy(...latestOnboardingOrder(schema.internOnboarding))
+        .limit(1);
+      if (latest) {
+        await db
+          .update(schema.internOnboarding)
+          .set({ aiScoreLiveAt: new Date() })
+          .where(and(eq(schema.internOnboarding.id, latest.id), isNull(schema.internOnboarding.aiScoreLiveAt)));
+      }
       const [user] = await db
         .select({ firstName: schema.users.firstName, lastName: schema.users.lastName })
         .from(schema.users)

@@ -1,6 +1,7 @@
 import { adminInvoiceInput } from "./admin/invoice-print.ts";
-import type { AdminInvoiceRow } from "./admin/invoice-rows.ts";
+import { addressMissing, type AdminInvoiceRow } from "./admin/invoice-rows.ts";
 import { discountLabel, paymentPromo } from "./admin/payment-promo.ts";
+import { frozenAddress, placeOfSupply, splitGst } from "./gst.ts";
 import { taxInvoiceHtml, type InvoiceSeller } from "./invoice.ts";
 import { waiverFlagOf } from "./full-waiver.ts";
 
@@ -48,8 +49,16 @@ export function internInvoiceRow(inv: InternPaymentRecord): AdminInvoiceRow {
     status: inv.status,
     paidAt: inv.paidAt ? inv.paidAt.toISOString() : null,
     createdAt: inv.createdAt ? inv.createdAt.toISOString() : null,
-    buyer: { name, email: inv.email, pincode: inv.pinCode, state: inv.state },
+    // The state and PIN frozen at checkout; the profile only fills payments that predate the freeze.
+    buyer: { name, email: inv.email, ...frozenAddress(inv.raw, { state: inv.state, pincode: inv.pinCode }) },
   };
+}
+
+/** The GST split of one intern fee on its frozen address (the profile fills old rows), for exports that have no AdminInvoiceRow. */
+export function internFeeGst(r: { amountMinor: number; currency: string | null; raw: unknown; state: string | null; pinCode: string | null; status?: string }) {
+  const currency = r.currency || "INR";
+  const buyer = frozenAddress(r.raw, { state: r.state, pincode: r.pinCode });
+  return { ...splitGst(r.amountMinor, placeOfSupply({ currency, ...buyer })), addressMissing: addressMissing({ status: r.status ?? "paid", amountMinor: r.amountMinor, currency, buyer: { name: "", ...buyer } }) };
 }
 
 /**
@@ -66,9 +75,15 @@ export function zeroValueInvoiceEligible(raw: Record<string, unknown> | null | u
  * The `raw` the intern activation route stores for a promo order. A college code carries `collegePromo` (as the college redeem
  * route writes it) so the invoice rule never has to guess from the code text.
  */
-export function activationRaw(promo: { code: string; collegeId?: string | null } | null, discountMinor: number): Record<string, unknown> {
-  if (!promo) return {};
-  return { promoCode: promo.code, discountMinor, ...(promo.collegeId ? { declaredAdult: true, collegePromo: true } : {}) };
+export function activationRaw(
+  promo: { code: string; collegeId?: string | null } | null,
+  discountMinor: number,
+  /** The intern's state and PIN at checkout, frozen on the payment so a later profile edit never changes this invoice. */
+  buyer?: { state: string; pincode: string },
+): Record<string, unknown> {
+  const frozen = buyer ? { buyer: { state: buyer.state, pincode: buyer.pincode } } : {};
+  if (!promo) return frozen;
+  return { promoCode: promo.code, discountMinor, ...(promo.collegeId ? { declaredAdult: true, collegePromo: true } : {}), ...frozen };
 }
 
 /**
