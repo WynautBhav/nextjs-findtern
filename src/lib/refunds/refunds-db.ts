@@ -85,10 +85,11 @@ export async function scanAndCreate(actor: string): Promise<{ created: number; r
 /**
  * A refund row for the guarantee window, ready for the usual initiate step. The amount is the payment's own, and the
  * one-live-refund-per-payment index plus the idempotency key make a double click (or a second admin) create nothing twice:
- * null means a live refund already exists. A retry after a failed attempt takes the next attempt number.
+ * null means a live refund already exists. A retry after a failed attempt takes the next attempt number. Pass a transaction's client
+ * as `db` to create the refund and its credit note together.
  */
-export async function createGuaranteeRefund(input: { paymentRowId: string; amountMinor: number; actor: string }): Promise<{ id: string } | null> {
-  const pool = getDb().$client;
+export async function createGuaranteeRefund(input: { paymentRowId: string; amountMinor: number; actor: string }, db: PgClient = getDb().$client): Promise<{ id: string } | null> {
+  const pool = db;
   const failed = await pool.query(`SELECT count(*)::int AS n FROM payment_refunds WHERE intern_payment_id=$1 AND status='failed'`, [input.paymentRowId]);
   const row = buildRefundRow({ id: input.paymentRowId, amountMinor: input.amountMinor }, input.actor, (failed.rows[0]?.n ?? 0) + 1);
   const res = await pool.query(
@@ -108,6 +109,8 @@ export async function refundPaymentCurrency(refundId: string): Promise<string | 
 export interface RefundListRow {
   id: string; status: string; amountMinor: number; reason: string | null; createdAt: string | null;
   paidAt: string | null; studentName: string; studentEmail: string | null; gatewayRefundId: string | null;
+  /** Number of the issued credit note documenting this refund (credit_notes.refund_id); null when none, which is what "Credit note needed" means. */
+  creditNote: string | null;
 }
 
 export async function listRefunds(f: { status?: string; reason?: string; limit: number; offset: number }): Promise<{ rows: RefundListRow[]; total: number }> {
@@ -121,6 +124,7 @@ export async function listRefunds(f: { status?: string; reason?: string; limit: 
   args.push(f.limit, f.offset);
   const res = await pool.query(
     `SELECT r.id, r.status, r.amount_minor, p.currency, r.reason, r.created_at, r.gateway_refund_id, p.paid_at,
+            (SELECT cn.number FROM credit_notes cn WHERE cn.refund_id = r.id AND cn.status = 'issued' LIMIT 1) AS credit_note,
             trim(coalesce(u.first_name,'')||' '||coalesce(u.last_name,'')) AS name, u.email
        FROM payment_refunds r JOIN intern_payments p ON p.id=r.intern_payment_id LEFT JOIN users u ON u.id=p.intern_id
        ${w} ORDER BY r.created_at DESC LIMIT $${args.length - 1} OFFSET $${args.length}`,
@@ -132,7 +136,7 @@ export async function listRefunds(f: { status?: string; reason?: string; limit: 
       id: r.id, status: r.status, amountMinor: candidateInrMinor(r.amount_minor, r.currency), reason: r.reason, // ₹ only; initiate converts back for the gateway
       createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
       paidAt: r.paid_at ? new Date(r.paid_at).toISOString() : null,
-      studentName: r.name || "Unknown student", studentEmail: r.email ?? null, gatewayRefundId: r.gateway_refund_id,
+      studentName: r.name || "Unknown student", studentEmail: r.email ?? null, gatewayRefundId: r.gateway_refund_id, creditNote: r.credit_note ?? null,
     })),
   };
 }

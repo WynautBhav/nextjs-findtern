@@ -89,6 +89,7 @@ const RULES: Rule[] = [
   ["/admin/employer-invoices", ["transactions:read"]],
   ["/admin/invoices", ["transactions:read"]],
   ["/admin/transactions", ["transactions:read"]],
+  ["/admin/credit-notes", ["transactions:read"]],
   ["/admin/payouts", ["transactions:read"]],
   ["/admin/promo-codes", PROMO_R, PROMO_W],
   ["/admin/reports", ["reports:read"]],
@@ -154,6 +155,8 @@ const RULES: Rule[] = [
   ["/api/admin/invoices/manual", ["transactions:read"], ["transactions:write"]],
   ["/api/admin/credit-notes", ["transactions:read"], ["transactions:write"]],
   ["/api/admin/transactions", ["transactions:read"], ["transactions:write"]],
+  // Issuing or voiding a GST credit note is money: Accounts (transactions:write).
+  ["/api/admin/credit-notes", ["transactions:read"], ["transactions:write"]],
   // The payouts CSV is also a report export (#31); longest prefix wins over /api/admin/payouts.
   ["/api/admin/payouts/export", ["transactions:read", "reports:read"], ["transactions:write"]],
   ["/api/admin/payouts", ["transactions:read"], ["transactions:write"]],

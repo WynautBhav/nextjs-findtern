@@ -49,3 +49,13 @@ test("Finance documents: the render route and the CSV export need transactions:r
     assert.equal(allows(["interns:read"] as never, requiredPermissions(path, "GET")), false, path);
   }
 });
+
+test("GST credit notes: reading needs transactions:read, issuing or voiding one needs transactions:write", () => {
+  assert.deepEqual(requiredPermissions("/admin/credit-notes", "GET"), ["transactions:read"]);
+  for (const path of ["/api/admin/credit-notes", "/api/admin/credit-notes/cn1/void"]) {
+    for (const m of WRITE) assert.deepEqual(requiredPermissions(path, m), ["transactions:write"], `${m} ${path}`);
+  }
+  const readOnly = ["transactions:read"] as never;
+  assert.equal(allows(readOnly, requiredPermissions("/api/admin/credit-notes", "POST")), false);
+  assert.equal(allows(["interns:write"] as never, requiredPermissions("/admin/credit-notes", "GET")), false);
+});
