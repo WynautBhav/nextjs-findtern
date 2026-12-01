@@ -140,14 +140,19 @@ function signed(minor: number) {
 
 export function FlowPanel({ flow, onOpen }: { flow: BillingInsights["flow"]; onOpen: Open }) {
   const last = flow.months.length - 1;
-  const [selected, setSelected] = useState(last);
+  const moved = (x: FlowMonth) => x.inMinor > 0 || x.outMinor > 0;
+  // Open on the latest month with any money, so the 1st of a month does not lead with an empty "so far".
+  const latest = flow.months.findLastIndex(moved);
+  const lead = latest >= 0 ? latest : last;
+  const [selected, setSelected] = useState(lead);
   const m = flow.months[selected];
-  const prev = flow.months[last - 1];
-  const now = flow.months[last];
+  const now = flow.months[lead];
+  const prev = flow.months[lead - 1];
   const total = flow.months.reduce((s, x) => s + x.inMinor, 0);
-  const empty = flow.months.every((x) => x.inMinor === 0 && x.outMinor === 0);
-  const year = `${flow.months[0]?.label} ${flow.months[0]?.key.slice(0, 4)} – ${now?.label} ${now?.key.slice(0, 4)}`;
-  const finding = now && prev ? `${inr(now.inMinor)} in ${now.label} so far, ${signed(now.inMinor - prev.inMinor)} against all of ${prev.label}` : "";
+  const empty = latest < 0;
+  const end = flow.months[last];
+  const year = `${flow.months[0]?.label} ${flow.months[0]?.key.slice(0, 4)} – ${end?.label} ${end?.key.slice(0, 4)}`;
+  const finding = now && prev ? `${inr(now.inMinor)} in ${now.label}${lead === last ? " so far" : ""}, ${signed(now.inMinor - prev.inMinor)} against ${prev.label}` : now ? `${inr(now.inMinor)} in ${now.label}` : "";
 
   return (
     <Panel className="lg:col-span-2">
