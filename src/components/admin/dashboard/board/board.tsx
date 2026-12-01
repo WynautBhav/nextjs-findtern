@@ -11,6 +11,7 @@ import {
   pct,
   funnel,
   journey,
+  mostStuck,
   stackOf,
   studentMetrics,
   trackCounts,
@@ -186,7 +187,7 @@ export function DashboardBoardView({
       }
       const noun = kind === "employers" ? (rows.length === 1 ? "company" : "companies") : list.kind === "offers" ? (rows.length === 1 ? "offer" : "offers") : list.kind === "meetings" ? (rows.length === 1 ? "meeting" : "meetings") : rows.length === 1 ? "student" : "students";
       const waitingIds = waiting ? new Set(waiting.ids) : undefined;
-      const sub = waitingIds ? `${fmt(rows.length)} reached, ${fmt(waitingIds.size)} still at this step` : `${fmt(rows.length)} ${noun}`;
+      const sub = waitingIds ? `${fmt(rows.length)} reached, ${fmt(waitingIds.size)} still here` : `${fmt(rows.length)} ${noun}`;
       setDrawer({ title, sub, kind, rows, waitingIds, filename: `findtern-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.csv` });
     },
     [ix, offerIx, meetIx, empIx, offersBy, meetsBy, links, data.offers],
@@ -327,8 +328,11 @@ function LiveChip({ count, onOpen }: { count: number; onOpen: () => void }) {
 }
 
 /** A big figure with the faces behind it. */
-function PeopleFigure({ label, list, faces, tone, onOpen, hint }: { label: string; list: MetricList; faces: Face[]; tone?: "wait"; onOpen: () => void; hint?: string }) {
+/** `people`: how many students are behind the list when it counts proposals or meetings; the faces count those, and a
+ * line under the figure says it ("to 3 students"), so a proposal is never shown as a person. */
+function PeopleFigure({ label, list, faces, tone, onOpen, hint, people }: { label: string; list: MetricList; faces: Face[]; tone?: "wait"; onOpen: () => void; hint?: string; people?: number }) {
   const v = list.ids.length;
+  const who = people ?? v;
   return (
     <div className="min-w-0">
       <button type="button" onClick={onOpen} className="group block rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
@@ -336,7 +340,14 @@ function PeopleFigure({ label, list, faces, tone, onOpen, hint }: { label: strin
         <CountUp value={v} className={cn("mt-0.5 block text-[2.25rem] font-semibold leading-none tracking-[-0.02em] underline-offset-4 group-hover:underline", tone === "wait" && v > 0 ? "text-accent-700" : "text-foreground")} />
       </button>
       <div className="mt-3 min-h-8">
-        {v > 0 ? <FacePile faces={faces} total={v} max={4} onOpen={onOpen} label={`See all ${fmt(v)}`} /> : <span className="text-xs text-text-subtle">{hint ?? "No one right now"}</span>}
+        {v > 0 ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <FacePile faces={faces} total={who} max={4} onOpen={onOpen} label={`See all ${fmt(who)}`} />
+            {people !== undefined ? <span className="text-xs text-text-subtle">{people === 1 ? "1 student" : `${fmt(people)} students`}</span> : null}
+          </div>
+        ) : (
+          <span className="text-xs text-text-subtle">{hint ?? "No one right now"}</span>
+        )}
       </div>
     </div>
   );
@@ -362,6 +373,8 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
     }
     return out;
   };
+  /** Distinct students behind a list (a proposal or meeting list can hold several per student). */
+  const studentsIn = (l: MetricList) => (l.kind === "students" ? l.ids.length : new Set(l.ids.map((id) => internOf.get(id)).filter(Boolean)).size);
   const tag = track === "all" ? "" : track === "tech" ? " (tech)" : " (non-tech)";
   // The pipeline (Vaibhav's list, 1 Dec 2026): six stages, then the internship and full-time lanes. Same students and
   // offers as every other number here, narrowed by the tech filter.
@@ -375,76 +388,80 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
   // The main line: the six stages. Each ring is who reached it, the amber arc who stopped there; the badges split it.
   const stations: Station[] = jr.stages.map((g, i) => {
     const last = i === jr.stages.length - 1;
-    const badges = g.parts.length ? g.parts : g.waitingParts.filter((p) => p.ids.length > 0 && (g.waitingParts.length > 1 || i === 1 || i === 3));
+    const badges = g.parts.length ? g.parts : g.waitingParts.filter((p) => p.ids.length > 0 && (g.waitingParts.length > 1 || i === 1 || i === 3 || last));
     return {
       key: g.key, label: g.label, reached: g.reached.length, waiting: g.waiting.length,
       faces: faces(studs(g.waiting), 4),
       onOpenWaiting: () => openIds(g.label, g.reached, g.waiting),
       onOpen: () => openIds(g.label, g.reached, g.waiting),
-      caption: last ? `${fmt(g.waiting.length)} without a proposal yet` : undefined,
       spurs: badges.map((p) => spur(g.label, p)),
     };
   });
-  // Each offer lane as its own line: received (badges: awaiting reply, declined), accepted, hired.
+  // Each offer lane as its own line: got a proposal (or offer), accepted, hired. Students still waiting on a reply are
+  // never called "stopped": waiting and declined-or-expired are two separate badges (Vaibhav, 1 Dec 2026).
   const laneStations = (title: string, l: typeof jr.internship): Station[] => {
     const accepted = [...l.hired, ...l.acceptedOnly];
-    const notYet = [...l.awaiting, ...l.closed];
-    const recv = title === "Internship" ? "Proposal received" : "Full-time offer received";
-    const acc = title === "Internship" ? "Proposal accepted" : "Full-time offer accepted";
+    const intern = title === "Internship";
+    const recv = intern ? "Got a proposal" : "Got an offer";
+    const hiredLabel = intern ? "Hired on internship" : "Hired full time";
+    const accLabel = intern ? "Accepted the proposal" : "Accepted the offer";
     return [
       {
-        key: "rec", label: recv, reached: l.received.length, waiting: notYet.length, faces: faces(studs(notYet), 4),
-        onOpenWaiting: () => openIds(recv, l.received, notYet), onOpen: () => openIds(recv, l.received, notYet),
-        spurs: [spur(recv, { key: "wait", label: "Awaiting reply", ids: l.awaiting }), ...(l.closed.length ? [spur(recv, { key: "closed", label: "Declined or expired", ids: l.closed })] : [])],
+        key: "rec", label: recv, reached: l.received.length, waiting: l.awaiting.length, faces: faces(studs(l.awaiting), 4), caption: "",
+        onOpenWaiting: () => openIds(`${title}: waiting on reply`, l.awaiting), onOpen: () => openIds(`${title}: ${recv.toLowerCase()}`, l.received, [...l.awaiting, ...l.closed]),
+        spurs: [
+          ...(l.awaiting.length ? [spur(recv, { key: "wait", label: "Waiting on reply", ids: l.awaiting })] : []),
+          ...(l.closed.length ? [spur(recv, { key: "closed", label: "Declined or expired", ids: l.closed })] : []),
+        ],
       },
-      { key: "acc", label: acc, reached: accepted.length, waiting: l.acceptedOnly.length, faces: faces(studs(l.acceptedOnly), 4), onOpenWaiting: () => openIds(acc, accepted, l.acceptedOnly), onOpen: () => openIds(acc, accepted, l.acceptedOnly) },
       {
-        key: "hired", label: title === "Internship" ? "Hired on internship" : "Hired full time", reached: l.hired.length, tone: "end",
-        caption: `${pct(l.hired.length, l.received.length) ?? 0}% of received`, onOpen: () => openIds(title === "Internship" ? "Hired on internship" : "Hired full time", l.hired),
+        key: "acc", label: "Accepted", reached: accepted.length, waiting: l.acceptedOnly.length, faces: faces(studs(l.acceptedOnly), 4),
+        caption: l.acceptedOnly.length ? `${fmt(l.acceptedOnly.length)} not hired yet` : "all hired",
+        onOpenWaiting: () => openIds(`${accLabel}, not hired yet`, l.acceptedOnly), onOpen: () => openIds(accLabel, accepted, l.acceptedOnly),
+      },
+      {
+        key: "hired", label: hiredLabel, reached: l.hired.length, tone: "end",
+        caption: `${pct(l.hired.length, l.received.length) ?? 0}% of ${fmt(l.received.length)} with ${intern ? "a proposal" : "an offer"}`, onOpen: () => openIds(hiredLabel, l.hired),
       },
     ];
   };
-  // The stop where the most people are waiting (a stage, or a lane's unanswered offers) is the board's finding.
-  const stuck = [
-    ...jr.stages.slice(0, -1).map((s) => ({ label: s.label, waiting: s.waiting.length, reached: s.reached.length })),
-    { label: "an internship proposal with no reply", waiting: jr.internship.awaiting.length, reached: jr.internship.received.length },
-    { label: "a full-time offer with no reply", waiting: jr.fullTime.awaiting.length, reached: jr.fullTime.received.length },
-  ].filter((x) => x.waiting > 0).sort((a, b) => b.waiting - a.waiting)[0];
+  const stuck = mostStuck(jr);
+  const interviewed = jr.stages[jr.stages.length - 1].reached;
+  const interviewedSet = new Set(interviewed);
+  /** "35 of 59 interviewed got a proposal" when every receiver was interviewed; otherwise just the count, never a wrong fraction. */
+  const laneTitle = (l: typeof jr.internship, noun: string) =>
+    l.received.every((id) => interviewedSet.has(id)) ? `${fmt(l.received.length)} of ${fmt(interviewed.length)} interviewed got ${noun}` : `${fmt(l.received.length)} got ${noun}`;
 
   return (
     <div className="space-y-[var(--admin-gap)]">
       <NightPanel
         headline={
-          <>
-            {stuck ? (
-              <>
-                <span className="text-accent-300">{fmt(stuck.waiting)}</span> of {fmt(stuck.reached)} are stuck at {stuck.label}.{" "}
-              </>
-            ) : null}
-            {n(m.signedUp) === 0 ? (
-              <span className="text-[#a9cbbd]">{track === "all" ? "No students yet." : `No ${track === "tech" ? "tech" : "non-tech"} students yet.`}</span>
-            ) : (
-              <span className="text-[#a9cbbd]">
-                {fmt(n(m.hired))} of {fmt(n(m.signedUp))} signups are hired.
-              </span>
-            )}
-          </>
+          n(m.signedUp) === 0 ? (
+            <span className="text-[#a9cbbd]">{track === "all" ? "No students yet." : `No ${track === "tech" ? "tech" : "non-tech"} students yet.`}</span>
+          ) : (
+            <>
+              <span className="text-accent-300">{fmt(n(m.hired))}</span> of {fmt(n(m.signedUp))} students hired.
+              {stuck ? <span className="text-[#a9cbbd]"> Most stuck: {stuck.text}.</span> : null}
+            </>
+          )
         }
         side={
           <>
             <LiveChip count={n(m.onlineNow)} onOpen={() => open("Online now" + tag, m.onlineNow)} />
-            <Pills
-              label="Tech or non-tech students"
-              value={track}
-              onChange={setTrack}
-              options={[["all", "All", counts.all], ["tech", "Tech", counts.tech], ["non_tech", "Non-tech", counts.non_tech]] as const}
-            />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {counts.unknown > 0 ? (
+                <span className="text-xs text-[#a9cbbd]" title="Tech or non-tech is known after the AI interview: a coding score means tech.">
+                  {fmt(counts.unknown)} not interviewed, no track yet
+                </span>
+              ) : null}
+              <Pills
+                label="Tech or non-tech students"
+                value={track}
+                onChange={setTrack}
+                options={[["all", "All", counts.all], ["tech", "Tech", counts.tech], ["non_tech", "Non-tech", counts.non_tech]] as const}
+              />
+            </div>
           </>
-        }
-        note={
-          track === "all"
-            ? `Tech or non-tech is known after the AI interview: a coding score means tech. ${fmt(counts.unknown)} not interviewed yet.`
-            : `Only ${track === "tech" ? "tech" : "non-tech"} students: their AI interview ${track === "tech" ? "had" : "had no"} coding score.`
         }
       >
         {n(m.signedUp) === 0 ? (
@@ -461,6 +478,18 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
           // A tree: the main line, then a branch drops from AI interviewed into the two sub-lines side by side.
           <div className="md:min-w-[52rem] md:px-5">
             <Metro stations={stations} theme="night" narrow />
+            {jr.split.any.length ? (
+              <p className="mt-6 text-sm text-[#cfe6db] md:text-right">
+                <button type="button" onClick={() => openIds("Got a proposal or offer", jr.split.any)} className="rounded font-medium text-[#f2faf6] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                  {fmt(jr.split.any.length)} got a proposal or offer
+                </button>
+                : {fmt(jr.split.internshipOnly.length)} internship only · {fmt(jr.split.fullTimeOnly.length)} full-time only ·{" "}
+                <button type="button" onClick={() => openIds("Got both a proposal and an offer", jr.split.both)} disabled={!jr.split.both.length} className="rounded underline-offset-4 enabled:hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                  {fmt(jr.split.both.length)} both
+                </button>
+                {jr.hiredSplit.both.length ? <span className="text-[#a9cbbd]"> ({fmt(jr.hiredSplit.both.length)} hired both ways)</span> : null}
+              </p>
+            ) : null}
             <div className="relative mt-6 grid gap-x-6 gap-y-8 md:mt-0 md:grid-cols-2 md:pt-16">
               {/* The branch (desktop): down from AI interviewed's ring, across, and down into each sub-line's first ring. */}
               <span aria-hidden className="absolute right-[3rem] top-0 hidden h-7 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
@@ -470,7 +499,7 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
               {([["Internship", jr.internship, "a proposal"], ["Full-time", jr.fullTime, "an offer"]] as const).map(([title, l, noun]) => (
                 <section key={title} aria-label={`${title} lane`} className="relative min-w-0">
                   <h3 className="mb-3 text-sm font-medium text-[#f2faf6] md:absolute md:-top-8 md:left-[4.5rem] md:mb-0 md:whitespace-nowrap">
-                    {title} <span className="font-normal text-[#a9cbbd]">· {pct(l.received.length, jr.stages[jr.stages.length - 1].reached.length) ?? 0}% got {noun}</span>
+                    {title} <span className="font-normal text-[#a9cbbd]">· {laneTitle(l, noun)}</span>
                   </h3>
                   {l.received.length ? <Metro stations={laneStations(title, l)} theme="night" narrow /> : <p className="text-sm text-[#a9cbbd]">No student has received {noun} yet.</p>}
                 </section>
@@ -487,10 +516,10 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
           className="lg:col-span-5"
         >
           <div className="grid grid-cols-2 gap-x-4 gap-y-6">
-            <PeopleFigure label="Offers, no reply" list={m.offersAwaiting} faces={faces(m.offersAwaiting)} tone="wait" onOpen={() => open("Offers awaiting reply" + tag, m.offersAwaiting)} />
-            <PeopleFigure label="Meetings, no reply" list={m.meetingsAwaiting} faces={faces(m.meetingsAwaiting)} tone="wait" onOpen={() => open("Meetings awaiting reply" + tag, m.meetingsAwaiting)} />
+            <PeopleFigure label="Offers, no reply" list={m.offersAwaiting} faces={faces(m.offersAwaiting)} people={studentsIn(m.offersAwaiting)} tone="wait" onOpen={() => open("Offers awaiting reply" + tag, m.offersAwaiting)} />
+            <PeopleFigure label="Meetings, no reply" list={m.meetingsAwaiting} faces={faces(m.meetingsAwaiting)} people={studentsIn(m.meetingsAwaiting)} tone="wait" onOpen={() => open("Meetings awaiting reply" + tag, m.meetingsAwaiting)} />
             <PeopleFigure label="CGPA to check" list={m.cgpaPending} faces={faces(m.cgpaPending)} tone="wait" onOpen={() => open("Awaiting CGPA check" + tag, m.cgpaPending)} hint="Every CGPA is checked" />
-            <PeopleFigure label="Offers expired" list={m.offersExpired} faces={faces(m.offersExpired)} onOpen={() => open("Offers expired" + tag, m.offersExpired)} hint="None lapsed unanswered" />
+            <PeopleFigure label="Offers expired" list={m.offersExpired} faces={faces(m.offersExpired)} people={studentsIn(m.offersExpired)} onOpen={() => open("Offers expired" + tag, m.offersExpired)} hint="None lapsed unanswered" />
           </div>
           {links.cgpa ? (
             <Link href="/admin/cgpa-verifications" className="mt-5 inline-block text-sm text-primary underline-offset-4 hover:underline">
@@ -512,6 +541,7 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
                 title={title}
                 total={n(m[`${k}All`])}
                 onOpenTotal={() => open(`${name}, all` + tag, m[`${k}All`])}
+                unit={`${k === "internship" ? "proposals" : "offers"} to ${fmt(studentsIn(m[`${k}All`]))} students`}
                 parts={(
                   [
                     ["Accepted", "accepted, not hired yet", C_MID],
@@ -675,6 +705,8 @@ function EmployersView({ data, open }: { data: DashboardBoard; open: Open }) {
     };
   };
   const spur = (key: string, label: string, list: MetricList, title = label) => ({ key, label, count: n(list), onOpen: () => open(title, list) });
+  const ftHirers = new Set(m.hiredOnFullTime.ids);
+  const hiredBoth = m.hiredOnInternship.ids.filter((id) => ftHirers.has(id)).length;
   const journey: Station[] = [
     stop(0, "signedUp", "Signed up", "All employers"),
     stop(1, "onboarded", "Onboarded", "Onboarded employers", {
@@ -682,7 +714,8 @@ function EmployersView({ data, open }: { data: DashboardBoard; open: Open }) {
     }),
     stop(2, "sent", "Sent an offer", "Employers who sent an offer"),
     {
-      ...stop(3, "hired", "Hired someone", "Employers who hired", { tone: "end", caption: `${pct(n(m.madeHire), n(m.signedUp)) ?? 0}% of signups` }),
+      // A company that hired both ways sits in both branches; say how many, so the branches add up to "Hired someone".
+      ...stop(3, "hired", "Hired someone", "Employers who hired", { tone: "end", caption: `${pct(n(m.madeHire), n(m.signedUp)) ?? 0}% of signups${hiredBoth ? ` · ${fmt(hiredBoth)} both` : ""}` }),
       branch: [spur("int", "Internship", m.hiredOnInternship, "Employers who hired on internship"), spur("ft", "Full-time", m.hiredOnFullTime, "Employers who hired full-time")],
     },
   ];

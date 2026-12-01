@@ -436,7 +436,40 @@ export function journey(students: Pick<BoardStudent, "id" | "profileComplete" | 
     }
     return out;
   };
-  return { stages, internship: lane("internship"), fullTime: lane("full_time") };
+  const internship = lane("internship");
+  const fullTime = lane("full_time");
+  // Students in both lanes are counted in each, so the lanes add up to more than "got a proposal". The split says by how many.
+  const split = (a: string[], b: string[]): LaneSplit => {
+    const inA = new Set(a);
+    const inB = new Set(b);
+    const any = students.filter((s) => inA.has(s.id) || inB.has(s.id)).map((s) => s.id);
+    return { any, internshipOnly: any.filter((id) => !inB.has(id)), fullTimeOnly: any.filter((id) => !inA.has(id)), both: any.filter((id) => inA.has(id) && inB.has(id)) };
+  };
+  return { stages, internship, fullTime, split: split(internship.received, fullTime.received), hiredSplit: split(internship.hired, fullTime.hired) };
 }
 
+/** Students across the two lanes: internship only + full-time only + both = any. */
+export type LaneSplit = { any: string[]; internshipOnly: string[]; fullTimeOnly: string[]; both: string[] };
+
 export type Journey = ReturnType<typeof journey>;
+
+/** What "still here" means at each stage, as the headline says it. */
+const STUCK_TEXT: Record<string, (n: string) => string> = {
+  signed: (n) => `${n} haven't finished their profile`,
+  profile: (n) => `${n} haven't paid yet`,
+  fee: (n) => `${n} paid but haven't applied for the AI interview`,
+  applied: (n) => `${n} waiting for an AI interview link`,
+  scheduled: (n) => `${n} haven't taken their AI interview`,
+  interviewed: (n) => `${n} interviewed, no proposal yet`,
+};
+
+/** The stop holding the most students right now (a stage, or a lane's students with no reply yet); null when no one is stuck. */
+export function mostStuck(j: Pick<Journey, "stages" | "internship" | "fullTime">): { count: number; text: string } | null {
+  const fmtN = (n: number) => n.toLocaleString("en-IN");
+  const all = [
+    ...j.stages.map((s) => ({ count: s.waiting.length, text: STUCK_TEXT[s.key]?.(fmtN(s.waiting.length)) ?? `${fmtN(s.waiting.length)} at ${s.label}` })),
+    { count: j.internship.awaiting.length, text: `${fmtN(j.internship.awaiting.length)} haven't replied to an internship proposal` },
+    { count: j.fullTime.awaiting.length, text: `${fmtN(j.fullTime.awaiting.length)} haven't replied to a full-time offer` },
+  ].filter((x) => x.count > 0);
+  return all.length ? all.reduce((a, b) => (b.count > a.count ? b : a)) : null;
+}
