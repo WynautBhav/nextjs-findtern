@@ -79,6 +79,8 @@ const NAV: { title: string; items: NavEntry[] }[] = [
     title: "Finance",
     items: [
       { href: "/admin/billing", label: "Billing", icon: <Wallet /> },
+      // Also under Overview: the payouts queue is daily work and money out, so it is listed in both groups.
+      { href: "/admin/payouts", label: "Payouts", icon: <CreditCard /> },
       { href: "/admin/orders", label: "Orders", icon: <ShoppingBag /> },
       { href: "/admin/subscriptions", label: "Subscriptions", icon: <BadgeCheck /> },
       { href: "/admin/intern-invoices", label: "Intern invoices", icon: <Receipt /> },
@@ -229,6 +231,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     paletteItems.splice(at + 1, 0, { href: "/admin/proposal-tracker?view=meetings", label: "Meetings", group: "Overview" });
   }
   paletteItems.push(...PALETTE_ONLY.filter((p) => canOpen(p.href)));
+  // A page listed in two sidebar groups (Payouts) appears once in the palette.
+  const seenInPalette = new Set<string>();
+  const paletteUnique = paletteItems.filter((i) => !seenInPalette.has(i.href) && Boolean(seenInPalette.add(i.href)));
 
   return (
     <AdminShell
@@ -237,7 +242,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       footerItem={footerItem ?? undefined}
       account={{ name: adminName ?? session.email.split("@")[0], email: session.email, subtitle: roleName(session.permissions) }}
       menu={[{ href: "/admin/account", label: "Your account", icon: <CircleUserRound /> }]}
-      topActions={<CommandPalette items={paletteItems} />}
+      topActions={<CommandPalette items={paletteUnique} />}
       signOutTo="/admin/login"
       initialCollapsed={cookieStore.get(RAIL_COOKIE)?.value === "1"}
       initialTheme={parseAdminTheme(cookieStore.get(ADMIN_THEME_COOKIE)?.value)}
