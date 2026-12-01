@@ -23,7 +23,7 @@ export type OverviewInputs = {
   refunded: Money;
   /** loadPayoutTotals: internPaidOut and collegePaidOut. */
   paidOut: { intern: Money; college: Money };
-  /** moneyTotalsSplit(...).due over the receivables rows: what employers still owe. */
+  /** loadEmployerPayments({ status: "pending" }).summary.pending: the upfront charge on accepted, unpaid offers (the list the card opens). */
   employerDue: Money;
   /** Companies with a settled payment, per currency. */
   employerPayers: { inr: number; usd: number };

@@ -41,6 +41,8 @@ const rows = [...paid, pend];
 test("paid rows keep hiring orders only and carry GST split, promo audit and invoice link data", () => {
   assert.equal(paidPaymentRow(order({ id: "x", kind: "Pro subscription", channel: null })), null);
   assert.equal(paidPaymentRow(order({ id: "x", paidState: "Pending", status: "created" })), null);
+  // A paid order whose hire could not be read is still employer money the overview counts: listed, not dropped.
+  assert.equal(paidPaymentRow(order({ id: "o", kind: "Other", channel: null }))?.type, "other");
   const r = paid[0];
   assert.equal(r.state, "paid");
   assert.equal(r.type, "internship");

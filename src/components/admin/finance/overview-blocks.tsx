@@ -111,12 +111,8 @@ export function MoneyTree({ o }: { o: FinanceOverview }) {
           <h2 className="text-base font-semibold text-foreground">
             Net received
           </h2>
-          <Link
-            href={o.revenue.href}
-            className="nums rounded-sm text-2xl font-semibold tabular-nums tracking-[-0.02em] text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            {rupees(o.revenue.value)}
-          </Link>
+          {/* Not a link: no one list adds up to the net figure; the party lines below it each open theirs. */}
+          <span className="nums text-2xl font-semibold tabular-nums tracking-[-0.02em] text-foreground">{rupees(o.revenue.value)}</span>
         </div>
         <p className="mt-1 text-xs text-text-subtle">
           {parts(o.revenue) ?? "All time, after refunds"}

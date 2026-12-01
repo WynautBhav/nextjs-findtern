@@ -2,8 +2,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { count, eq } from "drizzle-orm";
 import {
-  ArrowLeftRight,
-  BadgeCheck,
   BarChart3,
   Table2,
   Building2,
@@ -18,9 +16,7 @@ import {
   Receipt,
   Send,
   Settings,
-  ShoppingBag,
   Tag,
-  Undo2,
   Users,
   Video,
   Wallet,
@@ -40,6 +36,7 @@ import { pendingCgpaCount } from "@/lib/cgpa-verification-db";
 import { pendingMeetingReviewsCount } from "@/lib/meetings/review-load";
 import { loadQueueCounts } from "@/lib/admin/queue-counts";
 import { adminFullName } from "@/lib/admin/admin-name";
+import { financeBadges } from "@/lib/admin/finance/nav";
 
 /**
  * The admin console is per-request (session-gated, live counts) and must
@@ -78,16 +75,13 @@ const NAV: { title: string; items: NavEntry[] }[] = [
   {
     title: "Finance",
     items: [
-      { href: "/admin/billing", label: "Billing", icon: <Wallet /> },
-      // Also under Overview: the payouts queue is daily work and money out, so it is listed in both groups.
-      { href: "/admin/payouts", label: "Payouts", icon: <CreditCard /> },
-      { href: "/admin/orders", label: "Orders", icon: <ShoppingBag /> },
-      { href: "/admin/subscriptions", label: "Subscriptions", icon: <BadgeCheck /> },
-      { href: "/admin/intern-invoices", label: "Intern invoices", icon: <Receipt /> },
-      { href: "/admin/employer-invoices", label: "Employer invoices", icon: <Receipt /> },
-      { href: "/admin/invoices", label: "Invoices", icon: <FilePlus2 /> },
-      { href: "/admin/transactions", label: "Transactions", icon: <ArrowLeftRight /> },
-      { href: "/admin/refunds", label: "Refunds", icon: <Undo2 /> },
+      // Five sections (owner, 1 Dec 2026). The pages where the work is done (mark paid, refunds, invoices) stay; each
+      // section links to them, the palette lists them, and their item lights up while one is open (`also`).
+      { href: "/admin/finance", label: "Finance overview", icon: <Wallet />, also: ["/admin/billing", "/admin/transactions"] },
+      { href: "/admin/finance/candidates", label: "Candidates", icon: <Receipt />, also: ["/admin/intern-invoices", "/admin/refunds"] },
+      { href: "/admin/finance/employers", label: "Employers", icon: <Building2 />, also: ["/admin/orders", "/admin/subscriptions"] },
+      { href: "/admin/finance/colleges", label: "Colleges", icon: <GraduationCap /> },
+      { href: "/admin/finance/invoices", label: "Invoices & billing", icon: <FilePlus2 />, also: ["/admin/invoices", "/admin/employer-invoices"] },
       { href: "/admin/promo-codes", label: "Promo codes", icon: <Tag /> },
       { href: "/admin/reports", label: "Reports", icon: <BarChart3 /> },
     ],
@@ -116,6 +110,15 @@ const NAV_LABELS: Record<string, string> = {
 const PALETTE_ONLY = [
   { href: "/admin/users", label: "Users", group: "People and work" },
   { href: "/admin/drive-overview", label: "Drive overview", group: "People and work" },
+  // The Finance work pages behind the five sections: off the sidebar, still one search away.
+  { href: "/admin/billing", label: "Billing", group: "Finance" },
+  { href: "/admin/orders", label: "Orders", group: "Finance" },
+  { href: "/admin/subscriptions", label: "Subscriptions", group: "Finance" },
+  { href: "/admin/intern-invoices", label: "Intern invoices", group: "Finance" },
+  { href: "/admin/employer-invoices", label: "Employer invoices", group: "Finance" },
+  { href: "/admin/invoices", label: "Manual invoices", group: "Finance" },
+  { href: "/admin/transactions", label: "Transactions", group: "Finance" },
+  { href: "/admin/refunds", label: "Refunds", group: "Finance" },
 ];
 
 /**
@@ -184,6 +187,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/colleges": { count: queue.collegePayouts, note: "withdrawals to pay" },
     "/admin/subscriptions": { count: queue.proRenewals, note: "to renew" },
     "/admin/billing": { count: queue.surplus, note: "surplus to decide" },
+    ...Object.fromEntries(Object.entries(financeBadges(queue)).map(([k, b]) => [`/admin/finance/${k}`, b])),
     "/admin/cgpa-verifications": { count: cgpaPending, note: "to verify" },
     "/admin/meeting-reviews": { count: meetingReviewsPending, note: "to review" },
   };

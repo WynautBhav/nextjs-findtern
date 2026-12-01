@@ -57,7 +57,7 @@ export type PaymentRow = {
   company: string;
   /** Who the payment is for, by name (admin view; employers never see this before payment). */
   candidates: string;
-  type: "internship" | "fulltime" | "mixed";
+  type: "internship" | "fulltime" | "mixed" | "other";
   channel: "drive" | "normal" | "mixed" | null;
   currency: Cur;
   /** Paid: what was charged, GST included. Pending: the upfront charge the offer asks. */
@@ -76,10 +76,12 @@ const TYPE_OF = { Internship: "internship", "Full-time": "fulltime", Mixed: "mix
 const CHANNEL_OF = { Drive: "drive", Normal: "normal", Mixed: "mixed" } as const;
 const cur = (c: string | null | undefined): Cur => (String(c ?? "INR").toUpperCase() === "USD" ? "USD" : "INR");
 
-/** A hiring order whose money arrived, as a row; null for Pro, orders with no hire, and orders not paid. */
+/** An employer order whose money arrived, as a row; null for Pro and orders not paid. */
 export function paidPaymentRow(r: AdminInvoiceRow): PaymentRow | null {
-  const type = r.kind && r.kind in TYPE_OF ? TYPE_OF[r.kind as keyof typeof TYPE_OF] : null;
-  if (!type || r.paidState !== "Paid") return null;
+  // Pro has its own view. A paid order whose hire could not be read ("Other") is still employer money the overview
+  // counts, so it is listed (type "other") rather than dropped, and this list adds up to the overview's figure.
+  if (r.kind === "Pro subscription" || r.paidState !== "Paid") return null;
+  const type = r.kind && r.kind in TYPE_OF ? TYPE_OF[r.kind as keyof typeof TYPE_OF] : "other";
   return {
     id: r.id,
     state: "paid",

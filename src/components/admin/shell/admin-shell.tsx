@@ -144,7 +144,8 @@ export function AdminShell({
   ).filter((c) => c.href !== rootCrumb.href);
   // A top-level page's H1 already says where you are, so the trail only appears on nested routes
   // (a record, a legal text): /admin/companies has none, /admin/companies/<id> has "Workspace / Companies".
-  const nested = pathname.split("/").filter(Boolean).length > 2;
+  // Finance sections draw their own trail (section, view and filters: FinanceHeader), so they get no second one.
+  const nested = pathname.split("/").filter(Boolean).length > 2 && !pathname.startsWith("/admin/finance");
   // Anything waiting in the rail, for the phone's menu button (the rail is behind it below lg).
   const waiting = allItems.reduce((n, i) => n + (typeof i.badge === "number" ? i.badge : 0), 0);
 
