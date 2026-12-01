@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withLock } from "@/lib/advisory-lock";
+import { notifyAdminsOfWithdrawal } from "@/lib/admin/finance/colleges-load";
 import { requireCollegeMutation } from "@/lib/college/guard";
 import { mailFindternAdmin } from "@/lib/college/mail";
 import { availableMinor, withdrawalProblem } from "@/lib/college/money";
@@ -25,6 +26,7 @@ export async function POST(req: Request) {
   const p = schema.collegePayouts;
 
   try {
+    let payoutId = "";
     const problem = await withLock(`college-wallet:${college.id}`, async (tx) => {
       const [[bal], [open], [bank]] = await Promise.all([
         tx.select({ sum: sql<number>`coalesce(sum(${w.amountMinor}), 0)::int` }).from(w).where(eq(w.collegeId, college.id)),
@@ -38,10 +40,12 @@ export async function POST(req: Request) {
         hasBank: Boolean(bank?.n && bank?.i),
       });
       if (bad) return bad;
-      await tx.insert(p).values({ collegeId: college.id, amountMinor, status: "requested", requestedBy: admin.id });
+      [{ payoutId }] = await tx.insert(p).values({ collegeId: college.id, amountMinor, status: "requested", requestedBy: admin.id }).returning({ payoutId: p.id });
       return null;
     });
     if (problem) return NextResponse.json({ error: problem }, { status: problem.startsWith("You already") ? 409 : 400 });
+    // The admin's in-app notice carries the per-intern breakdown; best-effort, like the mail below.
+    await notifyAdminsOfWithdrawal(payoutId);
   } catch (err) {
     // The unique index is the backstop if two requests ever slip past the lock.
     if (isUniqueViolation(err)) return NextResponse.json({ error: "You already have a withdrawal waiting" }, { status: 409 });

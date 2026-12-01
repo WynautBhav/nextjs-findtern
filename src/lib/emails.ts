@@ -585,7 +585,7 @@ export const emails = {
       ["College", o.collegeName],
       ["Amount", o.amount],
     ],
-    cta: ctaTo("Review in admin", "/admin/colleges"),
+    cta: ctaTo("Review in admin", "/admin/finance/colleges?view=requests"),
     reason: INTERNAL_REASON,
   }),
 
