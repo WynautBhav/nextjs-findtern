@@ -14,8 +14,17 @@ export function bonusBand(scoreBefore: number | null): BonusBand {
 }
 
 /**
- * The completion bonus an intern can expect, shown on the offer before they accept (settled pricing: 6 to under 8 is
- * ₹2,500, 8 and up is ₹3,000). Null when none is promised: full-time, unscored, or below 6.
+ * THE completion bonus rule: the amount for a score (the one BEFORE the +1; unscored counts as 0), from the live bands.
+ * The offer's promise and the completion's payout both call this, so they cannot differ. Defaults: below 6 ₹1,500,
+ * 6 to under 8 ₹2,000, 8 and up ₹2,500.
+ */
+export function bonusAmountMinor(score: number | null, bands: CompletionBonusBands = COMPLETION_BONUS_DEFAULT): number {
+  return bands[bonusBand(score)];
+}
+
+/**
+ * The completion bonus an intern can expect, shown on the offer before they accept: the same amount the completion pays
+ * (bonusAmountMinor). Null only for full-time, which pays none.
  * Once a bonus payout exists for the offer (the completion already ran, using the score before the +1), its amount
  * wins over today's score, which has since gone up.
  */
@@ -25,8 +34,8 @@ export function offerBonusMinor(
   bands: CompletionBonusBands = COMPLETION_BONUS_DEFAULT,
 ): number | null {
   if (opts.scheduledMinor != null && opts.scheduledMinor > 0) return opts.scheduledMinor;
-  if (opts.fullTime || score === null || !Number.isFinite(score) || score < 6) return null;
-  return bands[bonusBand(score)];
+  if (opts.fullTime) return null;
+  return bonusAmountMinor(score !== null && Number.isFinite(score) ? score : null, bands);
 }
 
 export const bonusDueDate = (todayIst: string) => addDaysIso(todayIst, 7);
@@ -41,7 +50,7 @@ export function completionBonusPlan(i: {
   if (i.alreadyGranted || i.fullTime || i.ended) return null;
   const scoreBefore = rawScore(i.extra);
   const bandId = bonusBand(scoreBefore);
-  return { bandId, amountMinor: bands[bandId], scoreBefore };
+  return { bandId, amountMinor: bonusAmountMinor(scoreBefore, bands), scoreBefore };
 }
 
 /**

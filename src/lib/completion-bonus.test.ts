@@ -3,24 +3,24 @@ import { test } from "node:test";
 
 import { grantCompletionBonus } from "./admin/ratings.ts";
 import { stipendDues } from "./admin/stipend-dues.ts";
-import { bonusBand, completionBonusPlan, isEngagementComplete, offerBonusMinor } from "./completion-bonus.ts";
+import { bonusAmountMinor, bonusBand, completionBonusPlan, isEngagementComplete, offerBonusMinor } from "./completion-bonus.ts";
 
 const plan = (score: number | null, over = {}) =>
   completionBonusPlan({ alreadyGranted: false, fullTime: false, ended: false, extra: score === null ? {} : { findternScore: score }, ...over });
 
 test("band edges use the score before the +1", () => {
-  assert.equal(plan(5.99)?.amountMinor, 200000);
-  assert.equal(plan(6)?.amountMinor, 250000);
-  assert.equal(plan(7.99)?.amountMinor, 250000);
-  assert.equal(plan(8)?.amountMinor, 300000);
-  assert.equal(plan(5.4)?.amountMinor, 200000); // becomes 6.4, still the low band
+  assert.equal(plan(5.99)?.amountMinor, 150000);
+  assert.equal(plan(6)?.amountMinor, 200000);
+  assert.equal(plan(7.99)?.amountMinor, 200000);
+  assert.equal(plan(8)?.amountMinor, 250000);
+  assert.equal(plan(5.4)?.amountMinor, 150000); // becomes 6.4, still the low band
   assert.equal(bonusBand(null), "standard");
 });
 
 test("score +1 is capped at 10, bonus still paid", () => {
   assert.equal(grantCompletionBonus({ findternScore: 9.5 }).findternScore, 10);
   assert.equal(grantCompletionBonus({ findternScore: 10 }).findternScore, 10);
-  assert.equal(plan(10)?.amountMinor, 300000);
+  assert.equal(plan(10)?.amountMinor, 250000);
 });
 
 test("a second approval, full-time or an early end pays nothing", () => {
@@ -64,20 +64,31 @@ test("a bonus never counts as a stipend month, linked or unlinked", () => {
   assert.equal(after.remainingMonths, base.remainingMonths);
 });
 
-test("the offer shows the bonus by band, and none for full-time, unscored or below 6", () => {
-  assert.equal(offerBonusMinor(7, { fullTime: false }), 250000);
-  assert.equal(offerBonusMinor(6, { fullTime: false }), 250000);
-  assert.equal(offerBonusMinor(9, { fullTime: false }), 300000);
+test("the offer shows the bonus by band (below 6 included), and none for full-time", () => {
+  assert.equal(offerBonusMinor(7, { fullTime: false }), 200000);
+  assert.equal(offerBonusMinor(6, { fullTime: false }), 200000);
+  assert.equal(offerBonusMinor(9, { fullTime: false }), 250000);
   assert.equal(offerBonusMinor(9, { fullTime: true }), null);
-  assert.equal(offerBonusMinor(null, { fullTime: false }), null);
-  assert.equal(offerBonusMinor(5.5, { fullTime: false }), null);
+  assert.equal(offerBonusMinor(null, { fullTime: false }), 150000);
+  assert.equal(offerBonusMinor(5.5, { fullTime: false }), 150000);
+});
+
+test("promise and payout never differ: every score gets the same amount from the offer and the completion", () => {
+  for (const bands of [undefined, EDITED]) {
+    for (const score of [null, 0, 3, 5.99, 6, 6.5, 7.99, 8, 9.5, 10]) {
+      const promised = offerBonusMinor(score, { fullTime: false }, bands);
+      const paid = completionBonusPlan({ alreadyGranted: false, fullTime: false, ended: false, extra: score === null ? {} : { findternScore: score } }, bands)?.amountMinor;
+      assert.equal(promised, paid, `score ${score}`);
+      assert.equal(promised, bonusAmountMinor(score, bands));
+    }
+  }
 });
 
 test("offer page: a scheduled bonus wins over today's higher score", () => {
-  assert.equal(offerBonusMinor(8, { fullTime: false }), 300000);
-  assert.equal(offerBonusMinor(8, { fullTime: false, scheduledMinor: 250000 }), 250000);
-  assert.equal(offerBonusMinor(null, { fullTime: false, scheduledMinor: 200000 }), 200000);
-  assert.equal(offerBonusMinor(8, { fullTime: false, scheduledMinor: null }), 300000);
+  assert.equal(offerBonusMinor(8, { fullTime: false }), 250000);
+  assert.equal(offerBonusMinor(8, { fullTime: false, scheduledMinor: 200000 }), 200000);
+  assert.equal(offerBonusMinor(null, { fullTime: false, scheduledMinor: 150000 }), 150000);
+  assert.equal(offerBonusMinor(8, { fullTime: false, scheduledMinor: null }), 250000);
 });
 
 const EDITED = { standard: 150000, skilled: 275000, assured: 400000 };
@@ -90,10 +101,10 @@ test("a completion pays the edited amount for its band, below 6 included", () =>
   assert.equal(p(9)?.amountMinor, 400000);
 });
 
-test("the offer promises the edited amount from 6 up and still nothing below 6", () => {
+test("the offer promises the edited amount for every band, below 6 included", () => {
   assert.equal(offerBonusMinor(6, { fullTime: false }, EDITED), 275000);
   assert.equal(offerBonusMinor(8, { fullTime: false }, EDITED), 400000);
-  assert.equal(offerBonusMinor(5.9, { fullTime: false }, EDITED), null);
-  assert.equal(offerBonusMinor(null, { fullTime: false }, EDITED), null);
+  assert.equal(offerBonusMinor(5.9, { fullTime: false }, EDITED), 150000);
+  assert.equal(offerBonusMinor(null, { fullTime: false }, EDITED), 150000);
   assert.equal(offerBonusMinor(9, { fullTime: true }, EDITED), null);
 });

@@ -37,6 +37,17 @@ import {
 } from "@/lib/admin/payout-list";
 import { COLLEGE_PAYOUT_STATUS_FILTERS, collegePayoutStatusLabel, collegePayoutTotals, filterCollegePayouts, type CollegePayoutRow } from "@/lib/admin/college-payouts";
 import { ledgerTiles } from "@/lib/admin/payout-tiles";
+import { loadCompletionBonuses } from "@/lib/admin/completion-bonus-list";
+import {
+  BONUS_FILTERS,
+  BONUS_STATUS_LABEL,
+  bonusBandLabel,
+  bonusStatusOf,
+  bonusTotals,
+  filterBonuses,
+  type BonusFilter,
+  type BonusRow,
+} from "@/lib/admin/completion-bonus-rows";
 import { buildPayoutRun, istDayKey, type PayoutRun } from "@/lib/admin/payout-run";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -81,7 +92,7 @@ function heatColumn<T extends { heat: Heat | null }>(idOf: (r: T) => string): Co
 
 
 // Old admin order: Employer dues first (and the default), then intern payouts. College payouts and the run desk follow.
-const TABS = ["dues", "payouts", "college", "run"] as const;
+const TABS = ["dues", "payouts", "bonuses", "college", "run"] as const;
 
 /** A row of KPI tiles: two across on a phone (an odd last tile fills its row), one row from xl. */
 function TileRow({ cols, children }: { cols: 3 | 5; children: React.ReactNode }) {
@@ -138,12 +149,14 @@ export default async function AdminPayouts({ searchParams }: { searchParams?: Pr
         items={[
           { key: "dues", label: "Employer dues", href: `${BASE}?tab=dues` },
           { key: "payouts", label: "Intern payouts", href: `${BASE}?tab=payouts` },
+          { key: "bonuses", label: "Completion bonuses", href: `${BASE}?tab=bonuses` },
           { key: "college", label: "College payouts", href: `${BASE}?tab=college` },
           { key: "run", label: "Run desk", href: `${BASE}?tab=run` },
         ]}
       />
 
       {tab === "payouts" ? <PayoutsView params={params} /> : null}
+      {tab === "bonuses" ? <BonusesView params={params} /> : null}
       {tab === "dues" ? <DuesView params={params} /> : null}
       {tab === "college" ? <CollegeView params={params} /> : null}
       {tab === "run" ? (
@@ -207,7 +220,7 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
 
   const pages = Math.max(1, Math.ceil(data.total / req.perPage));
   const exportParams = Object.fromEntries(Object.entries(params).filter(([k]) => !["tab", "page", "per"].includes(k)));
-  const filtered = Boolean(params.q || params.status || params.currency || params.from || params.to || parseHeatBand(params.heat));
+  const filtered = Boolean(params.q || params.status || params.kind || params.currency || params.from || params.to || parseHeatBand(params.heat));
   // The tiles ignore the heat filter, as before: they count the whole filtered ledger.
   const tiles = ledgerTiles({ ...data, total: data.allTotal });
 
@@ -294,7 +307,18 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
     {
       header: <span className="sr-only">Action</span>,
       pin: "end",
-      cell: (r) => (canPay ? <PayoutEditor payoutId={r.id} status={r.status} initialReference={r.referenceId} initialNote={r.opsNote} /> : dash),
+      cell: (r) =>
+        canPay ? (
+          <PayoutEditor
+            payoutId={r.id}
+            status={r.status}
+            initialReference={r.referenceId}
+            initialNote={r.opsNote}
+            summary={`${formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: "₹0" })} ${payoutKindLabel(r.kind).toLowerCase()} to ${r.internName || "the candidate"}`}
+          />
+        ) : (
+          dash
+        ),
     },
   ];
 
@@ -344,6 +368,15 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
             ],
           },
           {
+            key: "kind",
+            label: "Kind",
+            allLabel: "All",
+            options: [
+              { value: "stipend", label: "Stipend" },
+              { value: "completion_bonus", label: "Completion bonus" },
+            ],
+          },
+          {
             key: "currency",
             label: "Currency",
             options: [
@@ -363,6 +396,146 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
                 body: "Payouts are created from a hired placement's dues on the candidate's page. Open Employer dues to see who is owed.",
                 action: { href: `${BASE}?tab=dues`, label: "See employer dues" },
               }
+        }
+      />
+    </>
+  );
+}
+
+/* ── Completion bonuses ─────────────────────────────────────────────── */
+
+/**
+ * Who earned a completion bonus and whether it has been paid. The rows are the internships (completion_bonus_at set) joined to
+ * their one bonus payout, so Paid / Pending here are the same rows as Intern payouts with Kind = Completion bonus.
+ */
+async function BonusesView({ params }: { params: Record<string, string> }) {
+  const canPay = allows((await getSession())?.permissions, ["transactions:write"]);
+  const req = parsePageRequest(params);
+  const filter = (BONUS_FILTERS as readonly string[]).includes(params.show ?? "") ? (params.show as BonusFilter) : "all";
+
+  let all: BonusRow[];
+  try {
+    all = await loadCompletionBonuses();
+  } catch (e) {
+    console.error("[admin/payouts bonuses]", e);
+    return (
+      <Panel>
+        <AdminLoadError what="completion bonuses" retryHref={`${BASE}${toQueryString(params)}`} />
+      </Panel>
+    );
+  }
+
+  const rows = filterBonuses(all, filter, params.q ?? "");
+  const totals = bonusTotals(rows);
+  const pages = Math.max(1, Math.ceil(rows.length / req.perPage));
+  const page = Math.min(req.page, pages);
+  const shown = rows.slice((page - 1) * req.perPage, page * req.perPage);
+  const filtered = Boolean(params.q || params.show);
+
+  const columns: Column<BonusRow>[] = [
+    { header: "Intern", cell: (r) => <IdentityCell name={r.internName} id={r.internId} href={`/admin/interns/${r.internId}`} className="max-w-56" sub={r.internEmail} /> },
+    {
+      header: "Company",
+      cell: (r) =>
+        r.companyName ? (
+          <span className="block max-w-48">
+            {r.employerId ? (
+              <Link href={`/admin/companies/${r.employerId}`} className={linkClass}>
+                {r.companyName}
+              </Link>
+            ) : (
+              r.companyName
+            )}
+            {r.projectName ? <span className="block truncate text-xs text-text-subtle">{r.projectName}</span> : null}
+          </span>
+        ) : (
+          dash
+        ),
+    },
+    { header: "Completed on", className: "nums whitespace-nowrap", cell: (r) => (r.completedAt ? formatDate(r.completedAt) : dash) },
+    { header: "Score band", className: "whitespace-nowrap", cell: (r) => bonusBandLabel(r.bandId) ?? dash },
+    {
+      header: "Bonus",
+      numeric: true,
+      className: "whitespace-nowrap",
+      cell: (r) => (r.amountMinor === null ? dash : <span className="font-semibold text-foreground">{formatMoney(r.amountMinor, "INR", { zeroLabel: "₹0" })}</span>),
+    },
+    {
+      header: "Status",
+      cell: (r) => {
+        const s = bonusStatusOf(r.payoutStatus);
+        return (
+          <span className="flex flex-col items-start gap-1 max-lg:items-end">
+            <StatusBadge tone={s === "paid" ? "success" : s === "failed" ? "danger" : s === "pending" ? "warning" : "neutral"} label={BONUS_STATUS_LABEL[s]} />
+            {s === "paid" && r.paidAt ? <span className="nums text-xs text-text-subtle">{formatDate(r.paidAt)}</span> : null}
+          </span>
+        );
+      },
+    },
+    {
+      header: <span className="sr-only">Action</span>,
+      pin: "end",
+      cell: (r) => {
+        const s = bonusStatusOf(r.payoutStatus);
+        if (s === "paid") return r.referenceId ? <span className="nums break-all text-xs text-text-subtle">{r.referenceId}</span> : dash;
+        if (!canPay) return dash;
+        if (s === "pending" && r.payoutId) {
+          return (
+            <PayoutEditor
+              payoutId={r.payoutId}
+              status="pending"
+              initialReference={r.referenceId}
+              summary={`${formatMoney(r.amountMinor ?? 0, "INR", { zeroLabel: "₹0" })} completion bonus to ${r.internName}`}
+            />
+          );
+        }
+        // No payout row, or a failed one: handled from Billing (log it) or the candidate's payments tab (retry).
+        return (
+          <Link href={s === "failed" ? `/admin/interns/${r.internId}?tab=payments` : "/admin/billing"} className={linkClass}>
+            {s === "failed" ? "Open payments" : "Log in Billing"}
+          </Link>
+        );
+      },
+    },
+  ];
+
+  return (
+    <>
+      <h2 className="sr-only">Completion bonuses</h2>
+      <TileRow cols={3}>
+        <StatCard featured label="Eligible, not paid" value={inr(totals.owedMinor)} hint={`${totals.owedCount.toLocaleString("en-IN")} bonuses${totals.notCreatedCount ? `, ${totals.notCreatedCount.toLocaleString("en-IN")} not created` : ""}`} tone={totals.owedCount > 0 ? "warning" : "neutral"} />
+        <StatCard label="Paid" value={inr(totals.paidMinor)} hint={`${totals.paidCount.toLocaleString("en-IN")} bonuses`} />
+        <StatCard label="Completed internships" value={totals.total.toLocaleString("en-IN")} hint={filtered ? "Matching the filters" : "With a bonus earned"} />
+      </TileRow>
+
+      <DataTable<BonusRow>
+        basePath={BASE}
+        params={params}
+        page={page}
+        pages={pages}
+        total={rows.length}
+        perPage={req.perPage}
+        rows={shown}
+        columns={columns}
+        noun="bonuses"
+        caption="Completion bonuses"
+        density="compact"
+        searchPlaceholder="Intern, company or project"
+        filters={[
+          {
+            key: "show",
+            label: "Show",
+            allLabel: "All",
+            options: [
+              { value: "owed", label: "Eligible, not paid" },
+              { value: "paid", label: "Paid" },
+            ],
+          },
+        ]}
+        empty={
+          filtered
+            ? { title: "No bonuses match", body: "Nothing matches this search or filter.", action: { href: `${BASE}?tab=bonuses`, label: "Clear filters" } }
+            : { title: "No completed internships yet", body: "A bonus is created when an internship's last timesheet is approved." }
         }
       />
     </>

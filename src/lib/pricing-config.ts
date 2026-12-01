@@ -55,9 +55,9 @@ export type PricingConfig = {
 /** What each band meant before the figures were editable. */
 export const PRICING_DEFAULTS: PricingConfig = {
   bands: [
-    { id: "standard", minScore: 0, maxScore: 6, hourlyInrMinor: 0, hireFeeInrMinor: 500000, hireFeeCharged: true, stipendInrMinor: null, bonusInrMinor: 200000, compareAtHourlyInrMinor: 5000 },
-    { id: "skilled", minScore: 6, maxScore: 8, hourlyInrMinor: 10000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 800000, bonusInrMinor: 250000, compareAtHourlyInrMinor: null },
-    { id: "assured", minScore: 8, maxScore: 10, hourlyInrMinor: 20000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 1500000, bonusInrMinor: 300000, compareAtHourlyInrMinor: null },
+    { id: "standard", minScore: 0, maxScore: 6, hourlyInrMinor: 0, hireFeeInrMinor: 500000, hireFeeCharged: true, stipendInrMinor: null, bonusInrMinor: 150000, compareAtHourlyInrMinor: 5000 },
+    { id: "skilled", minScore: 6, maxScore: 8, hourlyInrMinor: 10000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 800000, bonusInrMinor: 200000, compareAtHourlyInrMinor: null },
+    { id: "assured", minScore: 8, maxScore: 10, hourlyInrMinor: 20000, hireFeeInrMinor: 500000, hireFeeCharged: false, stipendInrMinor: 1500000, bonusInrMinor: 250000, compareAtHourlyInrMinor: null },
   ],
   activationFeeInrMinor: 249900,
   inrPerUsd: INR_PER_USD,
@@ -210,7 +210,7 @@ export const COMPLETION_BONUS_KEY = "completion_bonus_bands";
 /** The stored `completion_bonus_bands` value: INR paise per band, each above 0. */
 export type CompletionBonusBands = Record<BandId, number>;
 
-export const COMPLETION_BONUS_DEFAULT: CompletionBonusBands = { standard: 200000, skilled: 250000, assured: 300000 };
+export const COMPLETION_BONUS_DEFAULT: CompletionBonusBands = { standard: 150000, skilled: 200000, assured: 250000 };
 /** A completion bonus above ₹1,00,000 is a typo, not a decision. */
 export const MAX_BONUS_MINOR = 10_000_000;
 

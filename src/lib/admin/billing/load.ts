@@ -20,7 +20,7 @@ import {
 } from "./cohorts";
 import { addMoney, consolidateInr, NO_MONEY, sumMoney, type Money } from "./currency";
 import { discountPct, monthlyFlow, promoUsage, rankBy } from "./insights";
-import { isManualPayout } from "./stipend";
+import { isManualPayout, istHm } from "./stipend";
 import type { BillingInsights, BillingRecord, PromoSeries, BillingSummary, BillingTab, InvoiceLink, Kpi, Slice } from "./types";
 
 /**
@@ -156,7 +156,7 @@ export async function buildIntern(): Promise<Built> {
       note: [p.referenceId ? `Ref ${p.referenceId}` : "", typeof raw.paymentId === "string" ? `Payment ${raw.paymentId}` : "", `Payout ${p.id}`].filter(Boolean).join(" · "),
       invoice: p.status === "paid" ? { kind: "payout", id: p.id } : { reason: "No payment advice until it is paid" },
       manual: manual
-        ? { id: p.id, internId: p.internId, amountMinor: p.amountMinor, currency: p.currency === "USD" ? "USD" : "INR", referenceId: p.referenceId ?? "", paymentId: typeof raw.paymentId === "string" ? raw.paymentId : "", paidOn: ymd(p.paidAt) ?? "", notes: typeof raw.opsNote === "string" ? raw.opsNote : "" }
+        ? { id: p.id, internId: p.internId, amountMinor: p.amountMinor, currency: p.currency === "USD" ? "USD" : "INR", referenceId: p.referenceId ?? "", paymentId: typeof raw.paymentId === "string" ? raw.paymentId : "", paidOn: ymd(p.paidAt) ?? "", paidTime: p.paidAt ? istHm(p.paidAt) : "12:00", notes: typeof raw.opsNote === "string" ? raw.opsNote : "" }
         : null,
     });
   };

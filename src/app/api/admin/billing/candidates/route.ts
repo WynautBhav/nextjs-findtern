@@ -1,14 +1,32 @@
-import { and, eq, ilike, or, sql } from "drizzle-orm";
+import { and, eq, ilike, isNull, or, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
+import { hiredWhere } from "@/lib/admin/scope";
 
-/** Candidate picker for the manual stipend form: name, email or ID. Admin only; at most 12 rows. */
+/**
+ * Candidate picker for the manual payment form: name, email or ID. Admin only; at most 12 rows.
+ * `?internshipsFor=<candidate id>` lists that candidate's hired internships that have no completion bonus row yet (for Kind = Completion bonus).
+ */
 export async function GET(req: Request) {
   const guard = await requireMutation({ req, roles: ["admin"] });
   if (!guard.ok) return guard.response;
-  const q = (new URL(req.url).searchParams.get("q") ?? "").trim().slice(0, 80);
+  const sp = new URL(req.url).searchParams;
+  const forIntern = (sp.get("internshipsFor") ?? "").trim().slice(0, 64);
+  if (forIntern) {
+    const p = schema.proposals;
+    const rows = await getDb()
+      .select({ id: p.id, company: schema.employers.companyName, project: schema.projects.projectName, completedAt: p.completionBonusAt })
+      .from(p)
+      .leftJoin(schema.employers, eq(schema.employers.id, p.employerId))
+      .leftJoin(schema.projects, eq(schema.projects.id, p.projectId))
+      .leftJoin(schema.internPayouts, and(eq(schema.internPayouts.bonusProposalId, p.id), eq(schema.internPayouts.kind, "completion_bonus")))
+      .where(and(eq(p.internId, forIntern), hiredWhere("proposals"), isNull(schema.internPayouts.id)))
+      .limit(20);
+    return NextResponse.json({ internships: rows.map((r) => ({ id: r.id, label: [r.company, r.project].filter(Boolean).join(" · ") || r.id, completed: Boolean(r.completedAt) })) });
+  }
+  const q = (sp.get("q") ?? "").trim().slice(0, 80);
   if (q.length < 2) return NextResponse.json({ candidates: [] });
   // Escape LIKE wildcards so "%" cannot match every student.
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

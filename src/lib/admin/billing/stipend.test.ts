@@ -30,10 +30,60 @@ test("every required field is enforced, with a message a person can act on", () 
   assert.equal(msg({ ...ok, notes: "x".repeat(501) }) !== null, true);
 });
 
-test("mass assignment: fields the form does not own (status, kind, raw) are not part of the entry", () => {
-  const r = createSchema.safeParse({ ...ok, status: "pending", kind: "completion_bonus", raw: { x: 1 } });
-  assert.ok(r.success);
-  assert.deepEqual(Object.keys(r.data).sort(), ["amountMinor", "currency", "internId", "paidOn", "referenceId"]);
+test("mass assignment: fields the form does not own (status, raw, bonusProposalId, paidAt) are not part of the entry", () => {
+  const r = createSchema.safeParse({ ...ok, status: "pending", raw: { x: 1 }, bonusProposalId: "p9", paidAt: "2020-01-01T00:00:00Z", kind: "refund" });
+  assert.equal(r.success, false, "a kind outside Stipend / Completion bonus is refused");
+  const r2 = createSchema.safeParse({ ...ok, status: "pending", raw: { x: 1 }, bonusProposalId: "p9", paidAt: "2020-01-01T00:00:00Z" });
+  assert.ok(r2.success);
+  assert.deepEqual(Object.keys(r2.data).sort(), ["amountMinor", "currency", "internId", "paidOn", "referenceId"]);
+});
+
+test("a time is optional, HH:mm, India time", () => {
+  assert.ok(createSchema.safeParse({ ...ok, paidTime: "09:05" }).success);
+  assert.equal(createSchema.safeParse({ ...ok, paidTime: "24:00" }).success, false);
+  assert.equal(createSchema.safeParse({ ...ok, paidTime: "9:5" }).success, false);
+  assert.equal(paidAtOf("2026-11-20", "18:45").toISOString(), "2026-11-20T13:15:00.000Z");
+  assert.equal(paidAtOf("2026-11-20").toISOString(), "2026-11-20T06:30:00.000Z");
+});
+
+test("the date and time together cannot be in the future (India time)", () => {
+  const now = new Date("2026-12-01T05:00:00Z"); // 1 Dec 10:30 IST
+  assert.equal(paidOnProblem("2026-12-01", now, "10:30"), null);
+  assert.equal(paidOnProblem("2026-12-01", now, "10:31"), "The payment time cannot be in the future");
+  assert.equal(paidOnProblem("2026-11-30", now, "23:59"), null);
+  assert.equal(paidOnProblem("2026-12-02", now, "00:00"), "The payment time cannot be in the future");
+});
+
+test("a completion bonus needs the internship it is for and is paid in INR; a stipend does not", () => {
+  const msg = (body: unknown) => {
+    const r = createSchema.safeParse(body);
+    return r.success ? null : r.error.issues[0].message;
+  };
+  assert.equal(msg({ ...ok, kind: "completion_bonus" }), "Pick the internship this bonus is for");
+  assert.equal(msg({ ...ok, kind: "completion_bonus", proposalId: "p1", currency: "USD" }), "A completion bonus is paid in INR");
+  assert.equal(msg({ ...ok, kind: "completion_bonus", proposalId: "p1" }), null);
+  assert.equal(msg({ ...ok, kind: "stipend" }), null);
+});
+
+test("a logged completion bonus is a paid bonus row tied to its internship, a stipend one is not", () => {
+  const b = manualPayoutValues(createSchema.parse({ ...ok, amountMinor: 200000, kind: "completion_bonus", proposalId: "p1", paidTime: "16:20" }), "admin1", new Date("2026-11-30T10:00:00Z"));
+  assert.equal(b.kind, "completion_bonus");
+  assert.equal(b.bonusProposalId, "p1");
+  assert.equal(b.status, "paid");
+  assert.equal(b.paidAt.toISOString(), "2026-11-20T10:50:00.000Z");
+  assert.equal("proposalId" in (b.raw as object), false, "stipend code must never link this row to a placement");
+  const s = manualPayoutValues(createSchema.parse({ ...ok, proposalId: "p1" }), "admin1");
+  assert.equal(s.kind, "stipend");
+  assert.equal(s.bonusProposalId, null);
+});
+
+test("an edit can move the time of day; a date-only edit keeps the time", () => {
+  const existing = { amountMinor: 1_250_000, currency: "INR", referenceId: "UTR123", paidAt: paidAtOf("2026-11-20", "18:45"), raw: { source: "manual_log" } };
+  assert.deepEqual(manualPayoutPatch(existing, updateSchema.parse({ paidOn: "2026-11-20" })), { set: {}, changed: {} });
+  const t = manualPayoutPatch(existing, updateSchema.parse({ paidTime: "09:00" }));
+  assert.equal((t.set.paidAt as Date).toISOString(), "2026-11-20T03:30:00.000Z");
+  const d = manualPayoutPatch(existing, updateSchema.parse({ paidOn: "2026-11-19" }));
+  assert.equal((d.set.paidAt as Date).toISOString(), "2026-11-19T13:15:00.000Z");
 });
 
 test("the payment date cannot be in the future (India day)", () => {

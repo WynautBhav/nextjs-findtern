@@ -1,33 +1,15 @@
 import { and, eq, ne, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { notifyStipendPaid } from "@/lib/payments";
 import { canPayOut } from "@/lib/admin/payout-kind";
-import { payoutPatchAudit } from "@/lib/admin/payout-patch";
+import { markPaidAt, payoutPatchAudit, payoutPatchSchema, payoutTransitionProblem } from "@/lib/admin/payout-patch";
 import { proposalOf } from "@/lib/admin/stipend-dues";
 import { lockPlacement, queueNextMonth } from "@/lib/admin/stipend-queue";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
-
-const patchSchema = z
-  .object({
-    status: z.enum(["pending", "paid", "failed"]).optional(),
-    referenceId: z.string().trim().max(64).nullish(),
-    /** Staff note. Stored in `raw.opsNote`: `notes` is the role name the
-        stipend email quotes in legacy (DB-17), so it is never overwritten. */
-    opsNote: z.string().trim().max(500).nullish(),
-    /** Old name for `opsNote`, still accepted. */
-    notes: z.string().trim().max(500).nullish(),
-  })
-  .refine((b) => b.status !== undefined || b.referenceId !== undefined || b.opsNote !== undefined || b.notes !== undefined, {
-    message: "Nothing to update",
-  })
-  .refine((b) => b.status !== "paid" || (b.referenceId ?? "").trim().length > 0, {
-    message: "A bank reference is required to mark a payout paid",
-  });
 
 /**
  * Update one intern payout (status / bank reference / ops note).
@@ -43,7 +25,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!guard.ok) return guard.response;
 
   const { id } = await params;
-  const parsed = patchSchema.safeParse(await req.json().catch(() => null));
+  const parsed = payoutPatchSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
   }
@@ -69,14 +51,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (!existing) return NextResponse.json({ error: "Payout not found" }, { status: 404 });
 
   const to = body.status;
-  if (existing.status === "paid" && to !== undefined) {
-    return NextResponse.json(
-      { error: to === "paid" ? "Already paid" : "This payout is already paid and can't be reopened" },
-      { status: 409 },
-    );
-  }
-  if (to === "paid" && existing.status !== "pending") {
-    return NextResponse.json({ error: "Only a pending payout can be marked paid" }, { status: 409 });
+  const refused = payoutTransitionProblem(existing.status, to);
+  if (refused) return NextResponse.json({ error: refused.error }, { status: refused.status });
+  let paidAt: Date | null = null;
+  if (to === "paid") {
+    const moment = markPaidAt(body);
+    if (!moment.ok) return NextResponse.json({ error: moment.error }, { status: 400 });
+    paidAt = moment.paidAt;
   }
   if (to === "paid") {
     // A "paid" stipend has to be traceable to an account: no bank details on file, no mark-paid.
@@ -87,7 +68,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const set: Partial<typeof schema.internPayouts.$inferInsert> = { updatedAt: new Date() };
   if (to !== undefined) {
     set.status = to;
-    set.paidAt = to === "paid" ? new Date() : null;
+    set.paidAt = paidAt;
   }
   if (body.referenceId !== undefined) set.referenceId = (body.referenceId ?? "").trim() || null;
   const note = body.opsNote !== undefined ? body.opsNote : body.notes;
@@ -107,7 +88,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // edit with no audit row rolls back instead of leaving an unlogged money change.
   const auditEntry: { action: "payout.mark_paid" | "payout.update"; meta: Record<string, unknown> } | null =
     to === "paid"
-      ? { action: "payout.mark_paid", meta: { internId: existing.internId, amountMinor: existing.amountMinor, referenceId: (body.referenceId ?? "").trim() } }
+      ? { action: "payout.mark_paid", meta: { internId: existing.internId, amountMinor: existing.amountMinor, referenceId: (body.referenceId ?? "").trim(), paidAt: paidAt?.toISOString(), kind: existing.kind } }
       : (() => {
           const meta = payoutPatchAudit({ internId: existing.internId, status: existing.status, referenceId: existing.referenceId, raw: existing.raw }, body);
           return meta ? { action: "payout.update" as const, meta: { ...meta, amountMinor: existing.amountMinor } } : null;
