@@ -459,7 +459,7 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
           </div>
         ) : (
           <>
-            <Metro stations={stations} theme="night" className="md:min-w-[60rem]" />
+            <Metro stations={stations} theme="night" narrow className="md:min-w-[56rem]" />
             <p className="mt-8 text-sm text-[#a9cbbd]">From the {fmt(jr.stages[jr.stages.length - 1].reached.length)} AI-interviewed, two lanes. A student can be in both.</p>
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
               {([["Internship", jr.internship], ["Full-time", jr.fullTime]] as const).map(([title, l]) => (
