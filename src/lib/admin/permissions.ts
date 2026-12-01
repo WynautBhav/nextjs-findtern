@@ -128,6 +128,8 @@ const RULES: Rule[] = [
   ["/api/admin/refunds", ["transactions:read"], ["transactions:write"]],
   // Billing: the lists and invoices are reads; logging or editing a stipend is a money write.
   ["/api/admin/billing", ["transactions:read"], ["transactions:write"]],
+  // Finance: document renders and exports are reads of the same money data as Billing.
+  ["/api/admin/finance", ["transactions:read"], ["transactions:write"]],
   ["/api/admin/projects", ["companies:read"], ["companies:write"]],
   // A project's offers pop-up and its CSV carry the interns' names, contacts and pay: candidate data, so interns:read
   // (its own prefix, not under /api/admin/projects, which companies:read opens). Read only; no write rule.

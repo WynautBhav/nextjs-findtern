@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { adminInvoiceInput } from "./admin/invoice-print.ts";
+import { adviceDocRow, collegeDocRow, employerDocRow, internDocRow, manualDocRow, manualInvoiceDoc } from "./admin/finance/documents.ts";
 import type { AdminInvoiceRow } from "./admin/invoice-rows.ts";
 import { seatInvoiceInput } from "./college/seat-invoice.ts";
 import { employerInvoice, employerInvoiceInput, type InvoiceHire, type InvoicePayment } from "./employer-invoice.ts";
@@ -76,6 +77,42 @@ test("college seat invoice: the college's Seats page and the admin row print the
   assert.match(taxInvoiceHtml(seatInvoiceInput(batch, college, seller)), /061126-1/);
 });
 
+test("Invoices & billing: the admin document is the customer's document, and the list shows the number it prints", () => {
+  // Employer tax invoice: the row the list is built from, the print the employer sees.
+  const hire: InvoiceHire = { proposalId: "prop1", offerDetails: { roleTitle: "Designer", startDate: "2026-11-05", months: 3, duration: "3m", monthlyAmount: 10000 }, currency: "INR", who: "Asha K", projectName: "Brand" };
+  const payment: InvoicePayment = { id: "pay-1", orderId: "order_1", invoiceNumber: "021126-124", status: "paid", paidAt: new Date("2026-11-02T10:00:00+05:30"), amountMinor: 1_300_000, raw: { notes: { proposalIds: ["prop1"], paymentMode: "monthly" }, invoiceBuyer: { name: "Acme", state: "Karnataka" } } };
+  const inv = employerInvoice({ payment, allPayments: [payment], legacyPaid: [], hires: new Map([[hire.proposalId, hire]]) });
+  const buyer = invoiceBuyerOf(payment.raw, null);
+  const row: AdminInvoiceRow = { id: payment.id, orderId: payment.orderId, paymentId: "pay_x", amountMinor: payment.amountMinor, currency: "INR", status: "paid", paidAt: payment.paidAt!.toISOString(), createdAt: payment.paidAt!.toISOString(), partyId: "e1", partyName: "Acme", partyEmail: "x@acme.in", buyer, displayNumber: inv.number, invoiceDescription: inv.description, invoiceLines: inv.lines, invoicePromo: inv.promo };
+  const employerDoc = employerDocRow(row)!;
+  assert.match(taxInvoiceHtml(adminInvoiceInput(row, "employer", seller)), new RegExp(employerDoc.number));
+
+  // Intern activation invoice.
+  const rec: InternPaymentRecord = { id: "ip1", invoiceNumber: "FT-INT/2026-27/0007", internId: "u1", orderId: "order_9", paymentId: "pay_9", gateway: "razorpay", amountMinor: 118_000, currency: "INR", status: "paid", paidAt: new Date("2026-11-10T05:00:00Z"), createdAt: new Date("2026-11-10T04:00:00Z"), raw: { buyer: { state: "Kerala", pincode: "682001" } }, onboardingPayment: null, firstName: "Asha", lastName: "Rao", email: "asha@x.in", pinCode: "302001", state: "Rajasthan" };
+  const internDoc = internDocRow(internInvoiceRow(rec))!;
+  assert.equal(ownInternInvoices([rec], "u1", seller)[0].html, taxInvoiceHtml(adminInvoiceInput(internInvoiceRow(rec), "intern", seller)));
+  assert.match(ownInternInvoices([rec], "u1", seller)[0].html, new RegExp(internDoc.number.replace(/[/]/g, "\\/")));
+
+  // College seat invoice: the list's id is the batch that holds the serial.
+  const collegeRow: AdminInvoiceRow = { ...row, id: "ord1", invoiceBatchId: "b1", invoiceNumber: "061126-1", displayNumber: undefined, partyName: "JKLU", buyer: { name: "JKLU", state: "Rajasthan", gstin: "08AAAAA0000A1Z5" } };
+  const collegeDoc = collegeDocRow(collegeRow)!;
+  assert.equal(collegeDoc.id, "b1");
+  assert.match(taxInvoiceHtml(seatInvoiceInput({ id: "b1", seats: 300, amountMinor: 300 * 94400, invoiceNumber: "061126-1", referenceId: null, paidAt: new Date("2026-11-06T05:00:00Z"), createdAt: new Date("2026-11-01") }, { name: "JKLU", gstin: "08AAAAA0000A1Z5", city: "Jaipur", state: "Rajasthan" }, seller)), new RegExp(collegeDoc.number));
+
+  // Payroll invoice: the admin's render is byte-for-byte what the employer's Orders page prints.
+  const raw = { kind: "manual_invoice", proposalId: "p1", period: { start: "2026-11-01", end: "2026-11-30" }, lines: [{ key: "salary", label: "Salary", amountMinor: 400_000 }], dueOn: "2026-12-07", issuedAt: "2026-11-30T06:00:00.000Z", invoiceBuyer: { name: "Acme Robotics Inc.", country: "United States" } };
+  const manual: ManualInvoiceRow = { id: "i1", invoiceNumber: "FT/2026-27/0042", status: "created", createdAt: new Date("2026-11-30T06:00:01Z"), paidAt: null, amountMinor: 400_000, raw };
+  const ctx = { intern: { name: "Aarav Sharma", role: "Frontend Developer" }, seller };
+  const employerPrint = payrollInvoiceHtml(payrollInvoiceInputOf(manual, ctx)!);
+  const adminDoc = manualInvoiceDoc(manual, ctx)!;
+  assert.equal(adminDoc.html, employerPrint);
+  assert.equal(adminDoc.number, manualDocRow(manual, "Acme Robotics Inc.")!.number);
+
+  // Payment advice: one builder; the list's number is the document's number.
+  const payout = { id: "po-abc-123-4567890a", amountMinor: 1_250_000, currency: "INR", paidAt: new Date("2026-11-20T06:30:00Z"), createdAt: new Date("2026-11-19T06:30:00Z"), referenceId: "UTR123", kind: "stipend", raw: {} };
+  assert.equal(adviceDocRow(payout, "Asha Rao").number, payoutReceiptOf(payout, "Asha Rao", seller.name).number);
+});
+
 // ── the callers: both sides of each type use the one builder, and nobody builds an invoice inline ───────────────────
 
 import { readFileSync, readdirSync } from "node:fs";
@@ -97,6 +134,10 @@ test("each invoice type is built by the same function on the user side and the a
     ["payoutReceiptOf(", ["src/app/intern/earnings/page.tsx", "src/lib/admin/billing/invoice.ts"]],
     ["payrollInvoiceInputOf(", ["src/app/employer/orders/page.tsx", "src/lib/admin/payroll-load.ts"]],
     ["seatInvoiceInput(", ["src/app/college/seats/page.tsx", "src/app/admin/colleges/[id]/page.tsx", "src/lib/admin/billing/invoice.ts"]],
+    // The Invoices & billing documents route renders through the same builders: loadInvoice for tax invoices and advice, the payroll builder for manual invoices.
+    ["loadInvoice(", ["src/lib/admin/finance/documents-load.ts"]],
+    ["manualInvoiceDoc(", ["src/lib/admin/finance/documents-load.ts"]],
+    ["payrollInvoiceInputOf(", ["src/lib/admin/finance/documents.ts"]],
   ];
   for (const [builder, files] of callers) for (const f of files) assert.ok(read(f).includes(builder), `${f} must build through ${builder}`);
 });

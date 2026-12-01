@@ -42,3 +42,10 @@ test("Billing: reading lists and invoices needs transactions:read, logging or ed
   assert.equal(allows(readOnly, requiredPermissions("/admin/billing", "GET")), true);
   assert.equal(allows(["interns:read"] as never, requiredPermissions("/admin/billing", "GET")), false);
 });
+
+test("Finance documents: the render route and the CSV export need transactions:read (admin only, no write path)", () => {
+  for (const path of ["/api/admin/finance/document", "/api/admin/finance/documents/export"]) {
+    assert.deepEqual(requiredPermissions(path, "GET"), ["transactions:read"], path);
+    assert.equal(allows(["interns:read"] as never, requiredPermissions(path, "GET")), false, path);
+  }
+});
