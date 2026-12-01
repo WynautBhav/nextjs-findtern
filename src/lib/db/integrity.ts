@@ -90,6 +90,8 @@ export const FOREIGN_KEYS: ForeignKey[] = [
   fk("employer_credits", "timesheet_id", "timesheets", "set null"),
   fk("employer_credits", "parent_id", "employer_credits"),
   fk("employer_credits", "applied_payment_id", "employer_payments"),
+  // GST credit notes (0065). The party, the invoice credited and the refund documented are in different tables by type: no key (NO_FOREIGN_KEY).
+  fk("credit_notes", "employer_credit_id", "employer_credits"),
   fk("college_wallet_entries", "college_id", "colleges"),
   fk("college_wallet_entries", "proposal_id", "proposals"),
   fk("college_wallet_entries", "intern_id", "users"),
@@ -158,6 +160,9 @@ export const NO_FOREIGN_KEY: Record<string, string> = {
   "realtime_events.user_id": "any account",
   "promo_code_usages.user_id": "intern or employer",
   "proposal_withdrawals.by_id": "employer or admin (by_role)",
+  "credit_notes.party_id": "employer, intern or college (party_type)",
+  "credit_notes.against_id": "employer order, intern fee or college seat batch (against_kind)",
+  "credit_notes.refund_id": "raw.refunds entry id of an employer order, or a payment_refunds id",
   // Ids from outside the database.
   "college_drive_meetings.calendar_event_id": "Google Calendar id",
   "interviews.calendar_event_id": "Google Calendar id",

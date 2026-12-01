@@ -1210,6 +1210,53 @@ export const employerCredits = pgTable("employer_credits", {
   employerCreditsCurrencyChk: check("employer_credits_currency_chk", sql`${t.currency} IN ('INR', 'USD')`),
 }));
 
+/**
+ * GST credit notes (drizzle/0065): one reverses part or all of one issued invoice (`against_kind` + `against_id`), numbered
+ * CN-DDMMYY-NN from `credit_note_counters` (one serial per financial year). The GST split is stored from the original
+ * invoice's buyer. Voided notes keep their number. party_id / against_id / refund_id have no foreign key (polymorphic).
+ */
+export const creditNoteCounters = pgTable("credit_note_counters", {
+  fy: text("fy").primaryKey(), // "2026-27"
+  last: integer("last").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export const creditNotes = pgTable("credit_notes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  number: text("number").notNull(),
+  fy: text("fy").notNull(),
+  partyType: text("party_type").notNull(), // employer | intern | college
+  partyId: varchar("party_id").notNull(),
+  againstKind: text("against_kind").notNull(), // employer_payment | intern_payment | college_seat_batch
+  againstId: varchar("against_id").notNull(),
+  againstInvoiceNumber: text("against_invoice_number"),
+  currency: text("currency").notNull(),
+  /** Gross, GST included; the parts below add up to it. */
+  amountMinor: integer("amount_minor").notNull(),
+  baseMinor: integer("base_minor").notNull(),
+  cgstMinor: integer("cgst_minor").notNull().default(0),
+  sgstMinor: integer("sgst_minor").notNull().default(0),
+  igstMinor: integer("igst_minor").notNull().default(0),
+  reasonCode: text("reason_code").notNull(),
+  reason: text("reason"),
+  /** The refund this credit note documents: a raw.refunds entry id (employer order) or a payment_refunds id (intern fee). */
+  refundId: varchar("refund_id"),
+  employerCreditId: varchar("employer_credit_id"),
+  idempotencyKey: text("idempotency_key"),
+  status: text("status").notNull().default("issued"), // issued | void
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  voidReason: text("void_reason"),
+  voidedBy: text("voided_by"),
+  voidedAt: timestamp("voided_at"),
+}, (t) => ({
+  creditNotesNumberUnique: uniqueIndex("credit_notes_number_unique").on(t.number),
+  creditNotesIdempotencyUnique: uniqueIndex("credit_notes_idempotency_unique").on(t.idempotencyKey).where(sql`${t.idempotencyKey} IS NOT NULL`),
+  creditNotesRefundUnique: uniqueIndex("credit_notes_refund_unique").on(t.refundId).where(sql`${t.refundId} IS NOT NULL AND ${t.status} = 'issued'`),
+  creditNotesAgainstIdx: index("credit_notes_against_idx").on(t.againstKind, t.againstId),
+  creditNotesPartyIdx: index("credit_notes_party_idx").on(t.partyType, t.partyId, t.createdAt),
+}));
+
 /** Placement officers. Read-only on student data; may run drives, roster and nudges. */
 export const collegeAdmins = pgTable("college_admins", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

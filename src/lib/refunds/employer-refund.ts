@@ -1,6 +1,7 @@
 // Records a Razorpay refund against the employer order it came out of. Pure SQL over a pg client, no pool, so it tests with a fake.
 /** The one method used; a pg client satisfies it, and so does a test fake. */
 export type QueryClient = { query(sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> };
+import { issueCreditNote } from "../credit-notes/credit-notes-db.ts";
 import { orderRefunds, planManualRefund, planRefundRecord, type ManualPlan, type ManualRefundRequest } from "../refund-accounting.ts";
 
 export const WEBHOOK_ACTOR = "system:refund-webhook";
@@ -36,8 +37,13 @@ export async function recordEmployerRefund(c: QueryClient, entity: EmployerRefun
   return "recorded";
 }
 
-export type ManualRefundInput = ManualRefundRequest & { orderRowId: string };
-export type ManualRefundOutcome = ManualPlan | { kind: "not_found" };
+export type ManualRefundInput = ManualRefundRequest & {
+  orderRowId: string;
+  /** Issue a GST credit note for this refund in the same transaction and put its number on the refund entry. Off unless the caller asks. */
+  issueCreditNote?: boolean;
+};
+/** `credit_note_refused`: the refund was NOT recorded, because its credit note could not be issued (`reason` is the credit note outcome, e.g. over_cap with `leftMinor`). */
+export type ManualRefundOutcome = ManualPlan | { kind: "not_found" } | { kind: "credit_note_refused"; reason: string; leftMinor?: number };
 
 /**
  * Records a refund staff paid by bank transfer against one employer order (employer_payments.id). Call inside one
@@ -51,6 +57,16 @@ export async function recordManualEmployerRefund(c: QueryClient, input: ManualRe
   const order = { status: String(row.status), amountMinor: Number(row.amount_minor), currency: String(row.currency), raw: row.raw };
   const plan = planManualRefund(order, input);
   if (plan.kind !== "recorded") return plan;
+  if (input.issueCreditNote) {
+    // Nothing is written before this succeeds, so a refusal leaves the order untouched.
+    const cn = await issueCreditNote(
+      c,
+      { kind: "employer_payment", id: row.id as string, amountMinor: input.amountMinor, currency: order.currency, reasonCode: "refund", reason: input.reason, refundId: plan.entry.id, actorId: input.actorId, key: `refund_${input.key.trim()}` },
+      { refundIsNew: true },
+    );
+    if (cn.kind !== "issued" && cn.kind !== "duplicate") return { kind: "credit_note_refused", reason: cn.kind, ...(cn.kind === "over_cap" ? { leftMinor: cn.leftMinor } : {}) };
+    plan.entry.creditNote = cn.note.number; // the entry object is inside plan.raw.refunds
+  }
   await c.query(`UPDATE employer_payments SET raw = $2::jsonb, updated_at = now() WHERE id = $1`, [row.id, JSON.stringify(plan.raw)]);
   await c.query(AUDIT_SQL, [
     input.actorId, audit.action ?? "refund.employer_manual", "employer_payments", row.id,
@@ -64,6 +80,7 @@ export async function recordManualEmployerRefund(c: QueryClient, input: ManualRe
       reason: input.reason.trim(),
       refundedAfterMinor: plan.refundedAfterMinor,
       paidMinor: plan.paidMinor,
+      creditNote: plan.entry.creditNote ?? null,
       ...audit.extra,
     }),
   ]);

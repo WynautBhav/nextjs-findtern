@@ -46,7 +46,7 @@ function pgWith(order: { id: string; status: string; amount_minor: number; curre
   };
 }
 
-const body = (over: Record<string, unknown> = {}) => ({ amountMinor: 1_000_000, currency: "INR", referenceId: "UTR123", refundedOn: "2026-11-30", reason: "Intern left early", idempotencyKey: "key-aaaaaaaa", ...over });
+const body = (over: Record<string, unknown> = {}) => ({ amountMinor: 1_000_000, currency: "INR", referenceId: "UTR123", refundedOn: "2026-11-30", reason: "Intern left early", idempotencyKey: "key-aaaaaaaa", issueCreditNote: false, ...over }); // the credit note step has its own real-SQL test (credit-notes/credit-notes.db.test.ts)
 const post = (b: unknown) => refundRoute.POST(new Request("https://example.test/api/admin/orders/order_1/refund", { method: "POST", body: JSON.stringify(b) }), { params: Promise.resolve({ orderId: "order_1" }) });
 
 function setup(guard: unknown) {

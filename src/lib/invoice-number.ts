@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
-import { formatInvoiceNumber } from "@/lib/invoice";
+import { financialYear, formatInvoiceNumber } from "@/lib/invoice";
 
 /**
  * GST invoice numbers: one running serial per Indian financial year
@@ -15,12 +15,7 @@ import { formatInvoiceNumber } from "@/lib/invoice";
 type Db = ReturnType<typeof getDb>;
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-/** "2026-27" for any instant in that Indian financial year. */
-export function financialYear(at: Date = new Date()): string {
-  const ist = new Date(at.getTime() + 330 * 60_000);
-  const y = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
-  return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
-}
+export { financialYear };
 
 /**
  * Give a paid row its number if it has none. The counter increment is one

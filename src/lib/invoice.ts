@@ -1,4 +1,4 @@
-import { LUT_NUMBER, SELLER_STATE_CODE, splitGst, stateCodeFromGstin, type PlaceOfSupply } from "./gst.ts";
+import { LUT_NUMBER, SELLER_STATE_CODE, splitGst, stateCodeFromGstin, type GstSplit, type PlaceOfSupply } from "./gst.ts";
 import { formatMoney } from "./format.ts";
 
 /**
@@ -69,6 +69,13 @@ export type InvoiceInput = {
   /** Rolled-over timesheet credit taken off this payment ("Credit from Oct 2026"); the total above is already net of it. */
   credits?: { label: string; minor: number }[];
 };
+
+/** "2026-27" for any instant in that Indian financial year (1 April - 31 March, IST). Here, not in invoice-number.ts, so pure code can use it. */
+export function financialYear(at: Date = new Date()): string {
+  const ist = new Date(at.getTime() + 330 * 60_000);
+  const y = ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
+  return `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+}
 
 /**
  * "021126-124": the IST date the payment settled, then the running serial at
@@ -231,75 +238,8 @@ export function placeLabel(place: PlaceOfSupply): string {
   return "India (state not on file)";
 }
 
-export function taxInvoiceHtml(input: InvoiceInput): string {
-  const { seller, buyer, currency } = input;
-  const sellerState = stateCodeFromGstin(seller.gstin) ?? SELLER_STATE_CODE;
-  const split = splitGst(input.amountMinor, buyer.place, sellerState);
-  const m = (minor: number) => money(minor, currency);
-  const dateStr = invoiceDate(input.date);
-
-  // Taxable value, then each tax, then Total: the same rows as the reference invoice (141026-01).
-  const taxRows =
-    split.mode === "intra"
-      ? `<div class="row"><span>CGST 9%</span><span>${m(split.cgstMinor)}</span></div>
-         <div class="row"><span>SGST 9%</span><span>${m(split.sgstMinor)}</span></div>`
-      : split.mode === "inter"
-        ? `<div class="row"><span>IGST 18%</span><span>${m(split.igstMinor)}</span></div>`
-        : `<div class="row"><span>GST</span><span>Not applicable</span></div>`;
-
-  const exportNote =
-    split.mode === "export"
-      ? `<p class="note">Export of services. Supply meant for export without payment of integrated tax.</p>`
-      : "";
-  // With an amount: its own rows (price before, discount, then the taxes and the total on what is left). Without one: a note.
-  const discountMinor = input.promo?.discountMinor && input.promo.discountMinor > 0 ? input.promo.discountMinor : 0;
-  const promoNote = input.promo && !discountMinor ? `<p class="note">Promo ${esc(input.promo.code)} applied.</p>` : "";
-  // Nothing charged because a code took the whole price: say how it was paid (owner, 23 Nov).
-  const paidByPromo =
-    input.amountMinor === 0 && input.promo && discountMinor > 0 ? `<p class="note">Paid with ${esc(discountRowLabel(input.promo.code).replace(/^Promo code/, "promo code"))}.</p>` : "";
-  const credits = (input.credits ?? []).filter((c) => c.minor > 0);
-  const creditMinor = credits.reduce((sum, c) => sum + c.minor, 0);
-  const creditRows = credits.map((c) => `<div class="row"><span>${esc(c.label)}</span><span>-${m(c.minor)}</span></div>`).join("");
-  const discountRows =
-    input.promo && discountMinor
-      ? `<div class="row"><span>Price before discount</span><span>${m(input.amountMinor + creditMinor + discountMinor)}</span></div>
-         <div class="row"><span>${esc(discountRowLabel(input.promo.code))}</span><span>-${m(discountMinor)}</span></div>
-         ${creditRows}
-         ${
-           // The taxable value is without GST: show what is left of the price (GST included) first, so the rows read top to bottom. An export has no tax, so its taxable value is that.
-           split.baseMinor === input.amountMinor ? "" : `<div class="row"><span>Price after discount</span><span>${m(input.amountMinor)}</span></div>`
-         }`
-      : creditMinor > 0
-        ? `<div class="row"><span>Price before credit</span><span>${m(input.amountMinor + creditMinor)}</span></div>
-         ${creditRows}
-         ${split.baseMinor === input.amountMinor ? "" : `<div class="row"><span>Price after credit</span><span>${m(input.amountMinor)}</span></div>`}`
-        : "";
-  const gstLine = seller.gstin ? `GST: ${esc(seller.gstin)}` : `<span class="warn">GST: not configured</span>`;
-  const sac = esc(input.sac ?? "998519");
-  const address = buyerAddress(buyer);
-
-  const items = input.lines?.length
-    ? lineRows(input.lines, input.amountMinor, discountMinor + creditMinor).map(
-        (row) => `<tr>
-        <td><div class="item">${esc(row.label)}</div>${row.detail ? `<div class="muted">${esc(row.detail)}</div>` : ""}<div class="muted">SAC ${sac}</div></td>
-        <td class="price">${row.priceMinor == null ? "Included" : m(row.priceMinor)}</td>
-      </tr>`,
-      )
-    : [
-        `<tr>
-        <td><div class="item">${esc(input.description)}</div>${
-          input.items?.length ? `<div class="muted">${input.items.map((item) => esc(item)).join("<br />")}</div>` : ""
-        }<div class="muted">SAC ${sac}</div></td>
-        <td class="price">${m(input.amountMinor + discountMinor + creditMinor)}</td>
-      </tr>`,
-      ];
-
-  return `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>Invoice ${esc(input.invoiceNo)}</title>
-  <style>
+/** The page styles every printed tax document shares (tax invoice, credit note). */
+const INVOICE_STYLE = `
     @page { size: A4; margin: 0; }
     * { box-sizing: border-box; }
     html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -342,16 +282,124 @@ export function taxInvoiceHtml(input: InvoiceInput): string {
       .body { padding: 24px 16px; }
       .foot { margin: 12px 16px 16px; padding: 20px; }
     }
-  </style>
-</head>
-<body>
-  <div class="band">
+  `;
+
+/** The CGST + SGST, IGST or "Not applicable" rows under the taxable value. */
+function taxRowsHtml(split: GstSplit, m: (minor: number) => string): string {
+  return split.mode === "intra"
+    ? `<div class="row"><span>CGST 9%</span><span>${m(split.cgstMinor)}</span></div>
+         <div class="row"><span>SGST 9%</span><span>${m(split.sgstMinor)}</span></div>`
+    : split.mode === "inter"
+      ? `<div class="row"><span>IGST 18%</span><span>${m(split.igstMinor)}</span></div>`
+      : `<div class="row"><span>GST</span><span>Not applicable</span></div>`;
+}
+
+/** The green header: logo, seller block and the document word ("INVOICE", "CREDIT NOTE"). */
+function invoiceBand(seller: InvoiceSeller, word: string): string {
+  const gstLine = seller.gstin ? `GST: ${esc(seller.gstin)}` : `<span class="warn">GST: not configured</span>`;
+  return `<div class="band">
     <div class="brand">
       <img class="logo" src="/logo.png" alt="Findtern" />
       <div class="seller"><strong>${esc(seller.name)}</strong><br />${esc(seller.address)}<br />${gstLine}<br />LUT No.: ${esc(LUT_NUMBER)}</div>
     </div>
-    <div class="word">INVOICE</div>
-  </div>
+    <div class="word">${word}</div>
+  </div>`;
+}
+
+/** The right-hand "Invoice to" block: name, contact, address, PIN, GSTIN and place of supply. */
+function buyerBlockHtml(buyer: InvoiceBuyer, heading = "Invoice to :"): string {
+  const address = buyerAddress(buyer);
+  return `<div class="to">
+        <div class="k">${heading}</div>
+        <div class="v">${esc(buyer.name)}</div>
+        ${buyer.email ? `<div class="small">${esc(buyer.email)}</div>` : ""}
+        ${address ? `<div class="small">${esc(address)}</div>` : ""}
+        ${buyer.pincode?.trim() ? `<div class="small">PIN code: ${esc(buyer.pincode.trim())}</div>` : ""}
+        ${buyer.gstin ? `<div class="small">GSTIN: ${esc(buyer.gstin)}</div>` : ""}
+        <div class="small">Place of supply: ${esc(placeLabel(buyer.place))}</div>
+      </div>`;
+}
+
+/** The green footer: where to send payments (when the seller has a bank) and the contact email. */
+function invoiceFoot(seller: InvoiceSeller): string {
+  return `<div class="foot">
+    ${
+      seller.bank
+        ? `<div>
+      <h4>Send payments to:</h4>
+      Bank Account No: ${esc(seller.bank.accountNumber)}<br />
+      Bank Name: ${esc(seller.bank.bankName)}<br />
+      IFSC: ${esc(seller.bank.ifsc)}
+    </div>`
+        : "<div></div>"
+    }
+    <div class="r"><h4>Contact</h4>${esc(seller.email)}</div>
+  </div>`;
+}
+
+export function taxInvoiceHtml(input: InvoiceInput): string {
+  const { seller, buyer, currency } = input;
+  const sellerState = stateCodeFromGstin(seller.gstin) ?? SELLER_STATE_CODE;
+  const split = splitGst(input.amountMinor, buyer.place, sellerState);
+  const m = (minor: number) => money(minor, currency);
+  const dateStr = invoiceDate(input.date);
+
+  // Taxable value, then each tax, then Total: the same rows as the reference invoice (141026-01).
+  const taxRows = taxRowsHtml(split, m);
+
+  const exportNote =
+    split.mode === "export"
+      ? `<p class="note">Export of services. Supply meant for export without payment of integrated tax.</p>`
+      : "";
+  // With an amount: its own rows (price before, discount, then the taxes and the total on what is left). Without one: a note.
+  const discountMinor = input.promo?.discountMinor && input.promo.discountMinor > 0 ? input.promo.discountMinor : 0;
+  const promoNote = input.promo && !discountMinor ? `<p class="note">Promo ${esc(input.promo.code)} applied.</p>` : "";
+  // Nothing charged because a code took the whole price: say how it was paid (owner, 23 Nov).
+  const paidByPromo =
+    input.amountMinor === 0 && input.promo && discountMinor > 0 ? `<p class="note">Paid with ${esc(discountRowLabel(input.promo.code).replace(/^Promo code/, "promo code"))}.</p>` : "";
+  const credits = (input.credits ?? []).filter((c) => c.minor > 0);
+  const creditMinor = credits.reduce((sum, c) => sum + c.minor, 0);
+  const creditRows = credits.map((c) => `<div class="row"><span>${esc(c.label)}</span><span>-${m(c.minor)}</span></div>`).join("");
+  const discountRows =
+    input.promo && discountMinor
+      ? `<div class="row"><span>Price before discount</span><span>${m(input.amountMinor + creditMinor + discountMinor)}</span></div>
+         <div class="row"><span>${esc(discountRowLabel(input.promo.code))}</span><span>-${m(discountMinor)}</span></div>
+         ${creditRows}
+         ${
+           // The taxable value is without GST: show what is left of the price (GST included) first, so the rows read top to bottom. An export has no tax, so its taxable value is that.
+           split.baseMinor === input.amountMinor ? "" : `<div class="row"><span>Price after discount</span><span>${m(input.amountMinor)}</span></div>`
+         }`
+      : creditMinor > 0
+        ? `<div class="row"><span>Price before credit</span><span>${m(input.amountMinor + creditMinor)}</span></div>
+         ${creditRows}
+         ${split.baseMinor === input.amountMinor ? "" : `<div class="row"><span>Price after credit</span><span>${m(input.amountMinor)}</span></div>`}`
+        : "";
+  const sac = esc(input.sac ?? "998519");
+  const items = input.lines?.length
+    ? lineRows(input.lines, input.amountMinor, discountMinor + creditMinor).map(
+        (row) => `<tr>
+        <td><div class="item">${esc(row.label)}</div>${row.detail ? `<div class="muted">${esc(row.detail)}</div>` : ""}<div class="muted">SAC ${sac}</div></td>
+        <td class="price">${row.priceMinor == null ? "Included" : m(row.priceMinor)}</td>
+      </tr>`,
+      )
+    : [
+        `<tr>
+        <td><div class="item">${esc(input.description)}</div>${
+          input.items?.length ? `<div class="muted">${input.items.map((item) => esc(item)).join("<br />")}</div>` : ""
+        }<div class="muted">SAC ${sac}</div></td>
+        <td class="price">${m(input.amountMinor + discountMinor + creditMinor)}</td>
+      </tr>`,
+      ];
+
+  return `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Invoice ${esc(input.invoiceNo)}</title>
+  <style>${INVOICE_STYLE}</style>
+</head>
+<body>
+  ${invoiceBand(seller, "INVOICE")}
 
   <div class="body">
     <div class="meta">
@@ -361,15 +409,7 @@ export function taxInvoiceHtml(input: InvoiceInput): string {
         <div class="k">Invoice Number :</div>
         <div class="v">${esc(input.invoiceNo)}</div>
       </div>
-      <div class="to">
-        <div class="k">Invoice to :</div>
-        <div class="v">${esc(buyer.name)}</div>
-        ${buyer.email ? `<div class="small">${esc(buyer.email)}</div>` : ""}
-        ${address ? `<div class="small">${esc(address)}</div>` : ""}
-        ${buyer.pincode?.trim() ? `<div class="small">PIN code: ${esc(buyer.pincode.trim())}</div>` : ""}
-        ${buyer.gstin ? `<div class="small">GSTIN: ${esc(buyer.gstin)}</div>` : ""}
-        <div class="small">Place of supply: ${esc(placeLabel(buyer.place))}</div>
-      </div>
+      ${buyerBlockHtml(buyer)}
     </div>
 
     <table>
@@ -391,19 +431,76 @@ export function taxInvoiceHtml(input: InvoiceInput): string {
     <div class="refs">Order ref: ${esc(input.orderId)} · ${paidByPromo ? "Payment: promo code" : `Payment ID: ${esc(input.paymentId || "Captured")}`}</div>
   </div>
 
-  <div class="foot">
-    ${
-      seller.bank
-        ? `<div>
-      <h4>Send payments to:</h4>
-      Bank Account No: ${esc(seller.bank.accountNumber)}<br />
-      Bank Name: ${esc(seller.bank.bankName)}<br />
-      IFSC: ${esc(seller.bank.ifsc)}
-    </div>`
-        : "<div></div>"
-    }
-    <div class="r"><h4>Contact</h4>${esc(seller.email)}</div>
+  ${invoiceFoot(seller)}
+</body>
+</html>`;
+}
+
+export type CreditNoteInput = {
+  creditNoteNo: string;
+  date: Date;
+  /** The invoice this reverses: its number and the day it was issued (null when the row has no date). */
+  againstInvoiceNo: string;
+  againstInvoiceDate: Date | null;
+  currency: string;
+  /** The credited amount and its GST, as stored on the credit note (taken from the original invoice's buyer). */
+  split: GstSplit;
+  /** Reason as printed ("Refund: intern left in week 2"). */
+  reason: string;
+  seller: InvoiceSeller;
+  buyer: InvoiceBuyer;
+  sac?: string;
+};
+
+/** The GST credit note: the tax invoice's layout, titled "Credit note", pointing at the invoice it reverses and printing the GST reversed. */
+export function creditNoteHtml(input: CreditNoteInput): string {
+  const { seller, buyer, currency, split } = input;
+  const m = (minor: number) => money(minor, currency);
+  const against = input.againstInvoiceDate ? `${input.againstInvoiceNo} dated ${invoiceDate(input.againstInvoiceDate)}` : input.againstInvoiceNo;
+  const exportNote = split.mode === "export" ? `<p class="note">Export of services. Supply meant for export without payment of integrated tax.</p>` : "";
+  return `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Credit note ${esc(input.creditNoteNo)}</title>
+  <style>${INVOICE_STYLE}</style>
+</head>
+<body>
+  ${invoiceBand(seller, "CREDIT NOTE")}
+
+  <div class="body">
+    <div class="meta">
+      <div>
+        <div class="k">Credit Note Date :</div>
+        <div class="v">${esc(invoiceDate(input.date))}</div>
+        <div class="k">Credit Note Number :</div>
+        <div class="v">${esc(input.creditNoteNo)}</div>
+        <div class="k">Against Invoice :</div>
+        <div class="v">${esc(against)}</div>
+      </div>
+      ${buyerBlockHtml(buyer, "Credit note to :")}
+    </div>
+
+    <table>
+      <thead><tr><th>Item description</th><th>Credit (${esc(currency)})</th></tr></thead>
+      <tbody>
+      <tr>
+        <td><div class="item">Credit against invoice ${esc(input.againstInvoiceNo)}</div><div class="muted">${esc(input.reason)}</div><div class="muted">SAC ${esc(input.sac ?? "998519")}</div></td>
+        <td class="price">${m(split.totalMinor)}</td>
+      </tr>
+      </tbody>
+    </table>
+
+    <div class="sum">
+      <div class="row"><span>Taxable value</span><span>${m(split.baseMinor)}</span></div>
+      ${taxRowsHtml(split, m)}
+      <div class="row final"><span>Total credited</span><span>${m(split.totalMinor)}</span></div>
+    </div>
+    ${exportNote}
+    <div class="refs">Reverses invoice ${esc(input.againstInvoiceNo)} (or the part of it credited above).</div>
   </div>
+
+  ${invoiceFoot(seller)}
 </body>
 </html>`;
 }

@@ -16,6 +16,8 @@ const bodySchema = z.object({
   reason: z.string().trim().min(3).max(300),
   /** One per opened dialog: a double submit of the same form records once. */
   idempotencyKey: z.string().trim().min(8).max(80).regex(/^[A-Za-z0-9_-]+$/),
+  /** Issue the GST credit note for this refund in the same step (the default); false records the refund alone. */
+  issueCreditNote: z.boolean().default(true),
 });
 
 const REFUSAL: Record<string, [number, string]> = {
@@ -24,12 +26,14 @@ const REFUSAL: Record<string, [number, string]> = {
   wrong_currency: [400, "A refund is in the order's currency."],
   duplicate: [409, "This refund was already recorded."],
   over_refundable: [409, "That is more than is left to refund on this order."],
+  credit_note_refused: [409, "The refund was not recorded: its credit note could not be issued (credit notes already issued on this order leave less than the refund). Record the refund without a credit note, or void the earlier one."],
   not_found: [404, "Order not found"],
 };
 
 /**
  * Accounts records a refund it paid by bank transfer on an employer order (owner, 1 Dec 2026): partial allowed,
- * capped at what is left, in the order's currency, with reference, date and reason; audited; no credit note.
+ * capped at what is left, in the order's currency, with reference, date and reason; audited. A GST credit note is issued in the same
+ * transaction unless `issueCreditNote` is false; its number goes on the refund entry.
  * The cap is checked under a row lock in the same transaction as the write.
  */
 export async function POST(req: Request, { params }: { params: Promise<{ orderId: string }> }) {
@@ -43,9 +47,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ orderId
   if (!order) return NextResponse.json({ error: REFUSAL.not_found[1] }, { status: 404 });
   const b = parsed.data;
   const out = await withPgTransaction((c) =>
-    recordManualEmployerRefund(c, { orderRowId: order.id, amountMinor: b.amountMinor, currency: b.currency, referenceId: b.referenceId, refundedOn: b.refundedOn, reason: b.reason, actorId: guard.session.uid, key: b.idempotencyKey }),
+    recordManualEmployerRefund(c, { orderRowId: order.id, amountMinor: b.amountMinor, currency: b.currency, referenceId: b.referenceId, refundedOn: b.refundedOn, reason: b.reason, actorId: guard.session.uid, key: b.idempotencyKey, issueCreditNote: b.issueCreditNote }),
   );
-  if (out.kind === "recorded") return NextResponse.json({ ok: true, refundedMinor: out.refundedAfterMinor, paidMinor: out.paidMinor });
+  if (out.kind === "recorded") return NextResponse.json({ ok: true, refundedMinor: out.refundedAfterMinor, paidMinor: out.paidMinor, creditNote: out.entry.creditNote ?? null });
   const [status, error] = REFUSAL[out.kind] ?? [400, "The refund could not be recorded."];
   return NextResponse.json({ error, ...("leftMinor" in out && out.leftMinor != null ? { leftMinor: out.leftMinor } : {}) }, { status });
 }

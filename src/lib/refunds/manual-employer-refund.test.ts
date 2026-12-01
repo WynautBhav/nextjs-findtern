@@ -141,6 +141,7 @@ test("recording locks the order, writes the refund and one audit row with actor,
     reason: "Intern left in week 2",
     refundedAfterMinor: 1_000_000,
     paidMinor: 2_900_000,
+    creditNote: null,
   });
 });
 
