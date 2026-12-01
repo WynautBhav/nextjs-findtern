@@ -13,6 +13,7 @@ import { canPayOut } from "@/lib/admin/payout-kind";
 import { istDayKey } from "@/lib/admin/payout-run";
 import { bandCounts, duesHeatInput, heatBand, heatPageSplit, isOpenDue, ledgerHeatInput, parseHeatBand, payoutHeat, sortByHeat, type HeatBand } from "@/lib/admin/payout-heat";
 import type { Heat } from "@/lib/admin/heat";
+import type { CollegePayoutRow } from "@/lib/admin/college-payouts";
 
 /**
  * The two lists on /admin/payouts, shared with their CSV export so the file
@@ -136,6 +137,7 @@ export async function loadPayouts(
         paidMinor: sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = 'paid' AND ${schema.internPayouts.kind} = 'stipend' THEN ${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)} END), 0)::bigint`,
         bonusPaidMinor: sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = 'paid' AND ${schema.internPayouts.kind} = 'completion_bonus' THEN ${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)} END), 0)::bigint`,
         pendingMinor: sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = 'pending' THEN ${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)} END), 0)::bigint`,
+        paidCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'paid')::int`,
         pendingCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'pending')::int`,
         failedCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'failed')::int`,
       })
@@ -164,6 +166,7 @@ export async function loadPayouts(
     paidMinor: Number(totals?.paidMinor ?? 0),
     bonusPaidMinor: Number(totals?.bonusPaidMinor ?? 0),
     pendingMinor: Number(totals?.pendingMinor ?? 0),
+    paidCount: Number(totals?.paidCount ?? 0),
     pendingCount: Number(totals?.pendingCount ?? 0),
     failedCount: Number(totals?.failedCount ?? 0),
   };
@@ -421,3 +424,23 @@ export async function heatDues(rows: PlacementDueRow[], now: Date = new Date()):
 }
 
 export { DUE_SORTS, dueHeatView, type DueSort } from "@/lib/admin/payout-heat";
+
+/** Every college payout (withdrawal) request, newest first, with the college's name. A few at a time (one open per college), so filtering and paging happen in memory. */
+export async function loadCollegePayouts(): Promise<CollegePayoutRow[]> {
+  const p = schema.collegePayouts;
+  return getDb()
+    .select({
+      id: p.id,
+      collegeId: p.collegeId,
+      collegeName: sql<string>`coalesce(${schema.colleges.name}, 'College')`,
+      amountMinor: p.amountMinor,
+      status: p.status,
+      referenceId: p.referenceId,
+      notes: p.notes,
+      paidAt: p.paidAt,
+      createdAt: p.createdAt,
+    })
+    .from(p)
+    .leftJoin(schema.colleges, eq(schema.colleges.id, p.collegeId))
+    .orderBy(desc(p.createdAt));
+}

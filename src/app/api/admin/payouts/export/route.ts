@@ -10,6 +10,7 @@ import {
   dueHeatView,
   filterDues,
   heatDues,
+  loadCollegePayouts,
   loadPayoutsWithHeat,
   loadPlacementDues,
   PAYOUT_LIST_SORTS,
@@ -20,6 +21,7 @@ import {
   type HeatedPayoutRow,
   type PayoutListSort,
 } from "@/lib/admin/payout-list";
+import { COLLEGE_PAYOUT_STATUS_FILTERS, collegePayoutStatusLabel, filterCollegePayouts, type CollegePayoutRow } from "@/lib/admin/college-payouts";
 import { heatCsv, parseHeatBand } from "@/lib/admin/payout-heat";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 import { todayIst } from "@/lib/timesheet-days";
@@ -31,7 +33,8 @@ import { getDb } from "@/lib/db";
  *
  * `view=payouts` (default) is the disbursements ledger, with the company
  * name rather than its id in the Employer column (ADM-09); `view=dues` is
- * the employer-dues table, one row per hired placement (ADM-01).
+ * the employer-dues table, one row per hired placement (ADM-01);
+ * `view=college` is the college payouts (withdrawal requests).
  *
  * A read, so no CSRF: it works as a plain download link. The session and
  * the role's export permission are checked here.
@@ -68,6 +71,8 @@ export async function GET(req: Request) {
       { header: "Start date", value: (r) => r.startDate ?? "" },
       { header: "Months paid", value: (r) => r.paidMonths },
       { header: "Months total", value: (r) => r.months },
+      { header: "Months remaining", value: (r) => r.remainingMonths },
+      { header: "Currency", value: (r) => r.employer?.currency ?? "" },
       { header: "Monthly stipend (INR)", value: (r) => money(r.monthlyShareMinor) },
       { header: "Total stipend (INR)", value: (r) => money(r.totalShareMinor) },
       { header: "Paid (INR)", value: (r) => money(r.paidMinor) },
@@ -87,6 +92,28 @@ export async function GET(req: Request) {
     }
 
     return csvResponse(toCsv(rows, columns), csvFilename("employer-dues"));
+  }
+
+  if (params.view === "college") {
+    const status = (COLLEGE_PAYOUT_STATUS_FILTERS as readonly string[]).includes(params.status ?? "") ? params.status : undefined;
+    const rows = filterCollegePayouts(await loadCollegePayouts(), { q: params.q, status });
+    const columns: CsvColumn<CollegePayoutRow>[] = [
+      { header: "College", value: (r) => r.collegeName },
+      { header: "Amount (INR)", value: (r) => money(r.amountMinor) },
+      { header: "Status", value: (r) => collegePayoutStatusLabel(r.status) },
+      { header: "Reference", value: (r) => r.referenceId ?? "" },
+      { header: "Paid at", value: (r) => day(r.paidAt) },
+      { header: "Created at", value: (r) => day(r.createdAt) },
+      { header: "Note", value: (r) => r.notes ?? "" },
+    ];
+    // Fail closed: no audit row, no file.
+    try {
+      await recordAdminAudit(getDb(), { adminId: session.uid, action: "export.payouts", targetType: "payout", meta: { view: "college", rows: rows.length, filters: params } }, { strict: true });
+    } catch (err) {
+      console.error("[admin/payouts/export] audit insert failed", err);
+      return NextResponse.json({ error: "Could not record the export" }, { status: 500 });
+    }
+    return csvResponse(toCsv(rows, columns), csvFilename("college-payouts"));
   }
 
   const sort = (PAYOUT_LIST_SORTS as readonly string[]).includes(params.sort ?? "") ? (params.sort as PayoutListSort) : "heat";
