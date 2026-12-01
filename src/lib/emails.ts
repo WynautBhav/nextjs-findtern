@@ -9,6 +9,7 @@
  * the inline styles stand alone).
  */
 
+import { financeHref } from "./admin/finance/contract.ts";
 import { AI_INTERVIEW_INSTRUCTIONS } from "./ai-interview.ts";
 import { linkTo, requirePublicOrigin } from "./origin.ts";
 
@@ -461,7 +462,7 @@ export const emails = {
     greeting: "Hi team,",
     lines: [`${o.company} has ${o.daysLeft} ${o.daysLeft === 1 ? "day" : "days"} left on Findtern Pro. They were sent the renewal reminder.`],
     facts: [["Company", o.company], ["Ends on", o.endsOn]],
-    cta: ctaTo("Open renewals", "/admin/subscriptions?status=renewals"),
+    cta: ctaTo("Open renewals", financeHref("employers", { view: "pro" })),
     reason: INTERNAL_REASON,
   }),
 
@@ -600,7 +601,7 @@ export const emails = {
       ["Hours paid / approved", o.hours],
       ["Surplus", o.amount],
     ],
-    cta: ctaTo("Review in admin", "/admin/billing?tab=employer"),
+    cta: ctaTo("Review in admin", financeHref("employers", { view: "surplus" })),
     reason: INTERNAL_REASON,
   }),
 

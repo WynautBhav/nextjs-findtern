@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { allows, canonicalRoleKey, canWrite, BANK_EXPORT_PERMISSIONS, EXPORT_PERMISSIONS, requiredPermissions } from "./permissions.ts";
+import { allows, canonicalRoleKey, canWrite, firstAllowedPage, BANK_EXPORT_PERMISSIONS, EXPORT_PERMISSIONS, requiredPermissions } from "./permissions.ts";
 
 test("reports:read alone opens all 7 CSV exports; the data's own read permission still does too", () => {
   assert.equal(Object.keys(EXPORT_PERMISSIONS).length, 7);
@@ -200,4 +200,36 @@ test("a project's offers and a proposal PDF carry intern contacts and pay: inter
   }
   // The projects list and its takedown stay companies work.
   assert.equal(allows(["companies:read"], requiredPermissions("/api/admin/projects/x/takedown")), true);
+});
+
+test("Finance: every section reads with transactions:read and writes with transactions:write; no role without it sees any", () => {
+  const pages = ["/admin/finance", "/admin/finance/candidates", "/admin/finance/employers", "/admin/finance/colleges", "/admin/finance/invoices"];
+  const apis = ["/api/admin/credit-notes", "/api/admin/credit-notes/c1", "/api/admin/invoices/manual", "/api/admin/invoices/manual/m1/paid"];
+  const accounts = ["transactions:read", "transactions:write"];
+  for (const p of pages) {
+    assert.deepEqual(requiredPermissions(p, "GET"), ["transactions:read"], p);
+    assert.equal(allows(["transactions:read"], requiredPermissions(p)), true, p);
+    assert.equal(allows(["*"], requiredPermissions(p)), true, p);
+    for (const none of [["interns:read", "companies:read", "reports:read", "cms:read", "cms:write"], ["transactions:write"], [], undefined]) {
+      assert.equal(allows(none, requiredPermissions(p)), false, p);
+    }
+    assert.equal(canWrite(["transactions:read"], p), false, p);
+  }
+  for (const a of apis) {
+    assert.deepEqual(requiredPermissions(a, "GET"), ["transactions:read"], a);
+    assert.deepEqual(requiredPermissions(a, "POST"), ["transactions:write"], a);
+    assert.equal(allows(["transactions:read", "reports:read", "cms:write"], requiredPermissions(a, "POST")), false, a);
+    assert.equal(allows(accounts, requiredPermissions(a, "POST")), true, a);
+    assert.equal(allows(["*"], requiredPermissions(a, "POST")), true, a);
+  }
+  // sub-pages and the old routes keep their own rules
+  assert.deepEqual(requiredPermissions("/admin/finance/employers/x"), ["transactions:read"]);
+  assert.deepEqual(requiredPermissions("/admin/intern-invoices"), ["transactions:read", "reports:read"]);
+  assert.deepEqual(requiredPermissions("/admin/promo-codes"), ["transactions:read", "cms:read"]);
+});
+
+test("a finance-only role lands on the Finance overview", () => {
+  assert.equal(firstAllowedPage(["transactions:read"]), "/admin/finance");
+  assert.equal(firstAllowedPage(["dashboard:read", "transactions:read"]), "/admin/dashboard");
+  assert.equal(firstAllowedPage(["reports:read"]), "/admin/reports");
 });

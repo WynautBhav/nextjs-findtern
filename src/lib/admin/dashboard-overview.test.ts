@@ -155,7 +155,7 @@ test("buildActivity merges the four sources, newest first, with a verb, an objec
   assert.deepEqual(items.map((i) => i.kind), ["payment", "signup", "offer", "project"]);
   assert.equal(items[0].object, "₹15,000");
   assert.equal(items[0].verb, "paid");
-  assert.equal(items[0].href, "/admin/orders");
+  assert.equal(items[0].href, "/admin/finance/employers?view=payments");
   assert.equal(items[2].href, "/admin/interns/u2");
   assert.equal(items[3].href, "/admin/companies/e1");
   assert.ok(items.every((i) => i.status.label.length > 0 && i.name.length > 0));
