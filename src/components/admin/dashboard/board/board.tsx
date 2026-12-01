@@ -469,8 +469,8 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
               <span aria-hidden className="absolute left-[calc(50%+0.75rem+3rem)] top-5 hidden h-11 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
               {([["Internship", jr.internship, "a proposal"], ["Full-time", jr.fullTime, "an offer"]] as const).map(([title, l, noun]) => (
                 <section key={title} aria-label={`${title} lane`} className="relative min-w-0">
-                  <h3 className="mb-3 text-sm font-medium text-[#f2faf6] md:absolute md:-top-8 md:left-[4.5rem] md:mb-0">
-                    {title} <span className="font-normal text-[#a9cbbd]">· {pct(l.received.length, jr.stages[jr.stages.length - 1].reached.length) ?? 0}% of AI-interviewed got {noun}</span>
+                  <h3 className="mb-3 text-sm font-medium text-[#f2faf6] md:absolute md:-top-8 md:left-[4.5rem] md:mb-0 md:whitespace-nowrap">
+                    {title} <span className="font-normal text-[#a9cbbd]">· {pct(l.received.length, jr.stages[jr.stages.length - 1].reached.length) ?? 0}% got {noun}</span>
                   </h3>
                   {l.received.length ? <Metro stations={laneStations(title, l)} theme="night" narrow /> : <p className="text-sm text-[#a9cbbd]">No student has received {noun} yet.</p>}
                 </section>
