@@ -48,11 +48,53 @@ test("a company name that is a formula is neutralised", () => {
 test("USD rows carry no GST and print dollars", () => {
   const [head, body] = cells(toCsv([row({ currency: "USD", amountMinor: 35_000, buyer: { name: "Acme", country: "United States" } })], invoiceCsvColumns("employer")));
   assert.equal(body[head.indexOf("Amount")], "350.00");
-  assert.equal(body[head.indexOf("GST")], "0.00");
+  assert.equal(body[head.indexOf("GST Amount (18%)")], "0.00");
 });
 
 test("the intern ledger keeps its own columns (no Interns column)", () => {
   const head = cells(toCsv([row({})], invoiceCsvColumns("intern")))[0];
   assert.ok(!head.includes("Interns"));
   assert.ok(head.includes("Refunded"));
+});
+
+const headOf = (kind: Parameters<typeof invoiceCsvColumns>[0], layout?: Parameters<typeof invoiceCsvColumns>[1]) => cells(toCsv([row({})], invoiceCsvColumns(kind, layout)))[0];
+
+test("the Orders export starts with the old tab's headers in the old order, new columns after", () => {
+  assert.deepEqual(headOf("employer", "orders").slice(0, 13), [
+    "Order ID", "Employer Name", "Employer Email", "Intern Name", "Amount", "Currency", "Status", "Payment Method",
+    "Base Amount (Pre-GST)", "GST Amount (18%)", "Total (Incl. GST)", "Order Date", "Paid Date",
+  ]);
+  assert.ok(headOf("employer", "orders").includes("Invoice number"));
+  assert.deepEqual(headOf("college", "orders").slice(0, 4), ["Order ID", "College Name", "College Email", "Students"]);
+});
+
+test("the Intern invoices export starts with the old tab's headers in the old order, college and new columns after", () => {
+  const head = headOf("intern", "invoices");
+  assert.deepEqual(head.slice(0, 9), ["Invoice Number", "Intern Name", "Email", "Amount", "GST", "Discount", "Promo Code", "Status", "Date"]);
+  assert.deepEqual(head.slice(9, 11), ["College", "Paid by"]);
+});
+
+test("the Employer invoices export mirrors it with Company and Intern", () => {
+  assert.deepEqual(headOf("employer", "invoices").slice(0, 10), ["Invoice Number", "Company", "Email", "Intern", "Amount", "GST", "Discount", "Promo Code", "Status", "Date"]);
+  assert.deepEqual(headOf("college", "invoices").slice(0, 5), ["Invoice Number", "College", "Email", "Students", "Amount"]);
+});
+
+test("invoice-layout cells: GST is the part of the amount, Date is the paid day in India, college and paid-by print as words", () => {
+  const body = cells(toCsv([row({ paidAt: "2026-11-16T19:00:00.000Z", promoCode: "CAMPUS50", discountMinor: 5_000, collegeName: "JKLU", paidBy: "college", invoiceNumber: "021126-124" })], invoiceCsvColumns("intern", "invoices")))[1];
+  const head = headOf("intern", "invoices");
+  const at = (h: string) => body[head.indexOf(h)];
+  assert.equal(at("Invoice Number"), "021126-124");
+  assert.equal(at("Amount"), "118.00");
+  assert.equal(at("GST"), "18.00");
+  assert.equal(at("Discount"), "50.00");
+  assert.equal(at("Date"), "2026-11-17");
+  assert.equal(at("College"), "JKLU");
+  assert.equal(at("Paid by"), "College");
+});
+
+test("college order cells: seats, and the invoice serial", () => {
+  const body = cells(toCsv([row({ seats: 100, seatsUsed: 40, invoiceNumber: "021126-124", partyName: "JKLU" })], invoiceCsvColumns("college", "orders")))[1];
+  const head = headOf("college", "orders");
+  assert.equal(body[head.indexOf("Students")], "100");
+  assert.equal(body[head.indexOf("Invoice number")], "021126-124");
 });

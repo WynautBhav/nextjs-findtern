@@ -5,9 +5,12 @@ import {
   displayInvoiceNumber,
   displayStatus,
   filterInvoiceRows,
+  hasInvoiceDoc,
   hasTaxInvoice,
   inDateRange,
+  INVOICE_KINDS,
   invoiceFilters,
+  paidByOf,
   promoCodeOptions,
   sortInvoiceRows,
   type AdminInvoiceRow,
@@ -113,4 +116,52 @@ test("no invoice number is shown for a payment that was not received, even if on
   for (const status of ["paid", "refunded", "partially_refunded"]) {
     assert.equal(displayInvoiceNumber(row({ status, invoiceNumber: "FT/2026-27/0009" }), "FT-INT"), "FT/2026-27/0009", status);
   }
+});
+
+test("Paid by: students map onto Self / College / Promo / Waived by Billing's cohort, unpaid has none", () => {
+  assert.equal(paidByOf("full"), "self");
+  assert.equal(paidByOf("college"), "college");
+  assert.equal(paidByOf("promo"), "promo");
+  assert.equal(paidByOf("waived"), "waived");
+  assert.equal(paidByOf("unpaid"), null);
+});
+
+test("Paid by filter keeps exactly one route, counts add up to the settled rows, and the college name is searchable", () => {
+  const rows = [
+    row({ id: "s1", paidBy: "self" }),
+    row({ id: "s2", paidBy: "self" }),
+    row({ id: "s3", paidBy: "self" }),
+    row({ id: "c1", paidBy: "college", collegeName: "JKLU" }),
+    row({ id: "c2", paidBy: "college", collegeName: "Poornima" }),
+    row({ id: "p1", paidBy: "promo", promoCode: "CAMPUS50" }),
+    row({ id: "w1", paidBy: "waived", amountMinor: 0 }),
+    row({ id: "u1", status: "created", paidBy: null }),
+  ];
+  const ids = (paidBy: string) => filterInvoiceRows(rows, invoiceFilters({ paidby: paidBy }), "FT-INT").map((r) => r.id);
+  assert.deepEqual(ids("self"), ["s1", "s2", "s3"]);
+  assert.deepEqual(ids("college"), ["c1", "c2"]);
+  assert.deepEqual(ids("promo"), ["p1"]);
+  assert.deepEqual(ids("waived"), ["w1"]);
+  assert.equal(ids("self").length + ids("college").length + ids("promo").length + ids("waived").length, rows.length - 1);
+  assert.equal(invoiceFilters({ paidby: "nonsense" }).paidBy, "");
+  assert.deepEqual(filterInvoiceRows(rows, invoiceFilters({ q: "poornima" }), "FT-INT").map((r) => r.id), ["c2"]);
+});
+
+test("status 'refunded' also keeps rows whose stored status already says refunded (college orders)", () => {
+  const rows = [row({ id: "a" }), row({ id: "b", status: "refunded" }), row({ id: "c", status: "partially_refunded" })];
+  assert.deepEqual(filterInvoiceRows(rows, invoiceFilters({ status: "refunded" }), "X").map((r) => r.id), ["b", "c"]);
+});
+
+test("a college order: its invoice is the seat batch's serial; no serial means no document and no made-up number", () => {
+  assert.equal(INVOICE_KINDS.college.party, "College");
+  const withSerial = row({ id: "o1", invoiceNumber: "021126-124", invoiceBatchId: "batch-1" });
+  const noSerial = row({ id: "o2", invoiceBatchId: null });
+  assert.equal(hasInvoiceDoc(withSerial), true);
+  assert.equal(displayInvoiceNumber(withSerial, "FT-COL"), "021126-124");
+  assert.equal(hasInvoiceDoc(noSerial), false);
+  assert.equal(displayInvoiceNumber(noSerial, "FT-COL"), null);
+  // A refunded college order keeps its invoice; an employer or intern row follows hasTaxInvoice.
+  assert.equal(hasInvoiceDoc(row({ status: "refunded", invoiceBatchId: "b" })), true);
+  assert.equal(hasInvoiceDoc(row({})), true);
+  assert.equal(hasInvoiceDoc(row({ status: "created" })), false);
 });

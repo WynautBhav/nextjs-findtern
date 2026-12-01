@@ -55,6 +55,7 @@ const ICONS: Record<string, typeof Search> = {
   "/admin/master-data": Table2,
   "/admin/orders": ShoppingBag,
   "/admin/intern-invoices": Receipt,
+  "/admin/employer-invoices": Receipt,
   "/admin/transactions": ArrowLeftRight,
   "/admin/promo-codes": Tag,
   "/admin/reports": BarChart3,
