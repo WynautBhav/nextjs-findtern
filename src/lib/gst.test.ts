@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { gstinStateError, placeOfSupply, splitGst, stateCodeFromPincode } from "./gst.ts";
+import { billingAddressProblem, frozenAddress, gstinStateError, placeOfSupply, splitGst, stateCodeFromPincode } from "./gst.ts";
 
 test("PIN codes resolve to GST state codes", () => {
   assert.equal(stateCodeFromPincode("302001"), "08"); // Jaipur
@@ -99,4 +99,23 @@ test("a GSTIN must agree with the chosen state", () => {
   assert.match(gstinStateError("27AAPFU0939F1ZV", "Rajasthan") ?? "", /27 \(Maharashtra\)/);
   assert.equal(gstinStateError("08AAPFU0939F1ZV", "Rajasthan"), null);
   assert.equal(gstinStateError("08AAPFU0939F1ZV", "Atlantis"), null);
+});
+
+test("an intern needs a state and a real PIN code before paying", () => {
+  assert.equal(billingAddressProblem({ state: "Rajasthan", pincode: "302001" }), null);
+  assert.match(billingAddressProblem({ state: "", pincode: "302001" }) ?? "", /state/i);
+  assert.match(billingAddressProblem({ state: "Rajasthan", pincode: "" }) ?? "", /PIN/);
+  assert.match(billingAddressProblem({ state: "Rajasthan", pincode: "3020" }) ?? "", /PIN/);
+  assert.match(billingAddressProblem({ state: "Rajasthan", pincode: "012345" }) ?? "", /PIN/);
+  assert.match(billingAddressProblem({ state: "  ", pincode: null }) ?? "", /state/i);
+  assert.equal(billingAddressProblem({ state: "Rajasthan", pincode: " 302001 " }), null);
+});
+
+test("the address frozen on a payment wins over the profile, which only fills old rows", () => {
+  const profile = { state: "Karnataka", pincode: "560001" };
+  assert.deepEqual(frozenAddress({ buyer: { state: "Rajasthan", pincode: "302001" } }, profile), { state: "Rajasthan", pincode: "302001" });
+  assert.deepEqual(frozenAddress({}, profile), profile);
+  assert.deepEqual(frozenAddress(null, profile), profile);
+  assert.deepEqual(frozenAddress({ buyer: "junk" }, profile), profile);
+  assert.deepEqual(frozenAddress({}, { state: null, pincode: null }), { state: "", pincode: "" });
 });

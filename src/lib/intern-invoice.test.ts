@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { adminInvoiceInput } from "./admin/invoice-print.ts";
-import { activationRaw, internInvoiceNumbered, internInvoiceRow, isOwnInvoice, ownInternInvoices, zeroValueInvoiceEligible, type InternPaymentRecord } from "./intern-invoice.ts";
+import { activationRaw, internFeeGst, internInvoiceNumbered, internInvoiceRow, isOwnInvoice, ownInternInvoices, zeroValueInvoiceEligible, type InternPaymentRecord } from "./intern-invoice.ts";
 import { taxInvoiceHtml, type InvoiceSeller } from "./invoice.ts";
 
 const seller: InvoiceSeller = { name: "Findtern", gstin: "29ABCDE1234F1Z5", address: "Bengaluru", email: "a@b.c" };
@@ -102,4 +102,38 @@ test("an ordinary full-discount code and every paid order still take a serial", 
   assert.equal(internInvoiceNumbered(0, {}, null), false);
   assert.equal(internInvoiceNumbered(249900, {}, null), true);
   assert.equal(internInvoiceNumbered(24900, activationRaw({ code: "IITX", collegeId: "col-1" }, 225000), "col-1"), true);
+});
+
+test("an old invoice keeps the state and PIN frozen at checkout when the profile changes later", () => {
+  // The test seller is in Karnataka (29): a Karnataka buyer pays CGST+SGST, anyone else IGST.
+  const frozen = rec({ raw: { buyer: { state: "Karnataka", pincode: "560001" } }, state: "Rajasthan", pinCode: "302001" });
+  const row = internInvoiceRow(frozen);
+  assert.deepEqual([row.buyer.state, row.buyer.pincode], ["Karnataka", "560001"]);
+  const html = taxInvoiceHtml(adminInvoiceInput(row, "intern", seller));
+  assert.match(html, /CGST 9%/);
+  assert.doesNotMatch(html, /IGST/);
+  // a row with nothing frozen reads the profile, as before
+  const old = internInvoiceRow(rec({ state: "Rajasthan", pinCode: "302001" }));
+  assert.deepEqual([old.buyer.state, old.buyer.pincode], ["Rajasthan", "302001"]);
+  assert.match(taxInvoiceHtml(adminInvoiceInput(old, "intern", seller)), /IGST 18%/);
+});
+
+test("the order raw carries the frozen address, with or without a promo", () => {
+  assert.deepEqual(activationRaw(null, 0, { state: "Goa", pincode: "403001" }), { buyer: { state: "Goa", pincode: "403001" } });
+  assert.deepEqual(activationRaw({ code: "X" }, 100, { state: "Goa", pincode: "403001" }), { promoCode: "X", discountMinor: 100, buyer: { state: "Goa", pincode: "403001" } });
+  assert.deepEqual(activationRaw(null, 0), {});
+});
+
+test("the payments export taxes each fee on the frozen address: Rajasthan 9+9, elsewhere IGST, nothing on file IGST and flagged", () => {
+  const g = (o: { raw?: Record<string, unknown>; state?: string | null; pinCode?: string | null; currency?: string }) =>
+    internFeeGst({ amountMinor: 249900, currency: "INR", raw: {}, state: null, pinCode: null, ...o });
+  const raj = g({ raw: { buyer: { state: "Rajasthan", pincode: "302001" } }, state: "Karnataka", pinCode: "560001" });
+  assert.deepEqual([raj.cgstMinor, raj.sgstMinor, raj.igstMinor, raj.addressMissing], [19060, 19060, 0, false]);
+  const kar = g({ state: "Karnataka", pinCode: "560001" });
+  assert.deepEqual([kar.cgstMinor, kar.sgstMinor, kar.igstMinor, kar.addressMissing], [0, 0, 38120, false]);
+  const none = g({});
+  assert.deepEqual([none.cgstMinor, none.sgstMinor, none.igstMinor, none.addressMissing], [0, 0, 38120, true]);
+  assert.equal(raj.cgstMinor + raj.sgstMinor + raj.igstMinor, 249900 - raj.baseMinor);
+  const usd = g({ currency: "USD" });
+  assert.deepEqual([usd.cgstMinor, usd.sgstMinor, usd.igstMinor, usd.addressMissing], [0, 0, 0, false]);
 });

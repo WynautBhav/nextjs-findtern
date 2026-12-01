@@ -5,7 +5,7 @@ import { PRICING_DEFAULTS } from "@/lib/pricing-config";
 import { getInternActivationFeeMinor } from "@/lib/platform-settings";
 import { classifyStudent, type StudentFacts } from "@/lib/admin/billing/cohorts";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
-import { paidByOf, type AdminInvoiceRow } from "@/lib/admin/invoice-rows";
+import { collegeRouteOf, paidByOf, type AdminInvoiceRow } from "@/lib/admin/invoice-rows";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 
 /**
@@ -50,6 +50,11 @@ export async function withFeeRoutes(rows: AdminInvoiceRow[]): Promise<AdminInvoi
       fullFeeInrMinor,
     };
     const cohort = classifyStudent(facts);
-    return { ...r, paidBy: paidByOf(cohort), collegeName: cohort === "college" && membership ? (collegeName.get(membership.collegeId) ?? null) : null };
+    return {
+      ...r,
+      paidBy: paidByOf(cohort),
+      collegeName: cohort === "college" && membership ? (collegeName.get(membership.collegeId) ?? null) : null,
+      collegeRoute: cohort === "college" ? collegeRouteOf(membership?.verifiedBy, payOf.get(r.partyId) ?? []) : null,
+    };
   });
 }

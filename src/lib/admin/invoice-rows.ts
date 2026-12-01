@@ -1,7 +1,8 @@
-import type { InvoiceBuyerProfile } from "../gst.ts";
+import { billingAddressProblem, type InvoiceBuyerProfile } from "../gst.ts";
 import type { InvoiceLine } from "../invoice.ts";
 import type { StudentCohort } from "./billing/cohorts.ts";
 import type { PaidState, PaymentChannel, PaymentKind } from "./payment-kind.ts";
+import { isMoneyReceived } from "./revenue.ts";
 
 /**
  * Employer orders and intern activation fees, as one row shape, plus the
@@ -65,6 +66,8 @@ export type AdminInvoiceRow = {
   paidBy?: PaidBy | null;
   /** Intern fees: the college that covered it, when `paidBy` is "college" and the student still belongs to one. */
   collegeName?: string | null;
+  /** Intern fees, `paidBy` "college": a college code (college_code / promo) or another route (TPO, drive code, roster, drive waiver). */
+  collegeRoute?: CollegeRoute | null;
   /**
    * College orders: the seat batch that holds the order's GST invoice serial, or null when there is none yet.
    * Absent on employer and intern rows.
@@ -84,6 +87,56 @@ export const PAID_BY_LABEL: Record<PaidBy, string> = { self: "Self", college: "C
 /** Billing's student cohort (cohorts.ts classifyStudent) read as "paid by": the rule lives there, this only renames it. */
 export function paidByOf(cohort: StudentCohort): PaidBy | null {
   return cohort === "full" ? "self" : cohort === "unpaid" ? null : cohort;
+}
+
+/** How a college-sourced student joined: with a college code, or by another route. */
+export type CollegeRoute = "code" | "other";
+
+/**
+ * Splits the College cohort. The live membership's `verified_by` says it (college_code and promo are codes; tpo, drive_code
+ * and roster are the other routes); with no live membership the payment rows do (a college code writes raw.collegePromo, a
+ * drive writes the college_drive waiver row). Anything else is "other".
+ */
+export function collegeRouteOf(verifiedBy: string | null | undefined, payments: readonly { gateway?: string | null; raw?: unknown }[]): CollegeRoute {
+  if (verifiedBy) return verifiedBy === "college_code" || verifiedBy === "promo" ? "code" : "other";
+  return payments.some((p) => (p.raw as { collegePromo?: unknown } | null | undefined)?.collegePromo === true) ? "code" : "other";
+}
+
+/**
+ * A paid rupee fee with no usable state or PIN to tax it on (frozen on the payment, else the profile): it was taxed as IGST
+ * and sits on the "Fix address" list. Dollar fees, free ones and unpaid rows have nothing to tax.
+ */
+export const addressMissing = (r: Pick<AdminInvoiceRow, "status" | "amountMinor" | "currency" | "buyer">): boolean =>
+  r.status === "paid" && r.amountMinor > 0 && r.currency === "INR" && billingAddressProblem(r.buyer) !== null;
+
+/** The fee segments of the Intern invoices summary, in the order shown. College splits in two where the data says how they joined. */
+export const FEE_SEGMENTS = ["self", "promo", "college_code", "college_other", "waived"] as const;
+export type FeeSegmentKey = (typeof FEE_SEGMENTS)[number];
+export const FEE_SEGMENT_LABEL: Record<FeeSegmentKey, string> = {
+  self: "Full",
+  promo: "Promo code",
+  college_code: "College code",
+  college_other: "Other college route (TPO / drive / roster)",
+  waived: "Waived",
+};
+
+/**
+ * Paid intern fees by segment: how many, and the money received in rupees and in dollars, never added together. A row marked
+ * paid elsewhere counts (it is a settled student) but its money is not received through this ledger, so it adds none. The
+ * segment is Billing's cohort (`paidBy`); every counted row is a paid one, so the parts add up to the paid rows that have a cohort.
+ */
+export function feeSegments(rows: readonly AdminInvoiceRow[]): { key: FeeSegmentKey; label: string; count: number; inrMinor: number; usdMinor: number }[] {
+  const out = FEE_SEGMENTS.map((key) => ({ key, label: FEE_SEGMENT_LABEL[key], count: 0, inrMinor: 0, usdMinor: 0 }));
+  for (const r of rows) {
+    if (!isPaidRow(r) || !r.paidBy) continue;
+    const key: FeeSegmentKey = r.paidBy === "self" ? "self" : r.paidBy === "college" ? (r.collegeRoute === "code" ? "college_code" : "college_other") : r.paidBy;
+    const seg = out.find((s) => s.key === key)!;
+    seg.count += 1;
+    if (r.flagOnly || !isMoneyReceived(r)) continue;
+    if (r.currency === "USD") seg.usdMinor += r.amountMinor;
+    else seg.inrMinor += r.amountMinor;
+  }
+  return out;
 }
 
 /** Money received. Settlement writes "paid" and nothing else (no legacy row says "captured"). */
@@ -132,6 +185,10 @@ export type InvoiceFilters = {
   code: string;
   /** "", or one of PAID_BY. */
   paidBy: string;
+  /** "", "code" or "other": which college route (with paidBy "college"). */
+  collegeRoute: string;
+  /** "", or "missing": a paid rupee fee with no state or PIN to tax it on. */
+  address: string;
   from: string;
   to: string;
 };
@@ -145,6 +202,8 @@ export function invoiceFilters(params: Record<string, string | undefined>): Invo
     promo: params.promo === "with" || params.promo === "without" ? params.promo : "",
     code: (params.code ?? "").trim(),
     paidBy: (PAID_BY as readonly string[]).includes(params.paidby ?? "") ? (params.paidby ?? "") : "",
+    collegeRoute: params.collegeroute === "code" || params.collegeroute === "other" ? params.collegeroute : "",
+    address: params.address === "missing" ? "missing" : "",
     from: date(params.from),
     to: date(params.to),
   };
@@ -190,6 +249,8 @@ export function filterInvoiceRows(rows: AdminInvoiceRow[], f: InvoiceFilters, in
     if (f.promo === "without" && promoApplied) return false;
     if (code && (r.promoCode ?? "").toLowerCase() !== code) return false;
     if (f.paidBy && r.paidBy !== f.paidBy) return false;
+    if (f.collegeRoute && (r.paidBy !== "college" || (r.collegeRoute ?? "other") !== f.collegeRoute)) return false;
+    if (f.address === "missing" && !addressMissing(r)) return false;
     return inDateRange(r.paidAt ?? r.createdAt, f.from, f.to);
   });
 }

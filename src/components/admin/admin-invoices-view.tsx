@@ -1,11 +1,17 @@
+import Link from "next/link";
+
 import { DataTable, IdentityCell, parseSort, type Column } from "@/components/admin/data-table";
 import { InvoiceCsvButton, InvoiceRowActions } from "@/components/admin/invoice-actions";
 import { DateRangeForm } from "@/components/admin/report-range";
+import { Panel } from "@/components/admin/panel";
 import { StatCard, StatGrid } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import {
+  addressMissing,
   displayInvoiceNumber,
   displayStatus,
+  feeSegments,
+  type FeeSegmentKey,
   filterInvoiceRows,
   gatewayLabel,
   INVOICE_KINDS,
@@ -20,7 +26,7 @@ import {
   type InvoiceLayout,
   type InvoiceSort,
 } from "@/lib/admin/invoice-rows";
-import { parsePageRequest } from "@/lib/admin/params";
+import { parsePageRequest, toQueryString } from "@/lib/admin/params";
 import { ledgerTotals } from "@/lib/admin/revenue";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 import { placeOfSupply, splitGst } from "@/lib/gst";
@@ -192,6 +198,7 @@ export function AdminInvoicesView({
           {isWaivedRow(r) ? <StatusBadge tone="success" label="Complimentary (full waiver)" /> : null}
           {r.needsReview ? <span title={r.reviewReasons?.join(". ")}><StatusBadge tone="danger" label="Needs review" /></span> : null}
           {r.flagOnly ? <StatusBadge tone="neutral" label="Marked paid" /> : null}
+          {kind === "intern" && addressMissing(r) ? <span title="No state or PIN on file: taxed as IGST. Ask the student to add them."><StatusBadge tone="warning" label="Address missing" /></span> : null}
         </span>
         {orders && kind !== "intern" && !isWaivedRow(r) && r.gateway ? <span className="text-xs text-text-subtle">{gatewayLabel(r.gateway)}</span> : null}
       </div>
@@ -309,10 +316,28 @@ export function AdminInvoicesView({
         ...(codes.length ? [{ key: "code", label: "Code", options: codes.map((c) => ({ value: c, label: c })) }] : []),
       ];
   const paidByFilter = { key: "paidby", label: "Paid by", options: PAID_BY.map((p) => ({ value: p, label: PAID_BY_LABEL[p] })) };
+  const internFilters = [
+    paidByFilter,
+    { key: "collegeroute", label: "College route", options: [{ value: "code", label: "College code" }, { value: "other", label: "Other route (TPO / drive / roster)" }] },
+    { key: "address", label: "Address", options: [{ value: "missing", label: "Missing: taxed as IGST" }] },
+  ];
   // Orders: currency, status, then the promo filters; the invoice tabs: status, promo, code, then what each adds.
   const filters = orders
     ? [...(college ? [] : [currencyFilter]), statusFilter, ...promoFilters]
-    : [statusFilter, ...promoFilters, ...(kind === "intern" ? [paidByFilter] : college ? [] : [currencyFilter])];
+    : [statusFilter, ...promoFilters, ...(kind === "intern" ? internFilters : college ? [] : [currencyFilter])];
+
+  // Intern fees: who covered each paid fee. Over every filter except status and the two that pick a segment, so a segment's
+  // count is the list its link opens (the same filters, plus Paid and that segment).
+  const segments = kind === "intern" ? feeSegments(filterInvoiceRows(rows, { ...invoiceFilters(params), status: "", paidBy: "", collegeRoute: "" }, k.invoicePrefix)) : [];
+  const SEGMENT_QUERY: Record<FeeSegmentKey, { paidby: string; collegeroute: string }> = {
+    self: { paidby: "self", collegeroute: "" },
+    promo: { paidby: "promo", collegeroute: "" },
+    college_code: { paidby: "college", collegeroute: "code" },
+    college_other: { paidby: "college", collegeroute: "other" },
+    waived: { paidby: "waived", collegeroute: "" },
+  };
+  const segmentMoney = (inrMinor: number, usdMinor: number) =>
+    [inrMinor > 0 || usdMinor === 0 ? inr(inrMinor) : "", usdMinor > 0 ? formatMoney(usdMinor, "USD", { zeroLabel: false }) : ""].filter(Boolean).join(" + ");
 
   const range = <DateRangeForm params={params} />;
   const placeholder = college
@@ -328,6 +353,26 @@ export function AdminInvoicesView({
   return (
     <div className="space-y-[var(--admin-gap)] lg:space-y-6">
       <StatGrid cols={tiles.length <= 3 ? 3 : tiles.length === 4 ? 4 : 6}>{tiles}</StatGrid>
+
+      {segments.length ? (
+        <Panel aria-labelledby="fee-segments">
+          <h2 id="fee-segments" className="text-sm font-medium text-text-subtle">Who covered the fee</h2>
+          <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-5">
+            {segments.map((s) => (
+              <li key={s.key} className="min-w-0">
+                <Link
+                  href={`${basePath}${toQueryString({ ...params, ...SEGMENT_QUERY[s.key], status: "paid", page: "" })}`}
+                  className="group block rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                >
+                  <span className="block text-[0.8125rem] leading-snug text-text-subtle group-hover:text-foreground">{s.label}</span>
+                  <span className="nums mt-1 block text-2xl font-semibold tracking-tight text-foreground">{formatNumber(s.count)}</span>
+                  <span className="nums block text-[0.8125rem] text-text-subtle">{segmentMoney(s.inrMinor, s.usdMinor)} received</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
 
       <DataTable
         basePath={basePath}

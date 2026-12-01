@@ -72,6 +72,7 @@ export function RefundsTable(props: { rows: RefundListRow[]; total: number; page
               <option value="">All reasons</option>
               <option value="drive_entitlement_after_payment">Drive seat after payment</option>
               <option value="interview_consumed">Interview already used</option>
+              <option value="guarantee_window">Guarantee window closed</option>
             </select>
           </FilterField>
           <FilterField className="max-sm:w-full">

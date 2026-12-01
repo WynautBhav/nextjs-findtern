@@ -175,6 +175,28 @@ export function placeOfSupply(buyer: Buyer): PlaceOfSupply {
   return code ? { kind: "india", stateCode: code, stateName: STATE_NAMES[code] } : { kind: "unknown" };
 }
 
+/**
+ * An intern pays GST by where they live, so the activation fee needs a state and a real PIN code first (owner, 1 Dec 2026).
+ * Null when the address is enough; otherwise the sentence to show. The PIN decides CGST+SGST vs IGST (placeOfSupply).
+ */
+export function billingAddressProblem(a: { state?: string | null; pincode?: string | null }): string | null {
+  if (!String(a.state ?? "").trim()) return "Add your state before paying: it sets the GST on your invoice.";
+  if (!/^[1-9]\d{5}$/.test(String(a.pincode ?? "").trim())) return "Add a 6-digit PIN code before paying: it sets the GST on your invoice.";
+  return null;
+}
+
+/**
+ * The address an intern invoice is taxed on: the state and PIN frozen on the payment at checkout (`raw.buyer`), so a later
+ * profile edit never rewrites an old invoice; the profile only fills rows that predate the freeze.
+ */
+export function frozenAddress(raw: unknown, profile: { state?: string | null; pincode?: string | null }): { state: string; pincode: string } {
+  const b = (raw as { buyer?: unknown } | null | undefined)?.buyer;
+  const buyer = b && typeof b === "object" ? (b as { state?: unknown; pincode?: unknown }) : null;
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  if (buyer && (text(buyer.state) || text(buyer.pincode))) return { state: text(buyer.state), pincode: text(buyer.pincode) };
+  return { state: text(profile.state), pincode: text(profile.pincode) };
+}
+
 export type GstSplit = {
   /** Taxable value, minor units. */
   baseMinor: number;

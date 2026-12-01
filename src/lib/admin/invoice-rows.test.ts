@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  addressMissing,
+  collegeRouteOf,
   displayInvoiceNumber,
+  feeSegments,
   displayStatus,
   filterInvoiceRows,
   hasInvoiceDoc,
@@ -164,4 +167,73 @@ test("a college order: its invoice is the seat batch's serial; no serial means n
   assert.equal(hasInvoiceDoc(row({ status: "refunded", invoiceBatchId: "b" })), true);
   assert.equal(hasInvoiceDoc(row({})), true);
   assert.equal(hasInvoiceDoc(row({ status: "created" })), false);
+});
+
+test("address missing: a paid rupee fee whose frozen or profile state or PIN is absent or invalid", () => {
+  const ok = { name: "A", state: "Rajasthan", pincode: "302001" };
+  assert.equal(addressMissing(row({ buyer: ok })), false);
+  assert.equal(addressMissing(row({ buyer: { name: "A", state: "Rajasthan" } })), true);
+  assert.equal(addressMissing(row({ buyer: { name: "A", pincode: "302001" } })), true);
+  assert.equal(addressMissing(row({ buyer: { name: "A", state: "Goa", pincode: "40300" } })), true);
+  // nothing to tax: unpaid, a free fee, a dollar fee
+  assert.equal(addressMissing(row({ buyer: { name: "A" }, status: "created" })), false);
+  assert.equal(addressMissing(row({ buyer: { name: "A" }, amountMinor: 0 })), false);
+  assert.equal(addressMissing(row({ buyer: { name: "A" }, currency: "USD" })), false);
+});
+
+test("the Address filter keeps exactly the rows addressMissing flags", () => {
+  const ok = { name: "A", state: "Rajasthan", pincode: "302001" };
+  const rows = [row({ id: "a", buyer: ok }), row({ id: "b", buyer: { name: "B" } }), row({ id: "c", buyer: { name: "C", state: "Goa" } }), row({ id: "d", buyer: ok })];
+  assert.deepEqual(filterInvoiceRows(rows, invoiceFilters({ address: "missing" }), "FT-INT").map((r) => r.id), ["b", "c"]);
+  assert.equal(invoiceFilters({ address: "x" }).address, "");
+  assert.equal(filterInvoiceRows(rows, none, "FT-INT").length, 4);
+});
+
+test("the college route splits into college code and other routes by how the student joined", () => {
+  assert.equal(collegeRouteOf("college_code", []), "code");
+  assert.equal(collegeRouteOf("promo", []), "code");
+  for (const r of ["tpo", "drive_code", "roster"]) assert.equal(collegeRouteOf(r, []), "other");
+  // no live membership: the payment rows say it (a college code writes raw.collegePromo, a drive writes the waiver gateway)
+  assert.equal(collegeRouteOf(null, [{ gateway: "free", raw: { collegePromo: true } }]), "code");
+  assert.equal(collegeRouteOf(null, [{ gateway: "college_drive", raw: {} }]), "other");
+  assert.equal(collegeRouteOf(null, []), "other");
+});
+
+test("the College route filter keeps one of the two, and together they are the College rows", () => {
+  const rows = [
+    row({ id: "c1", paidBy: "college", collegeRoute: "code" }),
+    row({ id: "c2", paidBy: "college", collegeRoute: "code" }),
+    row({ id: "c3", paidBy: "college", collegeRoute: "other" }),
+    row({ id: "s1", paidBy: "self" }),
+  ];
+  const ids = (v: string) => filterInvoiceRows(rows, invoiceFilters({ paidby: "college", collegeroute: v }), "FT-INT").map((r) => r.id);
+  assert.deepEqual(ids("code"), ["c1", "c2"]);
+  assert.deepEqual(ids("other"), ["c3"]);
+  assert.deepEqual(ids(""), ["c1", "c2", "c3"]);
+});
+
+test("fee segments: counts and money per segment, rupees and dollars apart, parts add up to the paid rows", () => {
+  const rows = [
+    row({ id: "f1", paidBy: "self", amountMinor: 249900 }),
+    row({ id: "f2", paidBy: "self", amountMinor: 249900 }),
+    row({ id: "f3", paidBy: "self", amountMinor: 3000, currency: "USD" }),
+    row({ id: "p1", paidBy: "promo", amountMinor: 124900 }),
+    row({ id: "p2", paidBy: "promo", amountMinor: 100000 }),
+    row({ id: "c1", paidBy: "college", collegeRoute: "code", amountMinor: 0, gateway: "free" }),
+    row({ id: "c2", paidBy: "college", collegeRoute: "other", amountMinor: 0, gateway: "college_drive" }),
+    row({ id: "c3", paidBy: "college", collegeRoute: "other", amountMinor: 0, gateway: "free" }),
+    row({ id: "w1", paidBy: "waived", amountMinor: 0, gateway: "promo_full_waiver" }),
+    row({ id: "m1", paidBy: "self", amountMinor: 249900, flagOnly: true }),
+    row({ id: "u1", status: "created", paidBy: null, amountMinor: 249900 }),
+    row({ id: "x1", status: "failed", paidBy: "self", amountMinor: 249900 }),
+  ];
+  const segs = Object.fromEntries(feeSegments(rows).map((s) => [s.key, s]));
+  assert.deepEqual([segs.self.count, segs.self.inrMinor, segs.self.usdMinor], [4, 499800, 3000]); // the marked-paid row counts, its money does not
+  assert.deepEqual([segs.promo.count, segs.promo.inrMinor], [2, 224900]);
+  assert.deepEqual([segs.college_code.count, segs.college_code.inrMinor], [1, 0]);
+  assert.deepEqual([segs.college_other.count, segs.college_other.inrMinor], [2, 0]);
+  assert.deepEqual([segs.waived.count, segs.waived.inrMinor], [1, 0]);
+  const total = feeSegments(rows).reduce((n, s) => n + s.count, 0);
+  assert.equal(total, rows.filter((r) => r.status === "paid" && r.paidBy).length);
+  assert.equal(feeSegments(rows).map((s) => s.key).join(), "self,promo,college_code,college_other,waived");
 });
