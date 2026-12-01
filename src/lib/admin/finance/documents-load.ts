@@ -9,11 +9,16 @@ import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { parseOffer } from "@/lib/offer";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
 import { manualInvoiceFacts } from "@/lib/payroll-invoice-view";
+import { listManualInvoices, loadManualInvoiceHtml } from "@/lib/manual-invoice-db";
+import { listCreditNotes } from "@/lib/credit-notes/credit-notes-list";
+import { loadCreditNotePrint } from "@/lib/credit-notes/credit-note-print";
+import { creditNoteHtml } from "@/lib/invoice";
 
 import {
   adviceDocRow,
   collectDocuments,
   collegeDocRow,
+  documentHref,
   employerDocRow,
   internDocRow,
   manualDocRow,
@@ -44,9 +49,28 @@ const manualSource: DocumentSource = {
       .select({ p: P, company: schema.employers.companyName })
       .from(P)
       .leftJoin(schema.employers, eq(schema.employers.id, P.employerId))
-      .where(sql`${P.raw}->>'kind' = ${MANUAL_INVOICE_KIND}`)
+      .where(sql`${P.raw}->>'kind' = ${MANUAL_INVOICE_KIND} AND coalesce(${P.raw}->>'invoiceType', 'payroll') = 'payroll'`)
       .orderBy(desc(P.createdAt));
-    return compact(rows.map(({ p, company }) => manualDocRow(p, company || "Unknown employer")));
+    // Payroll invoices keep their own row (USD, pass-through); every other hand-made employer invoice comes from the
+    // manual-invoice engine in its own currency. A college's hand-made invoice is a seat batch, already listed with the
+    // college tax invoices.
+    const others = (await listManualInvoices({ limit: 500 })).filter((r) => r.type !== "payroll" && r.party.kind === "employer" && r.invoiceNumber);
+    return [
+      ...compact(rows.map(({ p, company }) => manualDocRow(p, company || "Unknown employer"))),
+      ...others.map((r): DocumentRow => ({
+        kind: "manual",
+        party: "employer",
+        partyName: r.party.name,
+        number: r.invoiceNumber!,
+        date: (r.paidAt ?? r.issuedAt)?.toISOString() ?? null,
+        currency: r.currency === "USD" ? "USD" : "INR",
+        amountMinor: r.amountMinor,
+        gst: { totalMinor: r.amountMinor, ...r.gst },
+        status: r.status,
+        id: r.id,
+        href: documentHref("manual", r.id, "employer"),
+      })),
+    ];
   },
   async render(id) {
     const db = getDb();
@@ -59,6 +83,11 @@ const manualSource: DocumentSource = {
       .where(and(eq(P.id, id), sql`${P.raw}->>'kind' = ${MANUAL_INVOICE_KIND}`))
       .limit(1);
     const proposalId = row ? manualInvoiceFacts(row.p.raw)?.proposalId : null;
+    if (row && !proposalId) {
+      // Not payroll: the manual-invoice engine's own renderer (the same one the buyer's copy uses).
+      const doc = await loadManualInvoiceHtml(id);
+      return doc && row.p.invoiceNumber ? { ...doc, number: row.p.invoiceNumber } : null;
+    }
     if (!row || !proposalId) return null;
     const [hire] = await db
       .select({ proposal: schema.proposals, first: schema.users.firstName, last: schema.users.lastName, projectName: schema.projects.projectName })
@@ -97,7 +126,34 @@ const adviceSource: DocumentSource = {
  * `DocumentRow`s of kind "credit-note" / "voucher", and a render that returns the customer's own HTML). Until then the
  * filter offers them and they simply have no rows.
  */
-const optionalSources: DocumentSource[] = [];
+const PARTY_OF = { employer: "employer", intern: "candidate", college: "college" } as const;
+
+/** GST credit notes (own CN- series): listed from listCreditNotes, rendered by creditNoteHtml like the buyer's copy. */
+const creditNoteSource: DocumentSource = {
+  kind: "credit-note",
+  async list() {
+    const { rows } = await listCreditNotes({ limit: 500 });
+    return rows.map((n): DocumentRow => ({
+      kind: "credit-note",
+      party: PARTY_OF[n.partyType],
+      partyName: n.partyName ?? "Unknown",
+      number: n.number,
+      date: n.createdAt,
+      currency: n.currency === "USD" ? "USD" : "INR",
+      amountMinor: n.amountMinor,
+      gst: { baseMinor: n.baseMinor, cgstMinor: n.cgstMinor, sgstMinor: n.sgstMinor, igstMinor: n.igstMinor, totalMinor: n.amountMinor, mode: n.currency === "USD" ? "export" : n.igstMinor > 0 ? "inter" : "intra" },
+      status: n.status,
+      id: n.id,
+      href: documentHref("credit-note", n.id, PARTY_OF[n.partyType]),
+    }));
+  },
+  async render(id) {
+    const found = await loadCreditNotePrint(id);
+    return found ? { html: creditNoteHtml(found.input), fileName: `credit-note-${found.note.number}.html`, number: found.note.number } : null;
+  },
+};
+
+const optionalSources: DocumentSource[] = [creditNoteSource];
 
 export const financeDocumentSources = (): DocumentSource[] => [
   taxInvoiceSource("employer", "employer", async () => compact((await loadOrders()).rows.map(employerDocRow))),
