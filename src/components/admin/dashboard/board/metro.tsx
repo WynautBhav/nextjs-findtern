@@ -91,14 +91,14 @@ function Ring({ s, theme, small = false }: { s: Pick<Station, "label" | "reached
 }
 
 /** The line between two stations (ring centre to ring centre, under the rings), people flowing along it, the rate. */
-function Segment({ from, to, theme }: { from: Station; to: Station; theme: Theme }) {
+function Segment({ from, to, theme, narrow }: { from: Station; to: Station; theme: Theme; narrow?: boolean }) {
   const t = T[theme];
   const conv = from.reached > 0 ? Math.round((to.reached / from.reached) * 100) : null;
   const drop = from.reached - to.reached;
   // More travellers where more people get through; none on a dead segment.
   const flow = to.reached === 0 ? 0 : Math.max(1, Math.min(4, Math.round(((conv ?? 0) / 100) * 4)));
   return (
-    <div className="relative min-h-12 md:h-8 md:min-w-12 md:flex-1">
+    <div className={cn("relative min-h-12 md:h-8 md:flex-1", narrow ? "md:min-w-9" : "md:min-w-12")}>
       <span
         aria-hidden
         className="absolute max-md:-bottom-2 max-md:-top-2 max-md:left-[1.75rem] max-md:w-2 max-md:-translate-x-1/2 md:-left-14 md:-right-14 md:bottom-0 md:h-2 md:translate-y-1/2 rounded-full"
@@ -132,7 +132,7 @@ function StationCell({ s, theme, last, narrow }: { s: Station; theme: Theme; las
     <div className={cn("relative flex shrink-0 items-start gap-3 md:flex-col md:items-center md:gap-2", narrow ? "md:w-[6.5rem]" : "md:w-32")}>
       {!last || s.branch?.length ? <span aria-hidden className="absolute bottom-0 left-[1.75rem] top-8 w-2 -translate-x-1/2 rounded-full md:hidden" style={{ background: t.line }} /> : null}
       <Ring s={s} theme={theme} />
-      <div className="min-w-0 pt-1.5 md:pt-0 md:text-center">
+      <div className="min-w-0 pt-1.5 md:w-full md:pt-0 md:text-center">
         <div className={cn("text-sm font-medium leading-tight", t.label)}>{s.label}</div>
         {caption ? <div className={cn("mt-0.5 text-xs tabular-nums", s.waiting ? t.wait : t.sub)}>{caption}</div> : null}
         {s.faces?.length && s.waiting ? (
@@ -169,7 +169,7 @@ export function Metro({ stations, theme = "day", className, narrow }: { stations
     <div className={cn("flex flex-col [--board-flow-anim:board-flow-y] md:flex-row md:items-start md:[--board-flow-anim:board-flow-x]", className)}>
       {stations.map((s, i) => (
         <div key={s.key} className="contents">
-          {i > 0 ? <Segment from={stations[i - 1]} to={s} theme={theme} /> : null}
+          {i > 0 ? <Segment from={stations[i - 1]} to={s} theme={theme} narrow={narrow} /> : null}
           <StationCell s={s} theme={theme} last={i === stations.length - 1} narrow={narrow} />
         </div>
       ))}

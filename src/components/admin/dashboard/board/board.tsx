@@ -459,7 +459,7 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
           </div>
         ) : (
           // A tree: the main line, then a branch drops from AI interviewed into the two sub-lines side by side.
-          <div className="md:min-w-[54rem] md:pl-2">
+          <div className="md:min-w-[52rem] md:px-5">
             <Metro stations={stations} theme="night" narrow />
             <div className="relative mt-6 grid gap-x-6 gap-y-8 md:mt-0 md:grid-cols-2 md:pt-16">
               {/* The branch (desktop): down from AI interviewed's ring, across, and down into each sub-line's first ring. */}
