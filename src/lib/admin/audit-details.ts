@@ -202,7 +202,7 @@ export function exportNoun(action: string, meta: Record<string, unknown>): strin
   if (action === "export.project_offers") return "a project's offers";
   if (action === "export.intern_offers") return "a candidate's offers";
   if (action === "export.cgpa") return "CGPA checks";
-  if (action === "export.payments") return "employer payments";
+  if (action === "export.payments") return meta.ledger === "transactions" ? "transactions" : "employer payments";
   // Older payout exports went through the candidates export and were logged as such; the type in the filters says which.
   const f = isRecord(meta.filters) ? meta.filters : {};
   const asked = [f.type, f.entity, f.kind].find((v): v is string => typeof v === "string" && v in FILTER_NOUNS);
@@ -344,7 +344,7 @@ export function describeTarget(
     if (action === "export.meetings") return { name: "Meetings", href: "/admin/proposal-tracker?view=meetings" };
     if (action === "export.proposals") return { name: "Offers", href: "/admin/proposal-tracker" };
     if (action === "export.cgpa") return { name: "CGPA checks", href: "/admin/cgpa-verifications" };
-    if (action === "export.payments") return { name: "Employer payments", href: "/admin/orders" };
+    if (action === "export.payments") return m.ledger === "transactions" ? { name: "Transactions", href: "/admin/transactions" } : { name: "Employer payments", href: "/admin/orders" };
   }
   if (type === "payout") {
     const internId = str("internId");
