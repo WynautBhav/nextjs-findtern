@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { cache, Suspense } from "react";
+import { Suspense } from "react";
 import Link from "next/link";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 
 import { DataTable, IdentityCell, parseSort, type Column } from "@/components/admin/data-table";
 import { AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel";
@@ -11,7 +11,7 @@ import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { ButtonLink } from "@/components/ui/button";
 import { DateRangeForm } from "@/components/admin/date-range-form";
 import { PayoutRunDesk } from "@/components/admin/payouts/payout-run-desk";
-import { StatCard, StatGrid } from "@/components/admin/stat-card";
+import { StatCard } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { HeatGuide } from "@/components/admin/heat/heat-guide";
 import { HeatMark } from "@/components/admin/heat/heat-mark";
@@ -27,6 +27,7 @@ import {
   heatDues,
   loadPayouts,
   loadPayoutsWithHeat,
+  loadCollegePayouts,
   loadPlacementDues,
   PAYOUT_LIST_SORTS,
   payoutSourceLabel,
@@ -34,6 +35,8 @@ import {
   type HeatedDueRow,
   type HeatedPayoutRow,
 } from "@/lib/admin/payout-list";
+import { COLLEGE_PAYOUT_STATUS_FILTERS, collegePayoutStatusLabel, collegePayoutTotals, filterCollegePayouts, type CollegePayoutRow } from "@/lib/admin/college-payouts";
+import { ledgerTiles } from "@/lib/admin/payout-tiles";
 import { buildPayoutRun, istDayKey, type PayoutRun } from "@/lib/admin/payout-run";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -41,12 +44,10 @@ import { getSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { allows } from "@/lib/admin/permissions";
 
-export const metadata: Metadata = { title: "Intern payouts" };
+export const metadata: Metadata = { title: "Payouts" };
 
 const BASE = "/admin/payouts";
 
-/** One read of the placement dues per request: the run desk and the dues tab share it. */
-const loadDuesOnce = cache(loadPlacementDues);
 const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: "₹0" });
 
 /** The Heat filter, the same on both tabs. */
@@ -78,57 +79,89 @@ function heatColumn<T extends { heat: Heat | null }>(idOf: (r: T) => string): Co
   return { header: "Heat", sort: "heat", firstDir: "desc", className: "whitespace-nowrap", cell: (r) => <HeatCell heat={r.heat} id={idOf(r)} /> };
 }
 
+
+const TABS = ["payouts", "dues", "college", "run"] as const;
+
+/** A row of KPI tiles: two across on a phone (an odd last tile fills its row), one row from xl. */
+function TileRow({ cols, children }: { cols: 3 | 5; children: React.ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-2 gap-[var(--admin-gap)] max-sm:[&>*:last-child:nth-child(odd)]:col-span-2",
+        cols === 5 ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-3",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+const linkClass = "rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const dash = <span className="text-text-subtle">-</span>;
+
 /**
- * Money out to interns.
+ * Money out: three lists, as the legacy Payouts and Dues page had them (admin-payouts.tsx), plus the run desk.
  *
- * Two views over the same money: every payout row (the ledger staff settle
- * against the bank statement), and every hired placement with what is still
- * owed on it - which is where new payouts start, on the candidate's page,
- * because a payout is always one month of one placement (ADP-29).
+ *  - Intern payouts: every payout row, the ledger staff settle against the bank statement.
+ *  - Employer dues: every hired placement with what is still owed on it, which is where new payouts start,
+ *    on the candidate's page (a payout is always one month of one placement, ADP-29).
+ *  - College payouts: colleges withdrawing their placement incentives.
+ *  - Run desk: today's payout run.
  */
 export default async function AdminPayouts({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
-  const tab = params.tab === "dues" ? "dues" : "payouts";
+  const tab = (TABS as readonly string[]).includes(params.tab ?? "") ? (params.tab as (typeof TABS)[number]) : "payouts";
 
   return (
     <div className="space-y-6">
       <AdminPageHeader
         title="Payouts"
-        subtitle="Stipend money going out to interns: settle each payout against the bank statement, and see what is still owed on every placement."
+        subtitle="Money going out to interns and colleges, and what is still owed on every placement."
         action={
-          <ButtonLink href="/admin/transactions?view=payouts" variant="outline" size="sm" className={ADMIN_PILL_SECONDARY}>
-            Transactions
-          </ButtonLink>
+          <>
+            <ButtonLink href={`${BASE}${toQueryString(params)}`} variant="outline" size="sm" className={ADMIN_PILL_SECONDARY}>
+              <RefreshCw className="size-4" aria-hidden />
+              Refresh
+            </ButtonLink>
+            <ButtonLink href="/admin/transactions?view=payouts" variant="outline" size="sm" className={ADMIN_PILL_SECONDARY}>
+              Transactions
+            </ButtonLink>
+          </>
         }
       />
-
-      <Suspense fallback={<RunDeskSkeleton />}>
-        <RunDesk />
-      </Suspense>
 
       <AdminTabs
         label="Payout views"
         active={tab}
         items={[
-          { key: "payouts", label: "Payouts", href: `${BASE}?tab=payouts` },
-          { key: "dues", label: "Dues by placement", href: `${BASE}?tab=dues` },
+          { key: "payouts", label: "Intern payouts", href: `${BASE}?tab=payouts` },
+          { key: "dues", label: "Employer dues", href: `${BASE}?tab=dues` },
+          { key: "college", label: "College payouts", href: `${BASE}?tab=college` },
+          { key: "run", label: "Run desk", href: `${BASE}?tab=run` },
         ]}
       />
 
-      {tab === "payouts" ? <PayoutsView params={params} /> : <DuesView params={params} />}
+      {tab === "payouts" ? <PayoutsView params={params} /> : null}
+      {tab === "dues" ? <DuesView params={params} /> : null}
+      {tab === "college" ? <CollegeView params={params} /> : null}
+      {tab === "run" ? (
+        <Suspense fallback={<RunDeskSkeleton />}>
+          <RunDesk />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
 
-/** The payout run desk above both tabs. A failed read hides the figures, never the lists. */
+/** The payout run desk. A failed read hides the figures, never the tabs. */
 async function RunDesk() {
   const now = new Date();
   let run: PayoutRun | null = null;
   try {
-    // Paid-out comes from the ledger (same source as the "All payouts" strip, stipends only),
+    // Paid-out comes from the ledger (same source as the Intern payouts tiles, stipends only),
     // not from per-placement links, which most paid payouts do not carry.
     const [dues, ledger] = await Promise.all([
-      loadDuesOnce(),
+      loadPlacementDues(),
       loadPayouts({}, { offset: 0, limit: 1, sort: "scheduled", dir: "desc" }),
     ]);
     run = buildPayoutRun(dues, istDayKey(now), ledger.paidMinor);
@@ -150,7 +183,7 @@ function RunDeskSkeleton() {
   );
 }
 
-/* ── Payouts ledger ─────────────────────────────────────────────────── */
+/* ── Intern payouts ─────────────────────────────────────────────────── */
 
 async function PayoutsView({ params }: { params: Record<string, string> }) {
   const canPay = allows((await getSession())?.permissions, ["transactions:write"]);
@@ -173,39 +206,38 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
   const pages = Math.max(1, Math.ceil(data.total / req.perPage));
   const exportParams = Object.fromEntries(Object.entries(params).filter(([k]) => !["tab", "page", "per"].includes(k)));
   const filtered = Boolean(params.q || params.status || params.currency || params.from || params.to || parseHeatBand(params.heat));
+  // The tiles ignore the heat filter, as before: they count the whole filtered ledger.
+  const tiles = ledgerTiles({ ...data, total: data.allTotal });
 
-  // Six columns, so the action (record the bank reference: the screen's job)
-  // is always on screen at 1440. Company and project, the INR value of a USD
-  // payout and the source ride as second lines instead of their own columns,
-  // and "Not linked" is simply absent (critique P0, QA-103).
+  // Legacy column order (Intern, Employer, Source, Amount, INR Value, Status, Method, Reference, Paid At,
+  // Created), then Heat and the action. The project, the payout kind, the ops note and the due date ride as
+  // second lines in the cell they belong to.
   const columns: Column<HeatedPayoutRow>[] = [
     {
       header: "Intern",
       cell: (r) => (
-        <IdentityCell
-          name={r.internName || "Candidate"}
-          id={r.internId}
-          href={`/admin/interns/${r.internId}`}
-          className="max-w-72"
-          sub={
-            r.companyName ? (
-              <>
-                {r.employerId ? (
-                  <Link href={`/admin/companies/${r.employerId}`} className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                    {r.companyName}
-                  </Link>
-                ) : (
-                  r.companyName
-                )}
-                {r.projectName ? ` · ${r.projectName}` : ""}
-              </>
-            ) : (
-              r.internEmail
-            )
-          }
-        />
+        <IdentityCell name={r.internName || "Candidate"} id={r.internId} href={`/admin/interns/${r.internId}`} className="max-w-56" sub={r.internEmail} />
       ),
     },
+    {
+      header: "Employer",
+      cell: (r) =>
+        r.companyName ? (
+          <span className="block max-w-48">
+            {r.employerId ? (
+              <Link href={`/admin/companies/${r.employerId}`} className={linkClass}>
+                {r.companyName}
+              </Link>
+            ) : (
+              r.companyName
+            )}
+            {r.projectName ? <span className="block truncate text-xs text-text-subtle">{r.projectName}</span> : null}
+          </span>
+        ) : (
+          dash
+        ),
+    },
+    { header: "Source", className: "whitespace-nowrap", cell: (r) => payoutSourceLabel(r.source) },
     {
       header: "Amount",
       sort: "amount",
@@ -214,77 +246,74 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
       cell: (r) => (
         <>
           <span className="font-semibold text-foreground">{formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: "₹0" })}</span>
-          {r.currency === "USD" ? <span className="block text-xs font-normal text-text-subtle">{inr(r.inrMinor)}</span> : null}
           <span className={cn("block text-xs", r.kind === "completion_bonus" ? "font-semibold text-foreground" : "font-normal text-text-subtle")}>{payoutKindLabel(r.kind)}</span>
         </>
       ),
     },
+    { header: "INR value", numeric: true, className: "whitespace-nowrap", cell: (r) => inr(r.inrMinor) },
     {
       header: "Status",
       cell: (r) => (
         <span className="flex flex-col items-start gap-1 max-lg:items-end">
           <StatusBadge status={r.status} />
-          <span className="text-xs text-text-subtle" title={r.opsNote ?? undefined}>
-            {payoutSourceLabel(r.source)}
-            {r.opsNote ? ` · ${r.opsNote}` : ""}
-          </span>
           {r.fundedByWaiver ? <StatusBadge tone="neutral" label="Funded by promo waiver" /> : null}
         </span>
       ),
     },
-    heatColumn<HeatedPayoutRow>((r) => r.id),
+    { header: "Method", className: "capitalize", cell: (r) => r.method || "bank" },
     {
       header: "Reference",
       className: "nums",
-      cell: (r) => (r.referenceId ? <span className="break-all">{r.referenceId}</span> : <span className="text-text-subtle">–</span>),
+      cell: (r) => (
+        <>
+          {r.referenceId ? <span className="break-all">{r.referenceId}</span> : dash}
+          {r.opsNote ? <span className="block max-w-48 truncate text-xs text-text-subtle" title={r.opsNote}>{r.opsNote}</span> : null}
+        </>
+      ),
     },
     {
-      header: "Date",
+      header: "Paid at",
       sort: "paid",
       className: "nums whitespace-nowrap",
-      cell: (r) =>
-        r.paidAt ? (
-          <>Paid {formatDate(r.paidAt)}</>
-        ) : r.scheduledFor ? (
-          <>Due {formatDate(r.scheduledFor)}</>
-        ) : (
-          <span className="text-text-subtle">Added {r.createdAt ? formatDate(r.createdAt) : "–"}</span>
-        ),
+      cell: (r) => (r.paidAt ? formatDate(r.paidAt) : dash),
     },
     {
+      header: "Created",
+      sort: "created",
+      className: "nums whitespace-nowrap",
+      cell: (r) => (
+        <>
+          {r.createdAt ? formatDate(r.createdAt) : "-"}
+          {r.scheduledFor && !r.paidAt ? <span className="block text-xs text-text-subtle">Due {formatDate(r.scheduledFor)}</span> : null}
+        </>
+      ),
+    },
+    heatColumn<HeatedPayoutRow>((r) => r.id),
+    {
       header: <span className="sr-only">Action</span>,
-      cell: (r) => (canPay ? <PayoutEditor payoutId={r.id} status={r.status} initialReference={r.referenceId} initialNote={r.opsNote} /> : <span className="text-text-subtle">-</span>),
+      cell: (r) => (canPay ? <PayoutEditor payoutId={r.id} status={r.status} initialReference={r.referenceId} initialNote={r.opsNote} /> : dash),
     },
   ];
 
   return (
     <>
-      <h2 className="text-lg font-semibold text-foreground">All payouts</h2>
-      <dl className="grid grid-cols-3 divide-x divide-[color:var(--admin-rule)] rounded-[var(--radius-admin-card)] border border-[color:var(--admin-panel-edge)] bg-[color:var(--admin-panel)] shadow-[var(--admin-shadow)]">
-        <LedgerFigure
-          label="Paid out"
-          value={inr(data.paidMinor)}
-          hint={
-            data.bonusPaidMinor > 0
-              ? `Stipends only. Completion bonuses paid: ${inr(data.bonusPaidMinor)}`
-              : filtered
-                ? "Matching the filters"
-                : "USD at ₹100/$"
-          }
+      <h2 className="sr-only">Intern payouts</h2>
+      <TileRow cols={5}>
+        <StatCard
+          label="Paid"
+          value={inr(tiles.paidMinor)}
+          hint={data.bonusPaidMinor > 0 ? `${tiles.paidCount.toLocaleString("en-IN")} transactions, ${inr(data.bonusPaidMinor)} of it bonuses` : `${tiles.paidCount.toLocaleString("en-IN")} transactions`}
         />
-        <LedgerFigure
-          label="Waiting to be paid"
-          value={inr(data.pendingMinor)}
-          hint={`${data.pendingCount.toLocaleString("en-IN")} pending`}
-          warn={data.pendingCount > 0}
-        />
-        <LedgerFigure
+        <StatCard featured label="Pending" value={inr(tiles.pendingMinor)} hint={`${tiles.pendingCount.toLocaleString("en-IN")} transactions`} />
+        <StatCard label="Total INR" value={inr(tiles.totalMinor)} hint="Paid plus pending, USD at ₹100/$" />
+        <StatCard label="Total records" value={tiles.total.toLocaleString("en-IN")} hint={filtered ? "Matching the filters" : "All statuses"} />
+        <StatCard
           label="Failed transfers"
-          value={data.failedCount.toLocaleString("en-IN")}
-          hint={data.failedCount > 0 ? "Retry from Dues by placement" : "None"}
-          warn={data.failedCount > 0}
+          value={tiles.failedCount.toLocaleString("en-IN")}
+          hint={tiles.failedCount > 0 ? "Retry from Employer dues" : "None"}
+          tone={tiles.failedCount > 0 ? "warning" : "neutral"}
         />
-      </dl>
+      </TileRow>
 
       <HeatGuide guide={PAYOUT_HEAT_GUIDE} />
 
@@ -299,14 +328,15 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
         columns={columns}
         noun="payouts"
         caption="Intern payouts"
-        searchPlaceholder="Intern, email, reference, company or project"
+        density="compact"
+        searchPlaceholder="Intern, employer or reference"
         filters={[
           {
             key: "status",
             label: "Status",
             options: [
-              { value: "pending", label: "Pending" },
               { value: "paid", label: "Paid" },
+              { value: "pending", label: "Pending" },
               { value: "failed", label: "Failed" },
             ],
           },
@@ -320,15 +350,15 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
           },
           HEAT_FILTER,
         ]}
-        extraControls={<DateRange params={params} />}
+        extraControls={<DateRangeForm params={params} fromLabel="Created from" />}
         exportHref={`/api/admin/payouts/export${toQueryString({ ...exportParams, view: "payouts" })}`}
         empty={
           filtered
-            ? { title: "No payouts match", body: "Nothing matches these filters. Clear the search or widen the dates." , action: { href: `${BASE}?tab=payouts`, label: "Clear filters" } }
+            ? { title: "No payouts match", body: "Nothing matches these filters. Clear the search or widen the dates.", action: { href: `${BASE}?tab=payouts`, label: "Clear filters" } }
             : {
                 title: "No payouts yet",
-                body: "Payouts are created from a hired placement's dues on the candidate's page. Open Dues by placement to see who is owed.",
-                action: { href: `${BASE}?tab=dues`, label: "See dues by placement" },
+                body: "Payouts are created from a hired placement's dues on the candidate's page. Open Employer dues to see who is owed.",
+                action: { href: `${BASE}?tab=dues`, label: "See employer dues" },
               }
         }
       />
@@ -336,23 +366,7 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
   );
 }
 
-/** One figure in the ledger strip; amber only when something is waiting or failed. */
-function LedgerFigure({ label, value, hint, warn = false }: { label: string; value: string; hint: string; warn?: boolean }) {
-  return (
-    <div className="min-w-0 px-3 py-3 sm:px-5 sm:py-4">
-      <dt className="text-xs font-medium text-text-subtle sm:text-sm">{label}</dt>
-      <dd className="nums mt-1 truncate text-lg font-semibold leading-none tracking-[-0.02em] text-foreground sm:text-2xl">{value}</dd>
-      <dd className={warn ? "mt-1.5 text-xs leading-4 text-warning" : "mt-1.5 text-xs leading-4 text-text-subtle"}>{hint}</dd>
-    </div>
-  );
-}
-
-/** Created-date range (DD/MM/YYYY, applies itself). */
-function DateRange({ params }: { params: Record<string, string> }) {
-  return <DateRangeForm params={params} fromLabel="Created from" />;
-}
-
-/* ── Dues by placement ──────────────────────────────────────────────── */
+/* ── Employer dues ──────────────────────────────────────────────────── */
 
 async function DuesView({ params }: { params: Record<string, string> }) {
   const req = parsePageRequest(params);
@@ -360,7 +374,7 @@ async function DuesView({ params }: { params: Record<string, string> }) {
 
   let all: Awaited<ReturnType<typeof loadPlacementDues>>;
   try {
-    all = await loadDuesOnce();
+    all = await loadPlacementDues();
   } catch (e) {
     console.error("[admin/payouts dues]", e);
     return (
@@ -371,7 +385,7 @@ async function DuesView({ params }: { params: Record<string, string> }) {
   }
 
   const rows = filterDues(all, filter, params.q ?? "");
-  // The cards count the placements before the heat filter; the table shows the heat filter and order.
+  // The tiles count the placements before the heat filter; the table shows the heat filter and order.
   const totals = duesTotals(rows);
   const band = parseHeatBand(params.heat);
   const sort = parseSort(params, DUE_SORTS, { key: "heat", dir: "desc" });
@@ -392,62 +406,54 @@ async function DuesView({ params }: { params: Record<string, string> }) {
   const filtered = Boolean(params.q || params.due || band);
   const exportParams = Object.fromEntries(Object.entries(params).filter(([k]) => ["q", "due", "heat", "sort", "dir"].includes(k)));
 
-  // Five columns (ten ran 220px past 1440): who and where, the stipend and
-  // months paid, what is still due against the total.
+  // Legacy column order (Intern, Employer, Project, Start Date, Months, Currency, Monthly, Total, Paid, Due,
+  // Next Payment), then Heat and the new Employer paid column. Amounts are the intern's stipend in INR.
   const columns: Column<HeatedDueRow>[] = [
     {
-      header: "Placement",
-      cell: (d) => (
-        <IdentityCell
-          name={d.internName}
-          id={d.internId}
-          href={`/admin/interns/${d.internId}?tab=payments`}
-          className="max-w-72"
-          sub={
-            <>
-              <span className="block truncate">
-                <Link href={`/admin/companies/${d.employerId}`} className="rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                  {d.companyName}
-                </Link>
-                {d.projectName ? ` · ${d.projectName}` : ""}
-              </span>
-              {d.startDate ? <span className="nums block truncate">Started {formatDate(d.startDate)}</span> : null}
-              {d.fundedByWaiver ? <StatusBadge tone="neutral" label="Funded by promo waiver" /> : null}
-            </>
-          }
-        />
-      ),
+      header: "Intern",
+      cell: (d) => <IdentityCell name={d.internName} id={d.internId} href={`/admin/interns/${d.internId}?tab=payments`} className="max-w-56" />,
     },
     {
-      header: "Stipend",
-      numeric: true,
+      header: "Employer",
       cell: (d) => (
-        <span className="block whitespace-nowrap">
-          {d.monthlyShareMinor > 0 ? (
-            <span className="nums">{inr(d.monthlyShareMinor)}/month</span>
-          ) : (
-            <span className="text-text-subtle">None (score below 6)</span>
-          )}
-          <span className="nums flex items-center justify-end gap-1.5 text-xs text-text-subtle max-lg:justify-start">
-            {d.paidMonths} of {d.months} paid
-            {d.remainingMonths <= 0 ? <StatusBadge tone="success" label="Done" /> : null}
-          </span>
+        <span className="block max-w-48">
+          <Link href={`/admin/companies/${d.employerId}`} className={linkClass}>
+            {d.companyName}
+          </Link>
+          {d.fundedByWaiver ? <StatusBadge tone="neutral" label="Funded by promo waiver" className="mt-1" /> : null}
         </span>
       ),
     },
+    { header: "Project", cell: (d) => <span className="block max-w-48 truncate">{d.projectName}</span> },
+    { header: "Start date", className: "nums whitespace-nowrap", cell: (d) => (d.startDate ? formatDate(d.startDate) : dash) },
+    {
+      header: "Months (paid/total)",
+      className: "nums whitespace-nowrap",
+      cell: (d) => (
+        <span className="flex items-center gap-1.5">
+          <span>
+            <span className="font-semibold text-foreground">{d.paidMonths}</span>
+            <span className="text-text-subtle"> / {d.months}</span>
+          </span>
+          {d.remainingMonths <= 0 ? <StatusBadge tone="success" label="Done" /> : null}
+        </span>
+      ),
+    },
+    { header: "Currency", cell: (d) => d.employer?.currency ?? dash },
+    {
+      header: "Monthly",
+      numeric: true,
+      className: "whitespace-nowrap",
+      cell: (d) => (d.monthlyShareMinor > 0 ? <span className="font-semibold text-foreground">{inr(d.monthlyShareMinor)}</span> : <span className="text-text-subtle" title="Score below 6: no stipend">None</span>),
+    },
+    { header: "Total", numeric: true, className: "whitespace-nowrap", cell: (d) => inr(d.totalShareMinor) },
+    { header: "Paid", numeric: true, className: "whitespace-nowrap text-success", cell: (d) => inr(d.paidMinor) },
     {
       header: "Due",
       numeric: true,
-      cell: (d) => (
-        <span className="block whitespace-nowrap">
-          {d.remainingMinor > 0 ? <span className="font-semibold text-foreground">{inr(d.remainingMinor)}</span> : <span className="text-text-subtle">–</span>}
-          <span className="nums block text-xs text-text-subtle">
-            {inr(d.paidMinor)} of {inr(d.totalShareMinor)} paid
-          </span>
-        </span>
-      ),
+      className: "whitespace-nowrap",
+      cell: (d) => (d.remainingMinor > 0 ? <span className="font-semibold text-foreground">{inr(d.remainingMinor)}</span> : dash),
     },
-    heatColumn<HeatedDueRow>((d) => d.proposalId),
     {
       header: "Next payment",
       sort: "next",
@@ -459,21 +465,18 @@ async function DuesView({ params }: { params: Record<string, string> }) {
         ) : d.nextDate && d.remainingMinor > 0 ? (
           formatDate(d.nextDate)
         ) : (
-          "-"
+          dash
         ),
     },
+    heatColumn<HeatedDueRow>((d) => d.proposalId),
     {
       header: "Employer paid",
       cell: (d) =>
         d.employer ? (
           <span className="block min-w-40">
-            <span className="nums">
-              {d.employer.paidInFull ? "In full" : `${d.employer.paidMonths} of ${d.employer.months} months`}
-            </span>
+            <span className="nums">{d.employer.paidInFull ? "In full" : `${d.employer.paidMonths} of ${d.employer.months} months`}</span>
             {d.employer.dueMinor > 0 ? (
-              <span className="nums block text-xs text-text-subtle">
-                {formatMoney(d.employer.dueMinor, d.employer.currency)} still to pay
-              </span>
+              <span className="nums block text-xs text-text-subtle">{formatMoney(d.employer.dueMinor, d.employer.currency)} still to pay</span>
             ) : null}
             {d.aheadOfEmployer ? (
               <span className="mt-1 flex items-center gap-1 text-xs font-medium text-warning">
@@ -483,20 +486,21 @@ async function DuesView({ params }: { params: Record<string, string> }) {
             ) : null}
           </span>
         ) : (
-          "-"
+          dash
         ),
     },
   ];
 
   return (
     <>
-      <h2 className="text-lg font-semibold text-foreground">Dues by placement</h2>
-      <StatGrid cols={4}>
-        <StatCard featured label="Owed to interns" value={inr(totals.dueMinor)} hint={filtered ? "Matching the filters below" : "Stipend months not yet paid"} tone={totals.dueMinor > 0 ? "warning" : "neutral"} />
+      <h2 className="sr-only">Employer dues</h2>
+      <TileRow cols={5}>
+        <StatCard label="Active dues" value={totals.active.toLocaleString("en-IN")} hint="Placements with months left to pay" />
+        <StatCard label="Completed" value={totals.completed.toLocaleString("en-IN")} hint="Fully paid" />
+        <StatCard featured label="Total due" value={inr(totals.dueMinor)} hint={filtered ? "Outstanding, matching the filters" : "Outstanding amount"} tone={totals.dueMinor > 0 ? "warning" : "neutral"} />
         <StatCard label="Paid against placements" value={inr(totals.paidMinor)} hint={`Payouts linked to these placements, of ${inr(totals.totalMinor)}`} />
-        <StatCard label="Active placements" value={totals.active.toLocaleString("en-IN")} hint={`${totals.completed.toLocaleString("en-IN")} fully paid`} />
         <StatCard label="Employers still owe" value={inr(totals.employerDueInrMinor)} hint="Stipend base, before fee and GST · USD at ₹100/$" />
-      </StatGrid>
+      </TileRow>
 
       <HeatGuide guide={PAYOUT_HEAT_GUIDE} />
 
@@ -510,16 +514,17 @@ async function DuesView({ params }: { params: Record<string, string> }) {
         rows={shown}
         columns={columns}
         noun="placements"
-        caption="Stipend dues by hired placement"
+        caption="Employer dues by hired placement"
+        density="compact"
         searchPlaceholder="Intern, employer or project"
         filters={[
           {
             key: "due",
-            label: "Placements",
-            allLabel: "All placements",
+            label: "Status",
+            allLabel: "All",
             options: [
               { value: "active", label: "Active" },
-              { value: "upcoming", label: "Has a payment due" },
+              { value: "upcoming", label: "Has upcoming" },
               { value: "completed", label: "Completed" },
             ],
           },
@@ -536,6 +541,100 @@ async function DuesView({ params }: { params: Record<string, string> }) {
         To pay a month, open the intern and use <span className="font-medium text-foreground">Create payout</span> on the placement&apos;s row: it is prefilled with the
         month owed and refuses a second payout while one is pending.
       </p>
+    </>
+  );
+}
+
+/* ── College payouts ────────────────────────────────────────────────── */
+
+async function CollegeView({ params }: { params: Record<string, string> }) {
+  const req = parsePageRequest(params);
+
+  let all: CollegePayoutRow[];
+  try {
+    all = await loadCollegePayouts();
+  } catch (e) {
+    console.error("[admin/payouts college]", e);
+    return (
+      <Panel>
+        <AdminLoadError what="college payouts" retryHref={`${BASE}${toQueryString(params)}`} />
+      </Panel>
+    );
+  }
+
+  const status = (COLLEGE_PAYOUT_STATUS_FILTERS as readonly string[]).includes(params.status ?? "") ? params.status : undefined;
+  const rows = filterCollegePayouts(all, { q: params.q, status });
+  const totals = collegePayoutTotals(rows);
+  const pages = Math.max(1, Math.ceil(rows.length / req.perPage));
+  const page = Math.min(req.page, pages);
+  const shown = rows.slice((page - 1) * req.perPage, page * req.perPage);
+  const filtered = Boolean(params.q || status);
+  const exportParams = Object.fromEntries(Object.entries(params).filter(([k]) => ["q", "status"].includes(k)));
+
+  // A college payout is a withdrawal of the college's wallet balance, not tied to one drive, so there is no
+  // Drive column. A request is settled (paid with a bank reference, or declined) from the Colleges page.
+  const columns: Column<CollegePayoutRow>[] = [
+    {
+      header: "College",
+      cell: (r) => (
+        <Link href={`/admin/colleges/${r.collegeId}`} className={cn(linkClass, "font-medium text-foreground")}>
+          {r.collegeName}
+        </Link>
+      ),
+    },
+    { header: "Amount", numeric: true, className: "whitespace-nowrap font-semibold text-foreground", cell: (r) => inr(r.amountMinor) },
+    {
+      header: "Status",
+      cell: (r) => <StatusBadge tone={r.status === "requested" ? "warning" : undefined} status={r.status} label={collegePayoutStatusLabel(r.status)} />,
+    },
+    { header: "Reference", className: "nums", cell: (r) => (r.referenceId ? <span className="break-all">{r.referenceId}</span> : dash) },
+    { header: "Paid at", className: "nums whitespace-nowrap", cell: (r) => (r.paidAt ? formatDate(r.paidAt) : dash) },
+    { header: "Created", className: "nums whitespace-nowrap", cell: (r) => (r.createdAt ? formatDate(r.createdAt) : dash) },
+    { header: "Note", cell: (r) => (r.notes ? <span className="block max-w-56 truncate" title={r.notes}>{r.notes}</span> : dash) },
+  ];
+
+  return (
+    <>
+      <h2 className="sr-only">College payouts</h2>
+      <TileRow cols={3}>
+        <StatCard label="Paid" value={inr(totals.paidMinor)} hint={`${totals.paidCount.toLocaleString("en-IN")} payouts`} />
+        <StatCard featured label="Pending" value={inr(totals.pendingMinor)} hint={`${totals.pendingCount.toLocaleString("en-IN")} awaiting a transfer`} tone={totals.pendingCount > 0 ? "warning" : "neutral"} />
+        <StatCard label="Total" value={inr(totals.totalMinor)} hint={`Paid plus pending, of ${totals.total.toLocaleString("en-IN")} requests`} />
+      </TileRow>
+
+      <DataTable<CollegePayoutRow>
+        basePath={BASE}
+        params={params}
+        page={page}
+        pages={pages}
+        total={rows.length}
+        perPage={req.perPage}
+        rows={shown}
+        columns={columns}
+        rowKey={(r) => r.id}
+        noun="college payouts"
+        caption="Money paid out to colleges"
+        density="compact"
+        searchPlaceholder="College or reference"
+        filters={[
+          {
+            key: "status",
+            label: "Status",
+            options: [
+              { value: "paid", label: "Paid" },
+              { value: "pending", label: "Pending" },
+              { value: "rejected", label: "Rejected" },
+              { value: "failed", label: "Failed" },
+            ],
+          },
+        ]}
+        exportHref={`/api/admin/payouts/export${toQueryString({ ...exportParams, view: "college" })}`}
+        empty={
+          filtered
+            ? { title: "No college payouts match", body: "Nothing matches this search or filter.", action: { href: `${BASE}?tab=college`, label: "Clear filters" } }
+            : { title: "No college payouts yet", body: "A college's withdrawal of its placement incentives appears here once it asks for one." }
+        }
+      />
     </>
   );
 }
