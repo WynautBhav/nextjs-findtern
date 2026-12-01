@@ -327,6 +327,7 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
         },
         {
           header: "Actions",
+          pin: "end",
           align: "right",
           cell: (row) => (
             <div className="flex flex-wrap items-center justify-end gap-x-1 gap-y-1 max-lg:justify-start">

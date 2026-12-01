@@ -21,6 +21,13 @@ test("amount billed per hire: what each company paid for it, in rupees; complete
   assert.equal(out.get("a"), 1_000_000);
   assert.equal(out.get("b"), 500_000);
   assert.equal(out.get("c"), 1_000_000); // $100 -> ₹10,000
-  assert.equal(out.get("d"), 0);
-  assert.equal(out.size, 4);
+  // No order linked to the hire: nothing is on file, so no amount (never a made-up ₹0).
+  assert.equal(out.has("d"), false);
+  assert.equal(out.size, 3);
+});
+
+test("an active, priced hire whose company paid an order that names no hire has no billed amount on file", () => {
+  const unlinked = { id: "o9", employerId: "e9", status: "paid", amountMinor: 4_020_000, currency: "INR", paidAt: "2026-11-03", createdAt: null, raw: {} };
+  const out = billedByHire([hire("x", "e9", "hired", { monthlyAmount: 35200, totalPrice: 40200, duration: "1m" })], [unlinked]);
+  assert.equal(out.has("x"), false);
 });

@@ -72,7 +72,7 @@ export default async function HiredInterns({ window: w, params }: TabProps) {
           HIRE_TYPE_LABEL[h.type],
           <StatusBadge key="s" value={h.status === "completed" ? "completed" : "hired"} label={HIRE_STATUS_LABEL[h.status]} />,
           h.hiredAt ? formatDate(h.hiredAt) : "-",
-          h.billedInrMinor == null ? "-" : formatMoney(h.billedInrMinor, "INR", { zeroLabel: "₹0" }),
+          h.billedInrMinor == null ? "Not on file" : formatMoney(h.billedInrMinor, "INR", { zeroLabel: "₹0" }),
         ])}
         empty={filtered ? { title: "No hire matches", body: "No hire fits these filters. Clear a filter to see them all." } : { title: "No hires in this period", body: "No hire was recorded between these dates. Choose a wider period to see more." }}
       />

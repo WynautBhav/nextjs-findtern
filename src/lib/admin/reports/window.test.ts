@@ -7,12 +7,16 @@ import { REPORT_TABS, TAB_LABELS, bucketKeys, bucketKeyOf, bucketLabel, parseRep
 const NOW = new Date("2026-11-17T04:30:00Z");
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
-test("default is the current month to date, on the overview tab", () => {
+test("default is Last 18 months (the old Reports page's default), on the overview tab; range=month is this month", () => {
   const w = parseReportWindow({}, NOW);
   assert.equal(w.tab, "overview");
-  assert.equal(w.kind, "month");
-  assert.equal(iso(w.since), "2026-10-31T18:30:00.000Z"); // 1 Nov 00:00 IST
+  assert.equal(w.kind, "preset");
+  assert.equal(w.label, "Last 18 months");
+  assert.deepEqual(w.param, { period: "540d" });
   assert.equal(w.until, null);
+  const m = parseReportWindow({ range: "month" }, NOW);
+  assert.equal(m.kind, "month");
+  assert.equal(iso(m.since), "2026-10-31T18:30:00.000Z"); // 1 Nov 00:00 IST
 });
 
 test("today starts at 00:00 IST, not 00:00 UTC", () => {

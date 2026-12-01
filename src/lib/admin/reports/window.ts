@@ -124,11 +124,13 @@ export function parseReportWindow(params: Record<string, string | undefined>, no
   }
 
   // `30d` = today and the 29 India days before it (calendar-aligned, so the trend has whole buckets).
-  const presetDays = /^(\d{1,3})d$/.exec(params.period ?? "");
+  // No window in the link opens on Last 18 months, the old Reports page's default.
+  const period = params.period ?? (params.range ? undefined : "540d");
+  const presetDays = /^(\d{1,3})d$/.exec(period ?? "");
   const preset = presetDays && Number(presetDays[1]) > 0 ? istDayStart(istDayKeys(now, Number(presetDays[1]))[0]) : null;
   if (preset) {
     const span = now.getTime() - preset.getTime();
-    return { ...base, kind: "preset", since: preset, prevSince: new Date(preset.getTime() - span), prevUntil: preset, label: PRESET_LABEL[params.period ?? ""] ?? "Selected period", param: { period: params.period } };
+    return { ...base, kind: "preset", since: preset, prevSince: new Date(preset.getTime() - span), prevUntil: preset, label: PRESET_LABEL[period ?? ""] ?? "Selected period", param: { period } };
   }
 
   const range = params.range === "today" || params.range === "week" || params.range === "month" || params.range === "all" ? params.range : "month";

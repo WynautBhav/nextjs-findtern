@@ -1,22 +1,18 @@
-import { desc, eq } from "drizzle-orm";
-
 import { getDb, schema } from "@/lib/db";
-import { collegeOrderRow } from "@/lib/admin/college-orders";
+import { collegeLedgerRows } from "@/lib/admin/college-orders";
 import type { AdminInvoiceRow } from "@/lib/admin/invoice-rows";
 
-/** Every college drive order as a ledger row (see `collegeOrderRow`), newest first. */
+/**
+ * Every college order as a ledger row, newest first: each seat batch (the money record Transactions, Billing and
+ * revenue count) with its drive order, plus drive orders with no batch yet (`collegeLedgerRows`).
+ */
 export async function loadCollegeOrders(): Promise<AdminInvoiceRow[]> {
   const db = getDb();
-  const o = schema.collegeDriveOrders;
-  const found = await db
-    .select({
-      order: o,
-      college: { name: schema.colleges.name, gstin: schema.colleges.gstin, city: schema.colleges.city, state: schema.colleges.state, tpoEmail: schema.colleges.tpoEmail },
-      batch: { id: schema.collegeSeatBatches.id, status: schema.collegeSeatBatches.status, amountMinor: schema.collegeSeatBatches.amountMinor, invoiceNumber: schema.collegeSeatBatches.invoiceNumber, method: schema.collegeSeatBatches.method },
-    })
-    .from(o)
-    .innerJoin(schema.colleges, eq(schema.colleges.id, o.collegeId))
-    .leftJoin(schema.collegeSeatBatches, eq(schema.collegeSeatBatches.id, o.seatBatchId))
-    .orderBy(desc(o.createdAt));
-  return found.map((f) => collegeOrderRow({ order: f.order, college: f.college, batch: f.batch?.id ? f.batch : null }));
+  const [batches, orders, colleges] = await Promise.all([
+    db.select().from(schema.collegeSeatBatches),
+    db.select().from(schema.collegeDriveOrders),
+    db.select({ id: schema.colleges.id, name: schema.colleges.name, gstin: schema.colleges.gstin, city: schema.colleges.city, state: schema.colleges.state, tpoEmail: schema.colleges.tpoEmail }).from(schema.colleges),
+  ]);
+  const byId = new Map(colleges.map((c) => [c.id, c]));
+  return collegeLedgerRows({ batches, orders, college: (id) => byId.get(id) });
 }

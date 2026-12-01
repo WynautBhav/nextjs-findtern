@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { collegeOrderRow, type CollegeOrderInput } from "./college-orders.ts";
+import { collegeLedgerRows, collegeOrderRow, type CollegeOrderInput } from "./college-orders.ts";
 import { isInvoiceRow } from "./invoice-scope.ts";
 import { displayInvoiceNumber, filterInvoiceRows, invoiceFilters } from "./invoice-rows.ts";
 import { ledgerTotals } from "./revenue.ts";
@@ -75,4 +75,23 @@ test("the ledger counts add up across a mix of orders: paid + pending + failed =
   assert.equal(rows.filter(isInvoiceRow).length, 3);
   assert.deepEqual(filterInvoiceRows(rows, invoiceFilters({ status: "refunded" }), "FT-COL").map((r) => r.id), ["d"]);
   assert.equal(filterInvoiceRows(rows, invoiceFilters({ q: "tpo@jklu" }), "FT-COL").length, rows.length); // the college's contact email is searched like any party email
+});
+
+test("college orders = every seat batch (with its drive order) + drive orders that have no batch yet; never twice", () => {
+  const b = (id: string, status: string, amountMinor: number, driveOrderId: string | null = null, seats = 10) => ({
+    id, collegeId: "col-1", seats, amountMinor, status, method: "bank", referenceId: null, invoiceNumber: status === "paid" ? `INV-${id}` : null,
+    paidAt: status === "paid" ? new Date("2026-11-13T09:50:00Z") : null, driveOrderId, createdAt: new Date("2026-11-13T09:50:00Z"),
+  });
+  const batches = [b("b1", "paid", 240_000_00, null, 300), b("b2", "pending", 80_000_00, null, 100), b("b3", "paid", 40_000_00, "ord-2", 50), b("b4", "void", 8_000_00)];
+  const orders = [input({ id: "ord-2", status: "paid", slots: 50, amountMinor: 40_000_00, redeemedCount: 7 }).order, input({ id: "ord-3", status: "pending" }).order];
+  const rows = collegeLedgerRows({ batches, orders, college: () => college });
+  assert.deepEqual(rows.map((r) => r.id).sort(), ["b1", "b2", "b3", "b4", "ord-3"]);
+  // The drive order backed by b3 shows once, as b3, with its seats used.
+  assert.equal(rows.find((r) => r.id === "b3")?.orderId, "ord-2");
+  assert.equal(rows.find((r) => r.id === "b3")?.seatsUsed, 7);
+  // Statuses in ledger words; paid total = the paid seat batches (what Transactions counts).
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.id, r.status])), { b1: "paid", b2: "created", b3: "paid", b4: "cancelled", "ord-3": "created" });
+  const paid = rows.filter((r) => r.status === "paid").reduce((s, r) => s + r.amountMinor, 0);
+  assert.equal(paid, batches.filter((x) => x.status === "paid").reduce((s, x) => s + x.amountMinor, 0));
+  assert.equal(rows.find((r) => r.id === "b1")?.invoiceNumber, "INV-b1");
 });

@@ -117,22 +117,23 @@ export function AdminInvoicesView({
         name={r.partyName}
         id={r.partyId}
         href={`${k.hrefBase}/${r.partyId}`}
-        className="max-w-60"
+        size="sm"
+        className="max-w-44"
         sub={kind === "intern" ? displayInvoiceNumber(r, k.invoicePrefix) && <span className="nums">{displayInvoiceNumber(r, k.invoicePrefix)}</span> : undefined}
       />
     ),
   });
   const emailCol: Column<AdminInvoiceRow> = {
     header: "Email",
-    cell: (r) => <span className="block max-w-52 truncate text-text-subtle" title={r.partyEmail}>{r.partyEmail}</span>,
+    cell: (r) => <span className="block max-w-40 truncate text-text-subtle" title={r.partyEmail}>{r.partyEmail}</span>,
   };
   const whatCol = (header: string): Column<AdminInvoiceRow> => ({
     header,
     cell: (r) =>
       college ? (
         <div className="whitespace-nowrap">
-          <p className="nums">{formatNumber(r.seats ?? 0)} seats</p>
-          <p className="nums text-xs text-text-subtle">{formatNumber(r.seatsUsed ?? 0)} redeemed</p>
+          <p className="nums whitespace-nowrap">{formatNumber(r.seats ?? 0)} seats</p>
+          <p className="nums whitespace-nowrap text-xs text-text-subtle">{formatNumber(r.seatsUsed ?? 0)} redeemed</p>
         </div>
       ) : r.interns ? (
         <span className="block max-w-44 truncate" title={r.interns.split("; ").join(", ")}>{r.interns.split("; ").join(", ")}</span>
@@ -199,6 +200,7 @@ export function AdminInvoicesView({
   const dateCell = (iso: string | null | undefined) => (iso ? <span className="nums whitespace-nowrap">{formatDate(iso)}</span> : none);
   const actionsCol: Column<AdminInvoiceRow> = {
     header: <span className="sr-only">Actions</span>,
+    pin: "end",
     className: "text-right",
     cell: (r) => <InvoiceRowActions row={r} kind={kind} layout={layout} seller={seller} />,
   };
@@ -260,7 +262,7 @@ export function AdminInvoicesView({
       featured
       label="Paid"
       value={inr(totals.collectedMinor)}
-      hint={`${formatNumber(totals.collectedCount)} paid ${noun} · gross, before refunds${college ? "" : " · USD at ₹100/$"}${totals.markedPaidCount ? ` · ${formatNumber(totals.markedPaidCount)} marked paid elsewhere, not counted` : ""}`}
+      hint={`${formatNumber(totals.collectedCount)} paid ${totals.collectedCount === 1 ? noun.replace(/s$/, "") : noun} · gross, before refunds${college ? "" : " · USD at ₹100/$"}${totals.markedPaidCount ? ` · ${formatNumber(totals.markedPaidCount)} marked paid elsewhere, not counted` : ""}`}
       tone="neutral"
     />,
     <StatCard

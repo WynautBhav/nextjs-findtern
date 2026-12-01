@@ -69,7 +69,15 @@ export type Column<T> = {
   sort?: string;
   /** Direction of the first click on this header (default: the reverse of the current one, desc when unsorted). */
   firstDir?: "asc" | "desc";
+  /**
+   * `end`: the column stays in view at the right edge while a wide table scrolls sideways (desktop only), so row
+   * actions are always reachable. Use it on the last column.
+   */
+  pin?: "end";
 };
+
+/** Classes for a pinned last column: sticky on the right with the panel behind it and a rule on its left edge. */
+const PIN_END = "lg:sticky lg:right-0 lg:z-[1] lg:bg-[color:var(--admin-panel)] lg:shadow-[inset_1px_0_0_var(--admin-rule)]";
 
 /** Reads `sort` / `dir` from the URL, keeping only keys the page allows. */
 export function parseSort<K extends string>(
@@ -354,6 +362,7 @@ export function DataTable<T>({
                       stickyHeader &&
                         "sticky top-0 z-10 bg-[color:var(--admin-panel)] shadow-[inset_0_-1px_0_var(--admin-rule)]",
                       (column.align === "right" || column.numeric) && "text-right",
+                      column.pin === "end" && PIN_END,
                       column.headerClassName,
                     )}
                   >
@@ -389,7 +398,7 @@ export function DataTable<T>({
               const tr = renderRow ? (
                 renderRow(row, index)
               ) : (
-                <TableRow key={rowKey ? rowKey(row) : index} className={cn("border-[color:var(--admin-rule)] hover:bg-[color:var(--admin-panel-2)]", ROW_H[resolvedDensity], rowClassName)}>
+                <TableRow key={rowKey ? rowKey(row) : index} className={cn("group/row border-[color:var(--admin-rule)] hover:bg-[color:var(--admin-panel-2)]", ROW_H[resolvedDensity], rowClassName)}>
                   {columns.map((column, cellIndex) => (
                     <TableCell
                       key={cellIndex}
@@ -399,6 +408,7 @@ export function DataTable<T>({
                         EDGE_PAD,
                         "text-sm text-foreground",
                         (column.align === "right" || column.numeric) && "nums text-right",
+                        column.pin === "end" && cn(PIN_END, "lg:group-hover/row:bg-[color:var(--admin-panel-2)]"),
                         column.className,
                       )}
                     >

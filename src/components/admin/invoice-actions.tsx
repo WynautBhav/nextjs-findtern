@@ -104,19 +104,19 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
 
   const invoiceButton = invoiceable ? (
     <button type="button" onClick={openInvoice} className={PILL_TONAL}>
-      <FileText className="size-3.5" aria-hidden />
+      <FileText className="size-3.5 shrink-0" aria-hidden />
       {orders ? "View invoice" : "Invoice"}
     </button>
   ) : null;
   const detailsButton = (
     <button type="button" onClick={() => setDetails(true)} className={PILL_QUIET}>
-      <Eye className="size-3.5" aria-hidden />
+      <Eye className="size-3.5 shrink-0" aria-hidden />
       {orders ? "View details" : "Details"}
     </button>
   );
 
   return (
-    <div className="flex items-center justify-end gap-1.5">
+    <div className="flex flex-col items-end gap-0.5">
       {orders ? detailsButton : invoiceButton}
       {orders ? invoiceButton : detailsButton}
 
@@ -196,7 +196,7 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
             {invoiceable ? (
               <span className="flex flex-wrap items-center gap-1.5">
                 <button type="button" onClick={openInvoice} className={PILL_TONAL}>
-                  <FileText className="size-3.5" aria-hidden />
+                  <FileText className="size-3.5 shrink-0" aria-hidden />
                   View invoice
                 </button>
               </span>

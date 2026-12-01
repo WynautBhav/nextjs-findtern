@@ -89,7 +89,7 @@ function TileRow({ cols, children }: { cols: 3 | 5; children: React.ReactNode })
     <div
       className={cn(
         "grid grid-cols-2 gap-[var(--admin-gap)] max-sm:[&>*:last-child:nth-child(odd)]:col-span-2",
-        cols === 5 ? "sm:grid-cols-3 xl:grid-cols-5" : "sm:grid-cols-3",
+        cols === 5 ? "sm:grid-cols-3 min-[1700px]:grid-cols-5" : "sm:grid-cols-3",
       )}
     >
       {children}
@@ -293,6 +293,7 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
     heatColumn<HeatedPayoutRow>((r) => r.id),
     {
       header: <span className="sr-only">Action</span>,
+      pin: "end",
       cell: (r) => (canPay ? <PayoutEditor payoutId={r.id} status={r.status} initialReference={r.referenceId} initialNote={r.opsNote} /> : dash),
     },
   ];

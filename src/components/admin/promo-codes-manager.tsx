@@ -553,7 +553,7 @@ export function PromoCodesManager({
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
                   {COLUMNS.map((c) => (
-                    <TableHead key={c} scope="col" className={cn("h-11 bg-transparent px-3 py-2.5 text-[0.8125rem] font-medium text-text-subtle", EDGE_PAD, c === "Actions" && "text-right")}>
+                    <TableHead key={c} scope="col" className={cn("h-11 bg-transparent px-3 py-2.5 text-[0.8125rem] font-medium text-text-subtle", EDGE_PAD, c === "Actions" && cn("text-right", "lg:sticky lg:right-0 lg:z-[1] lg:bg-[color:var(--admin-panel)] lg:shadow-[inset_1px_0_0_var(--admin-rule)]"))}>
                       {c}
                     </TableHead>
                   ))}
@@ -568,10 +568,11 @@ export function PromoCodesManager({
                   const collegeName = promo.collegeId ? collegeNames[promo.collegeId] : null;
                   const cell = cn("px-3 py-3 align-top text-sm text-foreground", EDGE_PAD);
                   return (
-                    <TableRow key={promo.id}>
+                    <TableRow key={promo.id} className="group/row">
                       <TableCell data-title="" className={cell}>
+                        <div className="min-w-0">
                         <p className="flex items-center gap-1">
-                          <span className={cn("truncate font-semibold tracking-[0.04em]", promo.isActive ? "text-foreground" : "text-text-subtle")}>{promo.code}</span>
+                          <span className={cn("truncate whitespace-nowrap font-semibold tracking-[0.04em]", promo.isActive ? "text-foreground" : "text-text-subtle")}>{promo.code}</span>
                           <button
                             type="button"
                             onClick={() => void copyToClipboard(promo)}
@@ -594,6 +595,7 @@ export function PromoCodesManager({
                         {rowError?.id === promo.id ? (
                           <p role="alert" className="mt-1 text-[0.8125rem] font-medium text-danger">{rowError.message}</p>
                         ) : null}
+                        </div>
                       </TableCell>
                       <TableCell data-label="Discount" className={cn(cell, "nums font-semibold")}>{discountLabel(promo)}</TableCell>
                       <TableCell data-label="Audience" className={cell}>{audienceLabel(promo.appliesTo)}</TableCell>
@@ -607,7 +609,7 @@ export function PromoCodesManager({
                         )}
                       </TableCell>
                       <TableCell data-label="Used" className={cell}>
-                        <p className="nums">{promo.usedCount.toLocaleString("en-IN")}{max ? ` / ${max.toLocaleString("en-IN")}` : " (unlimited)"}</p>
+                        <p className="nums whitespace-nowrap">{promo.usedCount.toLocaleString("en-IN")}{max ? ` / ${max.toLocaleString("en-IN")}` : " (unlimited)"}</p>
                         <p className="mt-1 flex flex-wrap items-center justify-end gap-x-2 text-[0.8125rem] text-ink-600 lg:justify-start">
                           {discountGiven[promo.id] ? <span className="nums">{formatMoney(discountGiven[promo.id], "INR", { zeroLabel: false })} given</span> : null}
                           <button
@@ -639,7 +641,7 @@ export function PromoCodesManager({
                           </span>
                         </span>
                       </TableCell>
-                      <TableCell className={cn(cell, "lg:text-right")}>
+                      <TableCell className={cn(cell, "lg:text-right", "lg:sticky lg:right-0 lg:z-[1] lg:bg-[color:var(--admin-panel)] lg:shadow-[inset_1px_0_0_var(--admin-rule)]", "lg:group-hover/row:bg-[color:var(--admin-panel-2)]")}>
                         {canWrite ? (
                           <span className="inline-flex items-center justify-end gap-1">
                             {waiver ? null : (

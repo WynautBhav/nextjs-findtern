@@ -51,3 +51,67 @@ export function collegeOrderRow({ order, college, batch }: CollegeOrderInput): A
     buyer: { name: college.name, email: college.tpoEmail, gstin: college.gstin, city: college.city, state: college.state, country: "India" },
   };
 }
+
+/** A seat batch as the loader reads it (college_seat_batches): the money record for college seats. */
+export type CollegeBatchInput = {
+  id: string;
+  collegeId: string;
+  seats: number;
+  amountMinor: number;
+  status: string; // pending | paid | void
+  method: string | null;
+  referenceId: string | null;
+  invoiceNumber: string | null;
+  paidAt: Date | null;
+  driveOrderId: string | null;
+  createdAt: Date;
+};
+
+const BATCH_STATUS: Record<string, string> = { pending: "created", paid: "paid", void: "cancelled" };
+
+/**
+ * Every college order for the ledgers: each seat batch is one order (it is what Billing, Transactions and revenue
+ * count), carrying its drive order when it backs one; a drive order with no batch yet (an open checkout) is an order
+ * too. So no order shows twice and the paid total is exactly the paid seat batches. Pure: no DB.
+ */
+export function collegeLedgerRows({ batches, orders, college }: {
+  batches: CollegeBatchInput[];
+  orders: CollegeOrderInput["order"][];
+  college: (collegeId: string) => CollegeOrderInput["college"] | undefined;
+}): AdminInvoiceRow[] {
+  const orderById = new Map(orders.map((o) => [o.id, o]));
+  const batched = new Set(batches.map((b) => b.driveOrderId).filter((id): id is string => Boolean(id)));
+  const rows: AdminInvoiceRow[] = [];
+  for (const b of batches) {
+    const c = college(b.collegeId);
+    if (!c) continue;
+    const order = b.driveOrderId ? orderById.get(b.driveOrderId) : undefined;
+    const serial = seatInvoiceState(b) === "serial";
+    rows.push({
+      id: b.id,
+      orderId: order?.id ?? b.id,
+      paymentId: b.referenceId ?? order?.gatewayRef ?? null,
+      gateway: b.method,
+      amountMinor: b.amountMinor,
+      currency: "INR",
+      status: BATCH_STATUS[b.status] ?? b.status,
+      paidAt: b.paidAt ? b.paidAt.toISOString() : null,
+      createdAt: b.createdAt.toISOString(),
+      partyId: b.collegeId,
+      partyName: c.name,
+      partyEmail: c.tpoEmail || "-",
+      invoiceNumber: serial ? b.invoiceNumber : null,
+      invoiceBatchId: serial ? b.id : null,
+      seats: b.seats,
+      seatsUsed: order?.redeemedCount ?? 0,
+      creditMinor: order?.creditMinor ?? 0,
+      buyer: { name: c.name, email: c.tpoEmail, gstin: c.gstin, city: c.city, state: c.state, country: "India" },
+    });
+  }
+  for (const o of orders) {
+    if (batched.has(o.id)) continue;
+    const c = college(o.collegeId);
+    if (c) rows.push(collegeOrderRow({ order: o, college: c, batch: null }));
+  }
+  return rows.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+}
