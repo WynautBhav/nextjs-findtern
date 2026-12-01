@@ -458,18 +458,25 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
             </div>
           </div>
         ) : (
-          <>
-            <Metro stations={stations} theme="night" narrow className="md:min-w-[56rem]" />
-            <p className="mt-8 text-sm text-[#a9cbbd]">From the {fmt(jr.stages[jr.stages.length - 1].reached.length)} AI-interviewed, two lanes. A student can be in both.</p>
-            <div className="mt-4 grid gap-4 xl:grid-cols-2">
-              {([["Internship", jr.internship], ["Full-time", jr.fullTime]] as const).map(([title, l]) => (
-                <section key={title} aria-label={`${title} lane`} className="rounded-2xl bg-white/[0.04] p-4 md:p-5">
-                  <h3 className="mb-4 text-base font-medium text-[#f2faf6]">{title}</h3>
-                  {l.received.length ? <Metro stations={laneStations(title, l)} theme="night" className="md:min-w-[28rem]" /> : <p className="text-sm text-[#a9cbbd]">No student has received {title === "Internship" ? "an internship proposal" : "a full-time offer"} yet.</p>}
+          // A tree: the main line, then a branch drops from AI interviewed into the two sub-lines side by side.
+          <div className="md:min-w-[54rem]">
+            <Metro stations={stations} theme="night" narrow />
+            <div className="relative mt-6 grid gap-x-6 gap-y-8 md:mt-0 md:grid-cols-2 md:pt-14">
+              {/* The branch (desktop): down from AI interviewed's ring, across, and down into each sub-line's first ring. */}
+              <span aria-hidden className="absolute right-[3rem] top-0 hidden h-7 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
+              <span aria-hidden className="absolute left-[3rem] right-[3rem] top-5 hidden h-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
+              <span aria-hidden className="absolute left-[3rem] top-5 hidden h-9 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
+              <span aria-hidden className="absolute left-[calc(50%+0.75rem+3rem)] top-5 hidden h-9 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
+              {([["Internship", jr.internship, "a proposal"], ["Full-time", jr.fullTime, "an offer"]] as const).map(([title, l, noun]) => (
+                <section key={title} aria-label={`${title} lane`} className="relative min-w-0">
+                  <h3 className="mb-3 text-sm font-medium text-[#f2faf6] md:absolute md:-top-9 md:left-[4.5rem] md:mb-0">
+                    {title} <span className="font-normal text-[#a9cbbd]">· {pct(l.received.length, jr.stages[jr.stages.length - 1].reached.length) ?? 0}% of AI-interviewed got {noun}</span>
+                  </h3>
+                  {l.received.length ? <Metro stations={laneStations(title, l)} theme="night" narrow /> : <p className="text-sm text-[#a9cbbd]">No student has received {noun} yet.</p>}
                 </section>
               ))}
             </div>
-          </>
+          </div>
         )}
       </NightPanel>
 

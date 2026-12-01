@@ -129,7 +129,7 @@ function StationCell({ s, theme, last, narrow }: { s: Station; theme: Theme; las
   const t = T[theme];
   const caption = s.caption ?? (s.waiting ? `${fmt(s.waiting)} still at this step` : s.waiting === 0 ? "none still at this step" : "");
   return (
-    <div className={cn("relative flex shrink-0 items-start gap-3 md:flex-col md:items-center md:gap-2", narrow ? "md:w-28" : "md:w-32")}>
+    <div className={cn("relative flex shrink-0 items-start gap-3 md:flex-col md:items-center md:gap-2", narrow ? "md:w-[6.5rem]" : "md:w-32")}>
       {!last || s.branch?.length ? <span aria-hidden className="absolute bottom-0 left-[1.75rem] top-8 w-2 -translate-x-1/2 rounded-full md:hidden" style={{ background: t.line }} /> : null}
       <Ring s={s} theme={theme} />
       <div className="min-w-0 pt-1.5 md:pt-0 md:text-center">
@@ -161,7 +161,7 @@ function StationCell({ s, theme, last, narrow }: { s: Station; theme: Theme; las
   );
 }
 
-/** `narrow`: 112px stations instead of 128, for a line of six or more. */
+/** `narrow`: 104px stations instead of 128, for a line of six or more and the lanes under it. */
 export function Metro({ stations, theme = "day", className, narrow }: { stations: Station[]; theme?: Theme; className?: string; narrow?: boolean }) {
   const t = T[theme];
   const branch = stations[stations.length - 1]?.branch ?? [];
