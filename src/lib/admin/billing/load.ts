@@ -4,6 +4,8 @@ import { getDb, schema } from "@/lib/db";
 import { PRICING_DEFAULTS } from "@/lib/pricing-config";
 import { getInternActivationFeeMinor } from "@/lib/platform-settings";
 import { seatInvoiceState } from "@/lib/college/seat-invoice";
+import { collegeMoneySummary } from "@/lib/admin/college-orders";
+import { formatMoney } from "@/lib/format";
 import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
 import { loadOrders } from "@/lib/admin/employer-orders-load";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
@@ -371,10 +373,11 @@ export async function buildEmployer(): Promise<Built> {
 
 export async function buildCollege(): Promise<Built> {
   const db = getDb();
-  const [batches, colleges, collegePayouts] = await Promise.all([
+  const [batches, colleges, collegePayouts, driveOrders] = await Promise.all([
     db.select().from(schema.collegeSeatBatches),
     db.select({ id: schema.colleges.id, name: schema.colleges.name, city: schema.colleges.city, isPartner: schema.colleges.isPartner, isActive: schema.colleges.isActive }).from(schema.colleges),
     db.select().from(schema.collegePayouts),
+    db.select().from(schema.collegeDriveOrders),
   ]);
   const nameOf = new Map(colleges.map((c) => [c.id, c.name]));
   const paid = batches.filter((b) => b.status === "paid" && b.amountMinor > 0);
@@ -401,8 +404,19 @@ export async function buildCollege(): Promise<Built> {
   };
   const collegeRecord = (c: (typeof colleges)[number]): BillingRecord => {
     const mine = paid.filter((b) => b.collegeId === c.id);
-    const money = mine.reduce((acc, b) => addMoney(acc, b.amountMinor, "INR"), NO_MONEY);
-    return blank({ id: c.id, title: c.name, subtitle: c.city ?? "-", tag: plural(mine.length, "paid batch", "paid batches"), status: c.isActive ? "active" : "inactive", money: money.inr ? money : null, note: `ID ${c.id}` });
+    // The same per-college money as the college's own page (collegeMoneySummary), so the columns and that page cannot disagree.
+    const sum = collegeMoneySummary({ batches, orders: driveOrders, collegeId: c.id, college: { name: c.name, gstin: null, city: c.city, state: null, tpoEmail: null } });
+    const n = (v: number) => v.toLocaleString("en-IN");
+    return blank({
+      id: c.id, title: c.name, subtitle: c.city ?? "-", tag: plural(mine.length, "paid batch", "paid batches"), status: c.isActive ? "active" : "inactive",
+      money: m(sum.paidMinor, "INR"), note: `ID ${c.id}`,
+      cells: [
+        { label: "Seats bought", value: n(sum.seatsBought) },
+        { label: "Issued", value: n(sum.seatsIssued) },
+        { label: "Redeemed", value: n(sum.seatsRedeemed) },
+        { label: "Pending", value: formatMoney(sum.pendingMinor, "INR", { zeroLabel: false }) },
+      ],
+    });
   };
   const payoutRecord = (p: (typeof collegePayouts)[number]): BillingRecord =>
     blank({ id: p.id, title: nameOf.get(p.collegeId) ?? "College", subtitle: "Incentive withdrawal", tag: "Paid out", status: p.status, money: m(p.amountMinor, "INR"), at: iso(p.paidAt ?? p.createdAt), note: [p.referenceId ? `Ref ${p.referenceId}` : "", `Payout ${p.id}`].filter(Boolean).join(" · ") });

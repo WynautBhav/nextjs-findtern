@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { collegeLedgerRows, collegeOrderRow, type CollegeOrderInput } from "./college-orders.ts";
+import { collegeLedgerRows, collegeMoneySummary, collegeOrderRow, type CollegeOrderInput } from "./college-orders.ts";
 import { isInvoiceRow } from "./invoice-scope.ts";
 import { displayInvoiceNumber, filterInvoiceRows, invoiceFilters } from "./invoice-rows.ts";
 import { ledgerTotals } from "./revenue.ts";
@@ -94,4 +94,35 @@ test("college orders = every seat batch (with its drive order) + drive orders th
   const paid = rows.filter((r) => r.status === "paid").reduce((s, r) => s + r.amountMinor, 0);
   assert.equal(paid, batches.filter((x) => x.status === "paid").reduce((s, x) => s + x.amountMinor, 0));
   assert.equal(rows.find((r) => r.id === "b1")?.invoiceNumber, "INV-b1");
+});
+
+test("college money summary: paid, pending, seats and codes come from the same rows as the ledger and add up", () => {
+  const b = (id: string, collegeId: string, status: string, amountMinor: number, driveOrderId: string | null, seats = 10) => ({
+    id, collegeId, seats, amountMinor, status, method: "bank", referenceId: null, invoiceNumber: null, paidAt: status === "paid" ? new Date("2026-11-03T05:00:00Z") : null, driveOrderId, createdAt: new Date("2026-11-02T05:00:00Z"),
+  });
+  const o = (id: string, collegeId: string, over: Partial<CollegeOrderInput["order"]>) => ({ ...input({ id, collegeId, ...over }).order });
+  const batches = [
+    b("b1", "col-1", "paid", 240_000_00, null, 300),
+    b("b2", "col-1", "pending", 80_000_00, null, 100),
+    b("b3", "col-1", "paid", 40_000_00, "ord-2", 50),
+    b("b4", "col-1", "void", 8_000_00, null, 10),
+    b("b5", "col-2", "paid", 9_440_00, "ord-4", 10),
+  ];
+  const orders = [
+    o("ord-2", "col-1", { status: "paid", slots: 50, amountMinor: 40_000_00, issuedCount: 40, redeemedCount: 7 }),
+    o("ord-3", "col-1", { status: "pending", slots: 100, amountMinor: 80_000_00, creditMinor: 5_000_00 }),
+    o("ord-4", "col-2", { status: "paid", slots: 10, amountMinor: 9_440_00, issuedCount: 10, redeemedCount: 10 }),
+  ];
+  const s1 = collegeMoneySummary({ batches, orders, collegeId: "col-1", college });
+  assert.equal(s1.paidMinor, 280_000_00, "paid seat batches only (b1 + b3), void and pending excluded");
+  assert.equal(s1.pendingMinor, 80_000_00 + 75_000_00, "pending batch b2 + the open order's payable (amount less credit)");
+  assert.equal(s1.seatsBought, 350, "seats of paid batches");
+  assert.equal(s1.seatsIssued, 40);
+  assert.equal(s1.seatsRedeemed, 7);
+  // Another college's rows never leak in, and the colleges sum to the ledger's paid total.
+  const s2 = collegeMoneySummary({ batches, orders, collegeId: "col-2", college });
+  assert.equal(s2.paidMinor, 9_440_00);
+  const ledgerPaid = collegeLedgerRows({ batches, orders, college: () => college }).filter((r) => r.status === "paid").reduce((s, r) => s + r.amountMinor, 0);
+  assert.equal(s1.paidMinor + s2.paidMinor, ledgerPaid);
+  assert.deepEqual(collegeMoneySummary({ batches, orders, collegeId: "nobody", college }), { paidMinor: 0, pendingMinor: 0, seatsBought: 0, seatsIssued: 0, seatsRedeemed: 0 });
 });

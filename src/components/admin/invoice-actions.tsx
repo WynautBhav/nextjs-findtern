@@ -166,8 +166,8 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
               <span className="nums">{money(row.amountMinor - gstBase(row), row.currency)}</span>
             </Detail>
             {(row.creditMinor ?? 0) > 0 ? (
-              <Detail label="Seat credit used">
-                <span className="nums">{money(row.creditMinor ?? 0, row.currency)}</span>
+              <Detail label="Credit from bonus">
+                <span className="nums">−{money(row.creditMinor ?? 0, row.currency)}</span>
               </Detail>
             ) : null}
             {(row.refundedMinor ?? 0) > 0 ? (

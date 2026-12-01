@@ -45,6 +45,7 @@ export const AUDIT_ACTIONS = {
   "college.billing_update": "Edited a college's billing details",
   "college.payout_paid": "Marked a college payout paid",
   "college.payout_reject": "Rejected a college payout request",
+  "college.rollover": "Rolled a college's bonus balance over to its next order",
   "account.warn": "Warned a user or company about a confirmed breach",
   "account.freeze": "Froze an account (on hold)",
   "account.unfreeze": "Unfroze an account",

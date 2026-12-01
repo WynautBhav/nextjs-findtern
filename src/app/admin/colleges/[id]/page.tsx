@@ -10,7 +10,10 @@ import { approvalsFor } from "@/lib/college/approvals";
 import { getSetting } from "@/lib/platform-settings";
 import { CollegeLeavePanel } from "@/components/admin/college-leave-panel";
 import { CollegeSeatBatches } from "@/components/admin/college-seat-batches";
+import { CollegeMoneyStrip } from "@/components/admin/college-money-strip";
 import { CollegeWalletPanel } from "@/components/admin/college-wallet-panel";
+import { BonusLedger } from "@/components/college/bonus-ledger";
+import { collegeBalance } from "@/lib/college/balance-read";
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
 import { InfoList, InfoRow, RecordLayout } from "@/components/admin/record-layout";
 import { StatusBadge } from "@/components/admin/status-badge";
@@ -58,7 +61,7 @@ export default async function AdminCollegePage({
   const db = getDb();
   const [college] = await db.select().from(schema.colleges).where(eq(schema.colleges.id, id)).limit(1);
   if (!college) notFound();
-  const [approvals, defaultFeeMinor, [{ rosterCount }], orders, reviews, batches, [promo], summary, ledger, officers, [{ members }], leaveRows] = await Promise.all([
+  const [approvals, defaultFeeMinor, [{ rosterCount }], orders, reviews, batches, [promo], summary, ledger, balance, officers, [{ members }], leaveRows] = await Promise.all([
     approvalsFor(id, college.emailDomains),
     getSetting("college_fee_per_student_minor").then(Number),
     db.select({ rosterCount: sql<number>`count(*)::int` }).from(schema.collegeRoster).where(eq(schema.collegeRoster.collegeId, id)),
@@ -67,7 +70,8 @@ export default async function AdminCollegePage({
     db.select().from(schema.collegeSeatBatches).where(eq(schema.collegeSeatBatches.collegeId, id)).orderBy(desc(schema.collegeSeatBatches.createdAt)),
     db.select({ code: schema.promoCodes.code, maxUsages: schema.promoCodes.maxUsages, usedCount: schema.promoCodes.usedCount }).from(schema.promoCodes).where(eq(schema.promoCodes.collegeId, id)).limit(1),
     walletSummary(id),
-    walletLedger(id),
+    walletLedger(id, 100, { movementsOnly: true }),
+    collegeBalance(id, { page: Number(query.bp) || 1 }),
     db
       .select({ id: schema.collegeAdmins.id, name: schema.collegeAdmins.name, email: schema.collegeAdmins.email, lastLoginAt: schema.collegeAdmins.lastLoginAt })
       .from(schema.collegeAdmins)
@@ -185,8 +189,9 @@ export default async function AdminCollegePage({
         <>
           <Panel>
             <PanelHeader title="Orders and codes" description="The one way a college pays: create an order for a number of students, record the payment once, then add the students. Each student is emailed a personal code." />
-            <PanelBody>
-              <DriveOrdersPanel collegeId={id} collegeName={college.name} orders={orders} canMoney={canMoney} canWrite={canDrives} defaultFeeMinor={defaultFeeMinor} rosterCount={rosterCount} />
+            <PanelBody className="space-y-6">
+              <CollegeMoneyStrip money={balance.money} />
+              <DriveOrdersPanel collegeId={id} collegeName={college.name} orders={orders} canMoney={canMoney} canWrite={canDrives} defaultFeeMinor={defaultFeeMinor} rosterCount={rosterCount} rolloverCreditMinor={balance.rolloverCreditMinor} />
             </PanelBody>
           </Panel>
           <CampaignPanel orderIds={orders.filter((o) => o.status === "paid").map((o) => o.id)} canWrite={canDrives} />
@@ -210,12 +215,21 @@ export default async function AdminCollegePage({
       ) : null}
 
       {tab === "wallet" ? (
-        <Panel>
-          <PanelHeader title="Wallet" description="Incentives the college has earned, its bank account and any withdrawal waiting to be paid." />
-          <PanelBody>
-            <CollegeWalletPanel collegeId={id} summary={summary} ledger={ledger} bank={bank} canMoney={canMoney} />
-          </PanelBody>
-        </Panel>
+        <>
+          <Panel>
+            <PanelHeader title="Wallet" description="Incentives the college has earned, its bank account and any withdrawal waiting to be paid." />
+            <PanelBody className="space-y-6">
+              <CollegeMoneyStrip money={balance.money} />
+              <CollegeWalletPanel collegeId={id} summary={summary} ledger={ledger} bank={bank} canMoney={canMoney} rolloverCreditMinor={balance.rolloverCreditMinor} />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader title="Completion bonus ledger" description="Every completed internship from this college, the bonus it earned, and what the college is owed once its unpaid orders are taken off." />
+            <PanelBody>
+              <BonusLedger balance={balance} pageHref={(p) => `${base}${toQueryString({ tab: "wallet", bp: p > 1 ? String(p) : "" })}`} />
+            </PanelBody>
+          </Panel>
+        </>
       ) : null}
 
       {tab === "logins" ? (

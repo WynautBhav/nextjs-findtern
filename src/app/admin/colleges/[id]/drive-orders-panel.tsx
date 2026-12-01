@@ -42,11 +42,10 @@ const STEPS = ["Payment received", "Students added", "Codes sent"] as const;
  * The one way a college is charged: an order (students x fee), one payment, then the students, who are each emailed
  * a personal code. Every order shows which of those three steps it is on and offers only the next action.
  */
-export function DriveOrdersPanel({ collegeId, orders, canMoney, canWrite, collegeName, defaultFeeMinor = 80000, rosterCount = 0 }: { collegeId: string; collegeName?: string; orders: OrderDto[]; canMoney: boolean; canWrite: boolean; /** The admin-set starting fee before GST (Colleges page); each order stores its own fee with GST. */ defaultFeeMinor?: number; /** Students on the college's own list, offered as the source for step 2. */ rosterCount?: number }) {
+export function DriveOrdersPanel({ collegeId, orders, canMoney, canWrite, collegeName, defaultFeeMinor = 80000, rosterCount = 0, rolloverCreditMinor = 0 }: { collegeId: string; collegeName?: string; orders: OrderDto[]; canMoney: boolean; canWrite: boolean; /** The admin-set starting fee before GST (Colleges page); each order stores its own fee with GST. */ defaultFeeMinor?: number; /** Students on the college's own list, offered as the source for step 2. */ rosterCount?: number; /** Rolled-over bonus waiting; the next order takes it automatically, up to its total. */ rolloverCreditMinor?: number }) {
   const router = useRouter();
   const [slots, setSlots] = useState("300");
   const [fee, setFee] = useState(() => String(defaultFeeMinor / 100));
-  const [credit, setCredit] = useState("");
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   // Codes are good for 90 days unless the admin picks another date (the field is under "More options").
   const [until, setUntil] = useState(() => new Date(Date.now() + 90 * 86400_000).toISOString().slice(0, 10));
@@ -83,26 +82,23 @@ export function DriveOrdersPanel({ collegeId, orders, canMoney, canWrite, colleg
   // The admin types the fee before GST; the order stores and charges it with 18% GST (₹800 -> ₹944).
   const baseMinor = rupeesToMinor(fee);
   const feeMinor = baseMinor === null ? null : withGst(baseMinor);
-  const creditMinor = credit.trim() === "" ? 0 : rupeesToMinor(credit);
   const slotsN = Number(slots);
+  // Rolled-over bonus is taken off automatically by the server, never typed: the preview shows what it will take.
+  const totalMinor = feeMinor === null ? 0 : slotsN * feeMinor;
+  const creditMinor = Math.min(rolloverCreditMinor, Math.max(0, totalMinor));
   const untilDate = until ? new Date(`${until}T23:59:59`) : null;
   const formProblem =
     !Number.isInteger(slotsN) || slotsN < 1 ? "Slots must be a whole number of 1 or more."
     : baseMinor === null || baseMinor < 1 ? "Enter the fee per student in rupees, before GST."
-    : creditMinor === null ? "Enter the carried-over credit in rupees, or leave it empty."
-    : feeMinor === null || creditMinor > slotsN * feeMinor ? "Credit cannot be more than the order total."
     : !untilDate || until <= today ? "Choose a code validity date in the future."
     : null;
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setTried(true);
-    if (formProblem || feeMinor === null || creditMinor === null || !untilDate) return;
-    const ok = await send(`/api/admin/colleges/${collegeId}/drive-orders`, { slots: slotsN, feePerStudentMinor: feeMinor, creditMinor, codeValidUntil: untilDate.toISOString() }, attempt);
-    if (ok) {
-      setAttempt(newKey());
-      setCredit("");
-    }
+    if (formProblem || feeMinor === null || !untilDate) return;
+    const ok = await send(`/api/admin/colleges/${collegeId}/drive-orders`, { slots: slotsN, feePerStudentMinor: feeMinor, codeValidUntil: untilDate.toISOString() }, attempt);
+    if (ok) setAttempt(newKey());
   }
 
   async function pay() {
@@ -132,17 +128,14 @@ export function DriveOrdersPanel({ collegeId, orders, canMoney, canWrite, colleg
           <p className={`mt-2 text-sm ${formProblem && tried ? "text-danger" : "text-ink-600"}`} role="status">
             {formProblem ?? (
               <>
-                {money(baseMinor ?? 0)} + 18% GST = <span className="nums text-ink-900">{money(feeMinor ?? 0)}</span> per student. The college pays <strong className="nums text-ink-900">{money(slotsN * (feeMinor ?? 0) - (creditMinor ?? 0))}</strong>
-                {creditMinor ? ` (${money(slotsN * (feeMinor ?? 0))} less ${money(creditMinor)} credit)` : ""}. Codes work until {formatDate(`${until}T00:00:00`)}.
+                {money(baseMinor ?? 0)} + 18% GST = <span className="nums text-ink-900">{money(feeMinor ?? 0)}</span> per student. The college pays <strong className="nums text-ink-900">{money(totalMinor - creditMinor)}</strong>
+                {creditMinor ? ` (${money(totalMinor)} less ${money(creditMinor)} credit from bonus)` : ""}. Codes work until {formatDate(`${until}T00:00:00`)}.
               </>
             )}
           </p>
           <details className="mt-2">
             <summary className="cursor-pointer text-sm font-medium text-brand-700">More options</summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <label className="text-sm">Carried-over credit (₹)
-                <input className={field} inputMode="decimal" value={credit} onChange={(e) => setCredit(e.target.value)} placeholder="Optional" />
-              </label>
               <label className="text-sm">Codes valid until
                 <input className={field} type="date" min={today} value={until} onChange={(e) => setUntil(e.target.value)} />
               </label>
@@ -171,12 +164,13 @@ export function DriveOrdersPanel({ collegeId, orders, canMoney, canWrite, colleg
                   <div className="min-w-0">
                     <p className="text-base font-semibold text-ink-900"><span className="nums">{o.slots}</span> {o.slots === 1 ? "student" : "students"} at <span className="nums">{money(o.feePerStudentMinor)}</span> <span className="text-sm font-normal text-ink-600">incl. GST</span></p>
                     <p className="nums mt-0.5 text-sm text-ink-600">
-                      Payable {money(o.payableMinor)}{o.creditMinor ? ` (${money(o.slots * o.feePerStudentMinor)} less ${money(o.creditMinor)} credit)` : ""}
+                      Payable {money(o.payableMinor)}{o.creditMinor ? ` (${money(o.slots * o.feePerStudentMinor)} less ${money(o.creditMinor)} credit from bonus)` : ""}
                       {o.paidAt ? ` · paid ${formatDate(o.paidAt)}${o.gatewayRef ? `, ref ${o.gatewayRef}` : ""}` : ""} · codes valid until {formatDate(o.codeValidUntil)}
                     </p>
                   </div>
                   <Pill tone={s.tone}>{s.label}</Pill>
                 </div>
+                {o.creditMinor ? <p className="nums mt-2 text-sm font-medium text-ink-900">Credit from bonus: −{money(o.creditMinor)}</p> : null}
 
                 {live ? (
                   <ol className="mt-4 grid gap-2 sm:grid-cols-3" aria-label="Order steps">

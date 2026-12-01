@@ -88,6 +88,8 @@ export const FOREIGN_KEYS: ForeignKey[] = [
   fk("college_wallet_entries", "proposal_id", "proposals"),
   fk("college_wallet_entries", "intern_id", "users"),
   fk("college_wallet_entries", "payout_id", "college_payouts"),
+  fk("college_rollover_uses", "college_id", "colleges"),
+  fk("college_rollover_uses", "order_id", "college_drive_orders"),
   // Campus drives.
   fk("college_drives", "college_id", "colleges"),
   fk("college_drives", "order_id", "college_drive_orders"),

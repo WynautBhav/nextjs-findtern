@@ -11,7 +11,6 @@ type Ctx = { params: Promise<{ id: string }> };
 const bodySchema = z.object({
   slots: z.number(),
   feePerStudentMinor: z.number(),
-  creditMinor: z.number().optional(),
   codeValidUntil: z.string(),
   driveId: z.string().min(1).max(64).optional(),
 });
@@ -28,7 +27,7 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 }
 
-/** Raise a pending drive order. A carried-over seat credit is a signed line on this order; old rows are never edited. */
+/** Raise a pending drive order. Any rolled-over bonus credit is applied by createOrder, never taken from the request; old rows are never edited. */
 export async function POST(req: Request, ctx: Ctx) {
   const g = await requireMutation({ req, roles: ["admin"] });
   if (!g.ok) return g.response;
@@ -37,7 +36,7 @@ export async function POST(req: Request, ctx: Ctx) {
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Enter slots, a fee and a code validity date." }, { status: 400 });
   const b = parsed.data;
-  const v = validateOrderInput({ slots: b.slots, feePerStudentMinor: b.feePerStudentMinor, creditMinor: b.creditMinor, codeValidUntil: new Date(b.codeValidUntil) }, new Date());
+  const v = validateOrderInput({ slots: b.slots, feePerStudentMinor: b.feePerStudentMinor, codeValidUntil: new Date(b.codeValidUntil) }, new Date());
   if (!v.ok) return NextResponse.json({ error: v.errors.join(". ") }, { status: 400 });
   try {
     const { id } = await ctx.params;

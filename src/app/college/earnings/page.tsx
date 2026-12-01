@@ -3,21 +3,23 @@ import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
 import { EmptyScene, Surface } from "@/components/app/primitives";
 import { CollegeHero, HeroStat, HeroStats, SplitBar } from "@/components/college/kit";
 import { BankForm } from "@/components/college/bank-form";
+import { BonusLedger } from "@/components/college/bonus-ledger";
 import { WithdrawForm } from "@/components/college/withdraw-form";
 import { collegeBank } from "@/lib/college/bank-read";
+import { collegeBalance } from "@/lib/college/balance-read";
 import { requireCollegeContext } from "@/lib/college/scope";
 import { walletLedger, walletSummary } from "@/lib/college/wallet-read";
 import { formatDate, formatMoney } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-const BAND: Record<string, string> = { standard: "Below 6", skilled: "6 to 8", assured: "8 and above" };
 const inr = (n: number) => formatMoney(n, "INR", { zeroLabel: false });
 
 /** The college's wallet: incentive credits, withdrawals, bank. No company name (owner answer 26). */
-export default async function EarningsPage() {
+export default async function EarningsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const ctx = await requireCollegeContext();
-  const [s, rows, bank] = await Promise.all([walletSummary(ctx.college.id), walletLedger(ctx.college.id), collegeBank(ctx.college.id)]);
+  const bp = Number((await searchParams)?.bp) || 1;
+  const [s, rows, bank, balance] = await Promise.all([walletSummary(ctx.college.id), walletLedger(ctx.college.id, 100, { movementsOnly: true }), collegeBank(ctx.college.id), collegeBalance(ctx.college.id, { page: bp })]);
   const blocked = s.openRequest
     ? "A withdrawal is waiting for Findtern to pay."
     : !bank
@@ -59,13 +61,18 @@ export default async function EarningsPage() {
         </Surface>
       </div>
 
+      <Surface className="space-y-4 p-5 sm:p-6">
+        <h2 className="text-lg font-semibold tracking-[-0.02em] text-ink-900">Completed internships</h2>
+        <BonusLedger balance={balance} pageHref={(p) => `/college/earnings${p > 1 ? `?bp=${p}` : ""}`} />
+      </Surface>
+
       <Surface>
-        <h2 className="border-b border-ink-100 px-5 py-4 text-lg font-semibold tracking-[-0.02em] text-ink-900 sm:px-6">Activity</h2>
+        <h2 className="border-b border-ink-100 px-5 py-4 text-lg font-semibold tracking-[-0.02em] text-ink-900 sm:px-6">Withdrawals and rollovers</h2>
         {rows.length === 0 ? (
           <EmptyScene
             compact
-            title="No earnings activity"
-            body="A credit shows up here when a verified student of your college completes an internship. Withdrawals you request show up here too."
+            title="No withdrawals or rollovers"
+            body="Withdrawals you request, and any balance Findtern rolls over to your next order, show up here. Each bonus earned is listed above."
             next={{ label: "Go to your students", href: "/college/students" }}
           />
         ) : (
@@ -79,11 +86,11 @@ export default async function EarningsPage() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-ink-900">
-                      {r.kind === "payout" ? "Withdrawal paid" : r.kind === "payout_rejected" ? "Withdrawal declined" : r.kind === "adjustment" ? "Adjustment" : r.student}
+                      {r.kind === "payout" ? "Withdrawal paid" : r.kind === "payout_rejected" ? "Withdrawal declined" : r.kind === "rollover" ? "Rolled over to your next order" : r.kind === "adjustment" ? "Adjustment" : r.student}
                     </p>
                     <p className="truncate text-sm text-text-subtle">
                       {[
-                        r.kind === "incentive" ? `${r.role || "Internship"} · Score ${BAND[r.bandId ?? ""] ?? "n/a"}` : r.kind === "payout" ? `Reference ${r.referenceId ?? "n/a"}` : (r.rejectReason ?? ""),
+                        r.kind === "payout" ? `Reference ${r.referenceId ?? "n/a"}` : r.kind === "rollover" ? "Taken off your next order automatically" : (r.rejectReason ?? ""),
                         formatDate(r.at),
                       ].filter(Boolean).join(" · ")}
                     </p>

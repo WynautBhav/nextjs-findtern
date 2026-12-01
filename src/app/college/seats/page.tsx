@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function SeatsPage() {
   const ctx = await requireCollegeContext();
   const db = getDb();
-  const [[seat], batches, hasDriveOrder] = await Promise.all([
+  const [[seat], batches, hasDriveOrder, uses] = await Promise.all([
     db
       .select({ used: schema.promoCodes.usedCount, cap: schema.promoCodes.maxUsages })
       .from(schema.promoCodes)
@@ -25,7 +25,10 @@ export default async function SeatsPage() {
       .limit(1),
     db.select().from(schema.collegeSeatBatches).where(eq(schema.collegeSeatBatches.collegeId, ctx.college.id)).orderBy(desc(schema.collegeSeatBatches.createdAt)),
     collegeHasDriveOrder(ctx.college.id),
+    db.select({ orderId: schema.collegeRolloverUses.orderId, amountMinor: schema.collegeRolloverUses.amountMinor }).from(schema.collegeRolloverUses).where(eq(schema.collegeRolloverUses.collegeId, ctx.college.id)),
   ]);
+  // Bonus the college rolled over that this order took off its price (drizzle/0064).
+  const creditByOrder = new Map(uses.map((u) => [u.orderId, u.amountMinor]));
   const seller = getInvoiceSeller();
   const money = (m: number) => formatMoney(m, "INR", { zeroLabel: false });
   const visible = batches.filter((b) => b.status !== "void");
@@ -71,6 +74,7 @@ export default async function SeatsPage() {
                 <div className="text-right">
                   <Pill tone={b.status === "paid" ? "paid" : "waiting"}>{b.status === "paid" ? "Paid" : "Awaiting payment"}</Pill>
                   <p className="nums mt-2 text-lg font-semibold text-ink-900">{money(b.amountMinor)}</p>
+                  {b.driveOrderId && creditByOrder.get(b.driveOrderId) ? <p className="nums mt-1 text-sm text-text-subtle">Credit from bonus: −{money(creditByOrder.get(b.driveOrderId) ?? 0)}</p> : null}
                 </div>
               </div>
               {/* The tear line of a receipt: what was bought above, the paperwork below. */}
