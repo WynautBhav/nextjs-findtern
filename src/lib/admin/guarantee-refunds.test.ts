@@ -7,7 +7,7 @@ import { guaranteeRefundColumns, guaranteeTotals, rowsInView, type GuaranteeRefu
 
 const base: GuaranteeRefundStudent = {
   scoreLiveAt: "2026-06-01T05:00:00Z",
-  paid: { amountMinor: 1_249_900, currency: "INR" },
+  paid: { amountMinor: 1_249_900 },
   refundedMinor: 0,
   refundStarted: false,
   guarantee: "active",
@@ -28,7 +28,7 @@ const rows = [
   row("f", { guarantee: "none", guaranteeWhy: "Joined with a college code" }),
   row("g", { hired: true }),
   row("h", { refundedMinor: 1_249_900 }),
-  row("i", { paid: { amountMinor: 14_900, currency: "USD" }, scoreLiveAt: "2026-06-01T05:00:00Z" }), // a dollar student, due
+  row("i", { paid: { amountMinor: 1_490_000 }, scoreLiveAt: "2026-06-01T05:00:00Z" }), // paid $149, loaded as ₹14,900: due
 ];
 
 test("each view keeps exactly the rows the tile counts, and the views never lose a row", () => {
@@ -43,9 +43,9 @@ test("each view keeps exactly the rows the tile counts, and the views never lose
   assert.deepEqual(rows.map((r) => r.internId).filter((i) => !named.has(i)), ["c"]);
 });
 
-test("totals per view: counts and money in rupees and dollars apart, equal to the rows the view lists", () => {
+test("totals per view: counts and money in in rupees only, equal to the rows the view lists", () => {
   const t = guaranteeTotals(rows, now);
-  assert.deepEqual([t.due.count, t.due.inrMinor, t.due.usdMinor], [3, 2_499_800, 14_900]);
+  assert.deepEqual(t.due, { count: 3, inrMinor: 3_989_800 });
   assert.deepEqual([t.upcoming.count, t.upcoming.inrMinor], [1, 1_249_900]);
   assert.deepEqual([t.not_eligible.count, t.not_eligible.inrMinor], [3, 0]); // nothing is owed to them
   assert.equal(t.refunded.count, 1);
@@ -56,9 +56,10 @@ test("the CSV carries what the list shows: amounts in major units, India days, s
   const csv = toCsv(rowsInView(rows, "", now), guaranteeRefundColumns());
   const lines = csv.replace(/^﻿/, "").split("\r\n").filter(Boolean);
   const head = lines[0].split(",");
-  assert.deepEqual(head, ["Student", "Email", "Paid", "Currency", "Window starts", "Window ends", "Refund date", "Status", "Reason", "Refund owed", "Note"]);
+  assert.deepEqual(head, ["Student", "Email", "Paid", "Window starts", "Window ends", "Refund date", "Status", "Reason", "Refund owed", "Note"]);
   assert.equal(lines.length, rows.length + 1);
   const a = lines[1].split(",");
-  assert.deepEqual(a.slice(2, 10), ["12499.00", "INR", "2026-06-01", "2026-12-01", "2026-12-10", "Due", "", "12499.00"]);
+  assert.deepEqual(a.slice(2, 9), ["12499.00", "2026-06-01", "2026-12-01", "2026-12-10", "Due", "", "12499.00"]);
+  assert.equal(csv.includes("USD"), false);
   assert.match(lines[5], /Not eligible,4 offers missed \(4 turned down\),0\.00/);
 });

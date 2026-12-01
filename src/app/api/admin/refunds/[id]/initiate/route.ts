@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { requireMutation } from "@/lib/guards-mutation";
 import { getDb } from "@/lib/db";
 import { recordAdminAudit } from "@/lib/admin/audit";
-import { initiateRefund } from "@/lib/refunds/refunds-db";
+import { gatewayMinor } from "@/lib/admin/finance/candidate-money";
+import { initiateRefund, refundPaymentCurrency } from "@/lib/refunds/refunds-db";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!body) return NextResponse.json({ error: "Bad request" }, { status: 400 });
 
   try {
-    const result = await initiateRefund({ refundId: id, confirm: body.confirm, amountMinor: body.amountMinor });
+    // The list shows ₹; the stored refund and the gateway use the payment's own currency.
+    const currency = await refundPaymentCurrency(id);
+    const result = await initiateRefund({ refundId: id, confirm: body.confirm, amountMinor: typeof body.amountMinor === "number" ? gatewayMinor(body.amountMinor, currency) : body.amountMinor });
     const audit = (outcome: string) =>
       recordAdminAudit(getDb(), {
         adminId: guard.session.uid, action: "refund.initiate", targetType: "payment_refunds", targetId: id,

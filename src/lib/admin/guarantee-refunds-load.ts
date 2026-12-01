@@ -5,6 +5,7 @@ import type { GuaranteeRefundRow } from "@/lib/admin/guarantee-refunds";
 import { isMoneyReceived } from "@/lib/admin/revenue";
 import { guaranteeMisses, guaranteeReason, guaranteeState } from "@/lib/guarantee";
 import { guaranteeRefund } from "@/lib/guarantee-refund";
+import { candidateInrMinor, candidateInrTotal } from "@/lib/admin/finance/candidate-money";
 import { isHiredProposal } from "@/lib/hire-status";
 
 type Obj = Record<string, unknown>;
@@ -69,8 +70,8 @@ export async function loadGuaranteeRefunds(opts: { internId?: string; now?: Date
     const extra = obj(onb?.extra_data);
     const mine = payOf.get(id) ?? [];
     const flagAmount = Number(obj(extra.payment).finalAmountMinor ?? obj(extra.payment).amountMinor ?? 0) || 0;
-    const currency = (mine[0]?.currency as string | undefined) ?? "INR";
-    const paid = mine.length ? { amountMinor: mine.filter((p) => (p.currency ?? "INR") === currency).reduce((n, p) => n + Number(p.amount_minor), 0), currency } : { amountMinor: Math.max(0, flagAmount), currency: "INR" };
+    // Candidate money is ₹ only: a USD payment (and a refund of it) is read as rupees at ₹100 = $1.
+    const paid = { amountMinor: mine.length ? candidateInrTotal(mine.map((p) => ({ amountMinor: Number(p.amount_minor), currency: p.currency as string | null }))) : Math.max(0, flagAmount) };
 
     if (paid.amountMinor <= 0) continue; // a code or a college covered it, or it was marked paid with no amount: nothing to refund
 
@@ -82,12 +83,12 @@ export async function loadGuaranteeRefunds(opts: { internId?: string; now?: Date
     const myProposals = (propsOf.get(id) ?? []).map((p) => ({ status: p.status as string | null, offerDetails: p.offer_details, currency: p.currency as string | null }));
     const misses = guaranteeMisses(myProposals, now);
     const state = guaranteeState(extra, misses, memOf.get(id), now);
-    const myRefunds = mine.flatMap((p) => refundsOf.get(p.id as string) ?? []);
+    const myRefunds = mine.flatMap((p) => (refundsOf.get(p.id as string) ?? []).map((x) => ({ ...x, currency: p.currency as string | null })));
     const result = guaranteeRefund(
       {
         scoreLiveAt: scoreLiveAt as Date | string | null,
         paid,
-        refundedMinor: myRefunds.filter((r) => r.status === "refunded").reduce((n, r) => n + Number(r.amount_minor), 0),
+        refundedMinor: candidateInrTotal(myRefunds.filter((r) => r.status === "refunded").map((r) => ({ amountMinor: Number(r.amount_minor), currency: r.currency }))),
         refundStarted: myRefunds.some((r) => ["eligible", "review", "pending", "initiated"].includes(r.status as string)),
         guarantee: state,
         guaranteeWhy: guaranteeReason(state, misses, extra, now),
@@ -106,7 +107,7 @@ export async function loadGuaranteeRefunds(opts: { internId?: string; now?: Date
       name: `${user?.first_name ?? ""} ${user?.last_name ?? ""}`.trim() || "Unnamed student",
       email: (user?.email as string | undefined) ?? "-",
       paid,
-      target: gateway ? { paymentRowId: gateway.id as string, gateway: "razorpay", paymentId: gateway.payment_id as string, paymentAmountMinor: Number(gateway.amount_minor) } : null,
+      target: gateway ? { paymentRowId: gateway.id as string, gateway: "razorpay", paymentId: gateway.payment_id as string, paymentAmountMinor: candidateInrMinor(Number(gateway.amount_minor), gateway.currency as string | null), currency: gateway.currency as string | null } : null,
       result,
     });
   }

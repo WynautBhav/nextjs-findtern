@@ -19,11 +19,8 @@ const TONE: Record<GuaranteeRefundStatus, "success" | "warning" | "danger" | "in
 
 const day = (d: string | null) => (d ? formatDate(`${d}T06:00:00Z`) : "-");
 
-/** Money still owed in a view: rupees and dollars apart, never one blended figure. */
-function owed(t: { inrMinor: number; usdMinor: number }): string {
-  const parts = [t.inrMinor > 0 || t.usdMinor === 0 ? formatMoney(t.inrMinor, "INR", { zeroLabel: "₹0" }) : "", t.usdMinor > 0 ? formatMoney(t.usdMinor, "USD") : ""].filter(Boolean);
-  return parts.join(" + ");
-}
+/** Money still owed in a view, in rupees. */
+const owed = (t: { inrMinor: number }): string => formatMoney(t.inrMinor, "INR", { zeroLabel: "₹0" });
 
 /**
  * The Guarantee refunds tab: every student who paid the activation fee and whose AI score is live, with the one
@@ -47,7 +44,7 @@ export function GuaranteeTab({ rows, notStarted, params, mayRefund, now }: { row
       header: "Student",
       cell: (r) => <IdentityCell name={r.name} id={r.internId} href={`/admin/interns/${r.internId}`} sub={r.email} size="sm" className="max-w-56" />,
     },
-    { header: "Paid", numeric: true, cell: (r) => <span className="whitespace-nowrap">{formatMoney(r.paid.amountMinor, r.paid.currency, { zeroLabel: false })}</span> },
+    { header: "Paid", numeric: true, cell: (r) => <span className="whitespace-nowrap">{formatMoney(r.paid.amountMinor, "INR", { zeroLabel: false })}</span> },
     { header: "Window starts", cell: (r) => <span className="nums whitespace-nowrap">{day(r.result.windowStart)}</span> },
     { header: "Refund date", cell: (r) => (r.result.status === "not_eligible" ? none : <span className="nums whitespace-nowrap">{day(r.result.eligibleOn)}</span>) },
     { header: "Status", cell: (r) => <StatusBadge tone={TONE[r.result.status]} label={GUARANTEE_REFUND_LABEL[r.result.status]} /> },
@@ -58,7 +55,7 @@ export function GuaranteeTab({ rows, notStarted, params, mayRefund, now }: { row
       className: "text-right",
       cell: (r) => {
         if (r.result.canRefund && mayRefund && r.target) {
-          return <GuaranteeRefundButton internId={r.internId} name={r.name} amountMinor={r.result.amountMinor} currency={r.result.currency} />;
+          return <GuaranteeRefundButton internId={r.internId} name={r.name} amountMinor={r.result.amountMinor} currency="INR" />;
         }
         if (r.result.canRefund && mayRefund) return <span className="text-xs text-text-subtle">Not paid through Razorpay</span>;
         if ((r.result.status === "due" || r.result.status === "overdue") && !r.result.canRefund) {

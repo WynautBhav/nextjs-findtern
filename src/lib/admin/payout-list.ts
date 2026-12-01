@@ -47,7 +47,6 @@ function payoutWhere(params: Record<string, string>): SQL | undefined {
   const q = (params.q ?? "").trim();
   const parts = [
     ["pending", "paid", "failed"].includes(params.status ?? "") ? eq(schema.internPayouts.status, params.status) : undefined,
-    params.currency === "INR" || params.currency === "USD" ? eq(schema.internPayouts.currency, params.currency) : undefined,
     params.kind === "stipend" || params.kind === "completion_bonus" ? eq(schema.internPayouts.kind, params.kind) : undefined,
     from ? gte(schema.internPayouts.createdAt, from) : undefined,
     to ? lt(schema.internPayouts.createdAt, new Date(to.getTime() + 86_400_000)) : undefined,
@@ -128,8 +127,9 @@ export async function loadPayouts(
       )
       .leftJoin(payoutProject, eq(payoutProject.id, payoutProposal.projectId));
 
-  const sumWhere = (status: string, kind: string | null, usd: boolean) =>
-    sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = ${status}${kind ? sql` AND ${schema.internPayouts.kind} = ${kind}` : sql``} AND (upper(coalesce(${schema.internPayouts.currency}, 'INR')) = 'USD') = ${usd} THEN ${schema.internPayouts.amountMinor} END), 0)::bigint`;
+  // Candidate money is ₹ only: every sum is in rupees, a USD row converted at ₹100 = $1 (inrMinorSql).
+  const sumWhere = (status: string, kind: string | null) =>
+    sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = ${status}${kind ? sql` AND ${schema.internPayouts.kind} = ${kind}` : sql``} THEN ${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)} END), 0)::bigint`;
   const ordered = () => base().where(where).orderBy(...payoutSort(page.sort, page.dir));
   const [rows, [totals]] = await Promise.all([
     page.limit === null ? ordered().offset(page.offset) : ordered().limit(page.limit).offset(page.offset),
@@ -138,13 +138,9 @@ export async function loadPayouts(
         count: sql<number>`count(*)::int`,
         // Stipends and Findtern-paid completion bonuses are summed apart: the run desk's flow
         // (billed, owed, paid) is stipend-only, so a bonus must never inflate "paid out".
-        // Each sum once per currency: rupees and dollars are never added.
-        paidInr: sumWhere("paid", "stipend", false),
-        paidUsd: sumWhere("paid", "stipend", true),
-        bonusPaidInr: sumWhere("paid", "completion_bonus", false),
-        bonusPaidUsd: sumWhere("paid", "completion_bonus", true),
-        pendingInr: sumWhere("pending", null, false),
-        pendingUsd: sumWhere("pending", null, true),
+        paidInr: sumWhere("paid", "stipend"),
+        bonusPaidInr: sumWhere("paid", "completion_bonus"),
+        pendingInr: sumWhere("pending", null),
         paidCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'paid')::int`,
         pendingCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'pending')::int`,
         failedCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'failed')::int`,
@@ -165,15 +161,19 @@ export async function loadPayouts(
       const raw = (r.raw ?? {}) as Record<string, unknown>;
       return {
         ...r,
+        // ₹ only: the amount is the rupee figure whatever currency the row was stored in.
+        amountMinor: Number(r.inrMinor ?? 0),
+        currency: "INR",
         inrMinor: Number(r.inrMinor ?? 0),
         source: typeof raw.source === "string" ? raw.source : null,
         opsNote: typeof raw.opsNote === "string" ? raw.opsNote : null,
       };
     }),
     total: Number(totals?.count ?? 0),
-    paid: { inr: Number(totals?.paidInr ?? 0), usd: Number(totals?.paidUsd ?? 0) },
-    bonusPaid: { inr: Number(totals?.bonusPaidInr ?? 0), usd: Number(totals?.bonusPaidUsd ?? 0) },
-    pending: { inr: Number(totals?.pendingInr ?? 0), usd: Number(totals?.pendingUsd ?? 0) },
+    // `Money` keeps the Payouts screen compiling; `usd` is always 0 on the candidate side.
+    paid: { inr: Number(totals?.paidInr ?? 0), usd: 0 },
+    bonusPaid: { inr: Number(totals?.bonusPaidInr ?? 0), usd: 0 },
+    pending: { inr: Number(totals?.pendingInr ?? 0), usd: 0 },
     paidCount: Number(totals?.paidCount ?? 0),
     pendingCount: Number(totals?.pendingCount ?? 0),
     failedCount: Number(totals?.failedCount ?? 0),

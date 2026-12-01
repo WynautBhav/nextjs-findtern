@@ -23,6 +23,7 @@ import {
   BATCH_COHORTS, BATCH_COHORT_LABEL, ORDER_COHORTS, ORDER_COHORT_LABEL, STUDENT_COHORTS, STUDENT_COHORT_LABEL,
   classifyBatch, classifyOrder, classifyStudent, studentSettled, type StudentFacts,
 } from "./cohorts";
+import { inrRow } from "@/lib/admin/finance/candidate-money";
 import { addMoney, consolidateInr, NO_MONEY, sumMoney, type Money } from "./currency";
 import { discountPct, monthlyFlow, promoUsage, rankBy } from "./insights";
 import { isManualPayout, istHm } from "./stipend";
@@ -81,7 +82,7 @@ export async function buildIntern(): Promise<Built> {
     db.select().from(schema.internPayments),
     db.select({ userId: schema.collegeMemberships.userId, collegeId: schema.collegeMemberships.collegeId, verifiedBy: schema.collegeMemberships.verifiedBy }).from(schema.collegeMemberships).where(sql`${schema.collegeMemberships.leftAt} IS NULL`),
     db.select({ id: schema.colleges.id, name: schema.colleges.name }).from(schema.colleges),
-    db.select().from(schema.internPayouts),
+    db.select().from(schema.internPayouts).then((rows) => rows.map(inrRow)), // stipends and bonuses are ₹ only
     getInternActivationFeeMinor().catch(() => NaN),
   ]);
   const fullFeeInrMinor = Number.isFinite(feeSetting) && feeSetting > 0 ? feeSetting : PRICING_DEFAULTS.activationFeeInrMinor;

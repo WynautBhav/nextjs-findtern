@@ -27,9 +27,9 @@ export type GuaranteeRefundStatus = "not_started" | "running" | "due" | "overdue
 export type GuaranteeRefundStudent = {
   /** When the first live score was published (intern_onboarding.ai_score_live_at); null before it. */
   scoreLiveAt: Date | string | null;
-  /** Money received for the activation fee, in its own currency (never summed across currencies). */
-  paid: { amountMinor: number; currency: string };
-  /** Refunded already, in the same currency (payment_refunds rows that settled). */
+  /** Money received for the activation fee, in ₹ (a USD payment is converted at ₹100 = $1 by the loader). */
+  paid: { amountMinor: number };
+  /** Refunded already, in ₹ (payment_refunds rows that settled). */
   refundedMinor: number;
   /** A refund has been sent to the gateway and not settled yet. */
   refundStarted: boolean;
@@ -42,9 +42,8 @@ export type GuaranteeRefund = {
   status: GuaranteeRefundStatus;
   /** Why not eligible, in staff words; null otherwise. */
   reason: string | null;
-  /** Still to refund, minor units of `currency`; 0 when nothing is owed. */
+  /** Still to refund, ₹ minor units; 0 when nothing is owed. */
   amountMinor: number;
-  currency: string;
   /** India days, YYYY-MM-DD; null while the score is not live. */
   windowStart: string | null;
   windowEnd: string | null;
@@ -78,15 +77,14 @@ function addWorkingDays(day: string, count: number): string {
 const dayText = (day: string) => formatDate(`${day}T06:00:00Z`);
 
 export function guaranteeRefund(s: GuaranteeRefundStudent, now: Date = new Date()): GuaranteeRefund {
-  const currency = s.paid.currency || "INR";
   const live = s.scoreLiveAt ? new Date(s.scoreLiveAt) : null;
   const windowStart = live && !Number.isNaN(live.getTime()) ? todayIst(live) : null;
   const windowEnd = windowStart ? addMonths(windowStart, GUARANTEE_MONTHS) : null;
   const eligibleOn = windowEnd ? addWorkingDays(windowEnd, REFUND_WORKING_DAYS) : null;
   const left = Math.max(0, s.paid.amountMinor - s.refundedMinor);
-  const money = (minor: number) => formatMoney(minor, currency, { zeroLabel: false });
+  const money = (minor: number) => formatMoney(minor, "INR", { zeroLabel: false });
   const out = (status: GuaranteeRefundStatus, text: string, extra: Partial<GuaranteeRefund> = {}): GuaranteeRefund => ({
-    status, reason: null, amountMinor: 0, currency, windowStart, windowEnd, eligibleOn, text, canRefund: false, ...extra,
+    status, reason: null, amountMinor: 0, windowStart, windowEnd, eligibleOn, text, canRefund: false, ...extra,
   });
   const notEligible = (reason: string) => out("not_eligible", `Not eligible: ${reason}`, { reason });
 
@@ -142,7 +140,8 @@ export function inGuaranteeView(r: GuaranteeRefund, view: string, now: Date = ne
   }
 }
 
-export type GuaranteeRefundTarget = { gateway: string | null; paymentId: string | null; paymentAmountMinor: number };
+/** The Razorpay payment a refund goes back through. `paymentAmountMinor` is in ₹ like the amount owed; `currency` is the payment's own, for the gateway call. */
+export type GuaranteeRefundTarget = { gateway: string | null; paymentId: string | null; paymentAmountMinor: number; currency?: string | null };
 
 export type GuaranteeRefundDecision = { ok: true; amountMinor: number } | { ok: false; reason: "bad_amount" | "not_due" | "no_gateway_payment"; httpStatus: 409 | 422 };
 

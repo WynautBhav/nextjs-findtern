@@ -6,6 +6,7 @@ import {
   applyWebhook, buildRefundRow, initiateRefundFlow, type InitiateResult, type RefundExecutor, type RefundGateway,
 } from "./refunds.ts";
 import { AUDIT_SQL, recordEmployerRefund, WEBHOOK_ACTOR, type EmployerRefundOutcome } from "./employer-refund.ts";
+import { candidateInrMinor } from "../admin/finance/candidate-money.ts";
 import { GUARANTEE_REFUND_REASON } from "../guarantee-refund.ts";
 import { parseRefundWebhook, planScan, type RazorpayRefundPayload, type ScanRow } from "./refunds-plan.ts";
 
@@ -98,6 +99,12 @@ export async function createGuaranteeRefund(input: { paymentRowId: string; amoun
   return res.rows[0] ? { id: res.rows[0].id as string } : null;
 }
 
+/** The currency of the payment a refund goes back through (the gateway amount is in it, the list shows ₹). */
+export async function refundPaymentCurrency(refundId: string): Promise<string | null> {
+  const res = await getDb().$client.query(`SELECT p.currency FROM payment_refunds r JOIN intern_payments p ON p.id=r.intern_payment_id WHERE r.id=$1`, [refundId]);
+  return (res.rows[0]?.currency as string | null | undefined) ?? null;
+}
+
 export interface RefundListRow {
   id: string; status: string; amountMinor: number; reason: string | null; createdAt: string | null;
   paidAt: string | null; studentName: string; studentEmail: string | null; gatewayRefundId: string | null;
@@ -113,7 +120,7 @@ export async function listRefunds(f: { status?: string; reason?: string; limit: 
   const total = await pool.query(`SELECT count(*)::int AS n FROM payment_refunds r ${w}`, args);
   args.push(f.limit, f.offset);
   const res = await pool.query(
-    `SELECT r.id, r.status, r.amount_minor, r.reason, r.created_at, r.gateway_refund_id, p.paid_at,
+    `SELECT r.id, r.status, r.amount_minor, p.currency, r.reason, r.created_at, r.gateway_refund_id, p.paid_at,
             trim(coalesce(u.first_name,'')||' '||coalesce(u.last_name,'')) AS name, u.email
        FROM payment_refunds r JOIN intern_payments p ON p.id=r.intern_payment_id LEFT JOIN users u ON u.id=p.intern_id
        ${w} ORDER BY r.created_at DESC LIMIT $${args.length - 1} OFFSET $${args.length}`,
@@ -122,7 +129,7 @@ export async function listRefunds(f: { status?: string; reason?: string; limit: 
   return {
     total: total.rows[0]?.n ?? 0,
     rows: res.rows.map((r) => ({
-      id: r.id, status: r.status, amountMinor: r.amount_minor, reason: r.reason,
+      id: r.id, status: r.status, amountMinor: candidateInrMinor(r.amount_minor, r.currency), reason: r.reason, // ₹ only; initiate converts back for the gateway
       createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
       paidAt: r.paid_at ? new Date(r.paid_at).toISOString() : null,
       studentName: r.name || "Unknown student", studentEmail: r.email ?? null, gatewayRefundId: r.gateway_refund_id,
