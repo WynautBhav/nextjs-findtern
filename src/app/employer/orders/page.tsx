@@ -17,10 +17,9 @@ import {
 } from "@/components/employer/orders-manager";
 import { placementLedger } from "@/lib/dues";
 import { orderRefunds } from "@/lib/refund-accounting";
-import { placeOfSupply } from "@/lib/gst";
 import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { LEGACY_INVOICE_CUTOFF, taxInvoiceHtml } from "@/lib/invoice";
-import { employerInvoices, invoicedPayment } from "@/lib/employer-invoice";
+import { employerInvoiceInput, employerInvoices, invoicedPayment } from "@/lib/employer-invoice";
 import { loadInvoiceHires } from "@/lib/employer-invoice-hires";
 import { hasOpenMeeting } from "@/lib/employer-interview-rules";
 import { timezoneForLocation } from "@/lib/timezones";
@@ -169,7 +168,7 @@ async function loadOrders(employerId: string) {
   const taxInvoices: InvoiceRow[] = paidPayments
     .map((p) => {
       const inv = built.get(p.id)!;
-      const { number, lines } = inv;
+      const { number } = inv;
       const currency = p.currency || "INR";
       return {
         id: p.id,
@@ -184,19 +183,7 @@ async function loadOrders(employerId: string) {
         discountMinor: inv.promo?.discountMinor ?? 0,
         candidates: inv.hireNames,
         projects: inv.projects,
-        html: taxInvoiceHtml({
-          invoiceNo: number,
-          date: p.paidAt ?? new Date(),
-          orderId: p.orderId,
-          paymentId: p.paymentId,
-          currency,
-          amountMinor: p.amountMinor,
-          description: inv.description,
-          lines: lines.length ? lines : undefined,
-          promo: inv.promo,
-          seller,
-          buyer: { ...invoiceBuyerOf(p.raw, employer), place: placeOfSupply({ ...invoiceBuyerOf(p.raw, employer), currency }) },
-        }),
+        html: taxInvoiceHtml(employerInvoiceInput({ invoice: inv, payment: { orderId: p.orderId, paymentId: p.paymentId, currency, amountMinor: p.amountMinor, paidAt: p.paidAt }, buyer: invoiceBuyerOf(p.raw, employer), seller })),
       };
     });
 

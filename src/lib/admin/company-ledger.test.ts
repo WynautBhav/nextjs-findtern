@@ -41,6 +41,18 @@ test("per-hire dues: unpaid, monthly, upfront and settled hires", () => {
   assert.deepEqual(l.totals, { paidInrMinor: 2_400_000, refundedInrMinor: 0, netPaidInrMinor: 2_400_000, remainingInrMinor: 4_500_000, billedInrMinor: 6_900_000 });
 });
 
+test("company totals by currency keep rupees and dollars apart (what the 360 view and list show)", () => {
+  const l = companyLedger(proposals, payments, () => 7);
+  // paid $150 + ₹9,000; due ₹25,000 + $200: dollars are never added into the rupee figures.
+  assert.deepEqual(l.totalsByCurrency, {
+    paid: { inr: 900_000, usd: 15_000 },
+    refunded: { inr: 0, usd: 0 },
+    netPaid: { inr: 900_000, usd: 15_000 },
+    remaining: { inr: 2_500_000, usd: 20_000 },
+    billed: { inr: 3_400_000, usd: 35_000 },
+  });
+});
+
 test("payment rows name their proposals, type and mode", () => {
   const l = companyLedger(proposals, payments, () => 7);
   assert.deepEqual(l.payments.get("pay1"), { paymentId: "pay1", proposalIds: ["m"], type: "Internship", mode: "Monthly", refundedMinor: 0 });

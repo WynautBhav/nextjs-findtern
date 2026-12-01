@@ -20,7 +20,11 @@ import { ADMIN_SURFACE } from "@/components/admin/surface";
 import { toQueryString } from "@/lib/admin/params";
 import type { CompanyLedger, HireLedger } from "@/lib/admin/company-ledger";
 import type { Employer, EmployerPayment, Interview, Project, Proposal } from "@/lib/db/schema";
+import { formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
 import { formatDate, formatMoney, formatSlotTime } from "@/lib/format";
+
+/** Any money in either currency. */
+const hasMoney = (m: Money) => m.inr > 0 || m.usd > 0;
 import { parseOffer } from "@/lib/offer";
 import { cn } from "@/lib/utils";
 import { StatCard } from "@/components/admin/stat-card";
@@ -208,14 +212,14 @@ export function Company360View({
           <StatCard
             featured
             label="Paid to date"
-            value={formatMoney(ledger.totals.paidInrMinor, "INR", { zeroLabel: "₹0" })}
+            value={formatMoneyTotal(ledger.totalsByCurrency.paid, "split")}
             hint={
-              (ledger.totals.refundedInrMinor > 0 ? `${formatMoney(ledger.totals.refundedInrMinor, "INR")} refunded, net ${formatMoney(ledger.totals.netPaidInrMinor, "INR")}. ` : "") +
-              (ledger.totals.remainingInrMinor > 0
-                ? `${formatMoney(ledger.totals.remainingInrMinor, "INR")} still due of ${formatMoney(ledger.totals.billedInrMinor, "INR")}`
+              (hasMoney(ledger.totalsByCurrency.refunded) ? `${formatMoneyTotal(ledger.totalsByCurrency.refunded, "split")} refunded, net ${formatMoneyTotal(ledger.totalsByCurrency.netPaid, "split")}. ` : "") +
+              (hasMoney(ledger.totalsByCurrency.remaining)
+                ? `${formatMoneyTotal(ledger.totalsByCurrency.remaining, "split")} still due of ${formatMoneyTotal(ledger.totalsByCurrency.billed, "split")}`
                 : "Nothing due")
             }
-            tone={ledger.totals.remainingInrMinor > 0 ? "warning" : "neutral"}
+            tone={hasMoney(ledger.totalsByCurrency.remaining) ? "warning" : "neutral"}
             href={`${base}?tab=dues`}
           />
         </div>
@@ -601,14 +605,15 @@ function DuesTab({
   nameOf: (id: string) => string;
   projectName: Map<string, string>;
 }) {
-  const { totals } = ledger;
+  const totals = ledger.totalsByCurrency;
+  const pair = (m: Money) => formatMoneyTotal(m, "split");
   return (
     <div className="space-y-4">
-      <div className={cn("grid grid-cols-1 gap-[var(--admin-gap)] [&_.leading-none]:text-[1.75rem]", totals.refundedInrMinor > 0 ? "@xl:grid-cols-4" : "@xl:grid-cols-3")}>
-        <StatCard label="Billed" value={formatMoney(totals.billedInrMinor, "INR", { zeroLabel: "₹0" })} hint={totals.refundedInrMinor > 0 ? "Net paid plus still due, in INR" : "Paid plus still due, in INR"} />
-        <StatCard label="Paid" value={formatMoney(totals.paidInrMinor, "INR", { zeroLabel: "₹0" })} hint="Every paid order, as recorded" />
-        {totals.refundedInrMinor > 0 ? <StatCard label="Refunded" value={formatMoney(totals.refundedInrMinor, "INR", { zeroLabel: "₹0" })} hint={`Net paid ${formatMoney(totals.netPaidInrMinor, "INR", { zeroLabel: "₹0" })}`} /> : null}
-        <StatCard label="Remaining" value={formatMoney(totals.remainingInrMinor, "INR", { zeroLabel: "₹0" })} hint="Unpaid offers and monthly instalments left" />
+      <div className={cn("grid grid-cols-1 gap-[var(--admin-gap)] [&_.leading-none]:text-[1.75rem]", hasMoney(totals.refunded) ? "@xl:grid-cols-4" : "@xl:grid-cols-3")}>
+        <StatCard label="Billed" value={pair(totals.billed)} hint={hasMoney(totals.refunded) ? "Net paid plus still due, per currency" : "Paid plus still due, per currency"} />
+        <StatCard label="Paid" value={pair(totals.paid)} hint="Every paid order, as recorded" />
+        {hasMoney(totals.refunded) ? <StatCard label="Refunded" value={pair(totals.refunded)} hint={`Net paid ${pair(totals.netPaid)}`} /> : null}
+        <StatCard label="Remaining" value={pair(totals.remaining)} hint="Unpaid offers and monthly instalments left" />
       </div>
       <DataTable
         basePath={base}

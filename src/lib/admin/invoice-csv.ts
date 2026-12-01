@@ -1,9 +1,11 @@
 import { formatIstStamp } from "../format.ts";
-import { LUT_NUMBER, placeOfSupply, splitGst } from "../gst.ts";
+import { LUT_NUMBER } from "../gst.ts";
 import type { CsvColumn } from "./csv.ts";
-import { addressMissing, displayInvoiceNumber, INVOICE_KINDS, PAID_BY_LABEL, type AdminInvoiceRow, type InvoiceKind, type InvoiceLayout } from "./invoice-rows.ts";
+import { gstCsvCells } from "./gst-split.ts";
+import { promoCsvCells } from "./payment-audit.ts";
+import { addressMissing, displayInvoiceNumber, gstOfRow, INVOICE_KINDS, PAID_BY_LABEL, promoAuditOfRow, type AdminInvoiceRow, type InvoiceKind, type InvoiceLayout } from "./invoice-rows.ts";
 
-const gstSplit = (r: AdminInvoiceRow) => splitGst(r.amountMinor, placeOfSupply({ ...r.buyer, currency: r.currency }));
+const gstSplit = gstOfRow;
 const gstBase = (r: AdminInvoiceRow) => gstSplit(r).baseMinor;
 const rupees = (minor: number) => (minor / 100).toFixed(2);
 const day = (iso: string | null | undefined) => formatIstStamp(iso).slice(0, 10);
@@ -31,6 +33,35 @@ export function invoiceCsvColumns(kind: InvoiceKind, layout: InvoiceLayout = kin
     // Findtern's own LUT number, the same on every invoice (last, so existing column positions hold).
     { header: "LUT number", value: () => LUT_NUMBER },
   ];
+  // Added in wave 2, always last so the old positions hold: the GST split, the promo audit, and (employer rows) type and channel.
+  const cell = (r: AdminInvoiceRow) => gstCsvCells(gstSplit(r));
+  const gstTail: CsvColumn<AdminInvoiceRow>[] =
+    kind === "intern" && layout === "invoices"
+      ? [{ header: "Total GST", value: (r) => cell(r).total }, { header: "GST type", value: (r) => cell(r).type }]
+      : [
+          { header: "CGST", value: (r) => cell(r).cgst },
+          { header: "SGST", value: (r) => cell(r).sgst },
+          { header: "IGST", value: (r) => cell(r).igst },
+          { header: "Total GST", value: (r) => cell(r).total },
+          { header: "GST type", value: (r) => cell(r).type },
+        ];
+  const audit: CsvColumn<AdminInvoiceRow>[] =
+    kind === "college"
+      ? []
+      : [
+          { header: "Code applied", value: (r) => promoCsvCells(promoAuditOfRow(r)).code },
+          { header: "Discount %", value: (r) => promoCsvCells(promoAuditOfRow(r)).percent },
+          { header: "Net payable", value: (r) => promoCsvCells(promoAuditOfRow(r)).net },
+        ];
+  const typed: CsvColumn<AdminInvoiceRow>[] =
+    kind === "employer"
+      ? [
+          { header: "Type", value: (r) => r.kind ?? "" },
+          { header: "Channel", value: (r) => r.channel ?? "" },
+          { header: "Paid state", value: (r) => r.paidState ?? "" },
+        ]
+      : [];
+  const wave2 = [...gstTail, ...audit, ...typed];
   const refunds: CsvColumn<AdminInvoiceRow>[] = [
     { header: "Refunded", value: (r) => rupees(refunded(r)) },
     { header: "Net of refunds", value: (r) => rupees(r.amountMinor - refunded(r)) },
@@ -59,6 +90,7 @@ export function invoiceCsvColumns(kind: InvoiceKind, layout: InvoiceLayout = kin
       ...refunds,
       ...review,
       ...stamps,
+      ...wave2,
     ];
   }
   const party = kind === "intern" ? "Intern Name" : k.party;
@@ -96,5 +128,6 @@ export function invoiceCsvColumns(kind: InvoiceKind, layout: InvoiceLayout = kin
     ...refunds,
     ...(kind === "employer" ? review : []),
     ...stamps,
+    ...wave2,
   ];
 }

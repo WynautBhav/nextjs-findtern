@@ -59,7 +59,7 @@ test("Employer invoices = Orders' paid and refunded rows that are receipts, for 
   // Same collected money on both tabs: the invoice rows carry all of it.
   const all = ledgerTotals(orders);
   const inv = ledgerTotals(orders.filter(isInvoiceRow));
-  assert.equal(inv.collectedMinor, all.collectedMinor);
+  assert.deepEqual(inv.collected, all.collected);
   assert.equal(inv.collectedCount, orders.filter(isInvoiceRow).length);
   assert.equal(inv.notCollectedCount, 0);
   assert.equal(all.collectedCount, inv.collectedCount + 1); // the ₹0 free order is paid but has no invoice

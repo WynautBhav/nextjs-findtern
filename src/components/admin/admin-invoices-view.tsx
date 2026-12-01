@@ -8,17 +8,22 @@ import { StatCard, StatGrid } from "@/components/admin/stat-card";
 import { StatusBadge } from "@/components/admin/status-badge";
 import {
   addressMissing,
+  CHANNEL_KEY,
   displayInvoiceNumber,
   displayStatus,
   feeSegments,
   type FeeSegmentKey,
   filterInvoiceRows,
   gatewayLabel,
+  gstOfRow,
   INVOICE_KINDS,
   isWaivedRow,
   invoiceFilters,
+  KIND_KEY,
+  ledgerGst,
   PAID_BY,
   PAID_BY_LABEL,
+  promoAuditOfRow,
   promoCodeOptions,
   sortInvoiceRows,
   type AdminInvoiceRow,
@@ -29,7 +34,8 @@ import {
 import { parsePageRequest, toQueryString } from "@/lib/admin/params";
 import { ledgerTotals } from "@/lib/admin/revenue";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
-import { placeOfSupply, splitGst } from "@/lib/gst";
+import { formatMoneyTotal } from "@/lib/admin/billing/currency";
+import { gstLine, gstSegmentsLine, gstTaxMinor } from "@/lib/admin/gst-split";
 import type { InvoiceSeller } from "@/lib/invoice";
 
 export type { AdminInvoiceRow };
@@ -76,18 +82,17 @@ export function AdminInvoicesView({
   const shown = filtered.slice((page - 1) * req.perPage, page * req.perPage);
   const offset = (page - 1) * req.perPage;
 
-  // One currency: USD converted at ₹100/$. Over the filtered rows, so the
-  // tiles agree with the table under them.
-  // Paid, discounts and pending come from the one money layer
-  // (lib/admin/revenue): paid payment rows only, so they reconcile with
-  // Transactions, Reports and the Dashboard.
+  // Rupees and dollars side by side, never one summed figure. Over the filtered rows, so the tiles agree with the table
+  // under them. Paid, discounts and pending come from the one money layer (lib/admin/revenue): paid payment rows only, so
+  // they reconcile with Transactions, Reports and the Dashboard. GST is the split of the received rows (CGST, SGST, IGST).
   const totals = ledgerTotals(filtered, uncounted);
+  const gstTotals = ledgerGst(filtered, uncounted);
 
   const money = (minor: number, currency: string) => formatMoney(minor, currency === "USD" ? "USD" : "INR", { zeroLabel: false });
-  const gstOf = (r: AdminInvoiceRow) => r.amountMinor - splitGst(r.amountMinor, placeOfSupply({ ...r.buyer, currency: r.currency })).baseMinor;
+  const rupees = (minor: number) => formatMoney(minor, "INR", { zeroLabel: false });
   const codes = promoCodeOptions(rows);
   const none = <span className="text-text-subtle">—</span>;
-  const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: "₹0" });
+  const employer = kind === "employer";
   const noun = kind === "intern" ? "payments" : orders ? "orders" : "invoices";
 
   const numberCol: Column<AdminInvoiceRow> = {
@@ -134,17 +139,19 @@ export function AdminInvoicesView({
     cell: (r) => <span className="block max-w-40 truncate text-text-subtle" title={r.partyEmail}>{r.partyEmail}</span>,
   };
   const whatCol = (header: string): Column<AdminInvoiceRow> => ({
-    header,
+    header: employer ? `${header} / type` : header,
     cell: (r) =>
       college ? (
         <div className="whitespace-nowrap">
           <p className="nums whitespace-nowrap">{formatNumber(r.seats ?? 0)} seats</p>
           <p className="nums whitespace-nowrap text-xs text-text-subtle">{formatNumber(r.seatsUsed ?? 0)} redeemed</p>
         </div>
-      ) : r.interns ? (
-        <span className="block max-w-44 truncate" title={r.interns.split("; ").join(", ")}>{r.interns.split("; ").join(", ")}</span>
       ) : (
-        none
+        <div className="min-w-0">
+          {r.interns ? <span className="block max-w-44 truncate" title={r.interns.split("; ").join(", ")}>{r.interns.split("; ").join(", ")}</span> : none}
+          {/* What the payment is and how its hires came (lib/admin/payment-kind), under the interns. */}
+          {employer && r.kind ? <span className="block max-w-44 truncate text-xs text-text-subtle">{[r.kind, r.channel].filter(Boolean).join(" · ")}</span> : null}
+        </div>
       ),
   });
   const amountCol: Column<AdminInvoiceRow> = {
@@ -156,20 +163,27 @@ export function AdminInvoicesView({
         <p className="nums font-semibold text-foreground">{money(r.amountMinor, r.currency)}</p>
         {isWaivedRow(r) ? <p className="nums text-xs text-text-subtle">list value waived {money(r.waivedMinor ?? 0, r.currency)}</p> : null}
         {(r.refundedMinor ?? 0) > 0 ? <p className="nums text-xs text-text-subtle">refunded {money(r.refundedMinor ?? 0, r.currency)} · net {money(Math.max(0, r.amountMinor - (r.refundedMinor ?? 0)), r.currency)}</p> : null}
-        {/* Orders has no discount or promo column of its own: they ride under the amount. */}
-        {orders && ((r.discountMinor ?? 0) > 0 || r.promoCode) ? (
-          <p className="nums text-xs text-text-subtle">
-            {r.promoCode ? <span className="font-semibold text-foreground">{r.promoCode}</span> : null}
-            {(r.discountMinor ?? 0) > 0 ? ` − ${money(r.discountMinor ?? 0, r.currency)}` : r.promoCode ? " · discount not recorded" : ""}
-          </p>
-        ) : null}
+        {/* Orders has no discount or promo column of its own: the audit rides under the amount (the amount is the net payable). */}
+        {orders && ((r.discountMinor ?? 0) > 0 || r.promoCode) ? <PromoLine row={r} money={money} /> : null}
       </div>
     ),
   };
+  // GST on the discounted net, split the way it was charged: CGST + SGST for a Rajasthan buyer, IGST elsewhere, Export for a dollar buyer.
   const gstCol = (header: string): Column<AdminInvoiceRow> => ({
     header,
     align: "right",
-    cell: (r) => (r.amountMinor > 0 && gstOf(r) > 0 ? <span className="nums whitespace-nowrap">{money(gstOf(r), r.currency)}</span> : none),
+    cell: (r) => {
+      if (r.amountMinor <= 0) return none;
+      const g = gstOfRow(r);
+      return g.mode === "export" ? (
+        <span className="text-xs text-text-subtle">Export</span>
+      ) : (
+        <div className="ml-auto max-w-36">
+          <p className="nums whitespace-nowrap">{money(gstTaxMinor(g), r.currency)}</p>
+          <p className="nums text-xs text-text-subtle">{gstLine(g, rupees)}</p>
+        </div>
+      );
+    },
   });
   const discountCol: Column<AdminInvoiceRow> = {
     header: "Discount",
@@ -178,7 +192,16 @@ export function AdminInvoicesView({
   };
   const promoCol: Column<AdminInvoiceRow> = {
     header: "Promo code",
-    cell: (r) => (r.promoCode ? <span className="block max-w-32 truncate text-text-subtle" title={r.promoCode}>{r.promoCode}</span> : none),
+    cell: (r) => {
+      const a = promoAuditOfRow(r);
+      if (!a.codeLabel) return none;
+      return (
+        <div className="max-w-36">
+          <span className="block truncate text-text-subtle" title={a.codeLabel}>{a.codeLabel}</span>
+          <span className="nums block text-xs text-text-subtle">{a.recorded ? (a.discountPercent != null ? `${a.discountPercent}% off` : "discount") : "not recorded"}</span>
+        </div>
+      );
+    },
   };
   const collegeCol: Column<AdminInvoiceRow> = {
     header: "College",
@@ -220,7 +243,7 @@ export function AdminInvoicesView({
         partyCol(college ? "College" : "Employer"),
         whatCol(college ? "Students" : "Intern"),
         amountCol,
-        gstCol("GST 18%"),
+        gstCol("GST"),
         statusCol,
         { header: "Order date", sort: "date", cell: (r) => dateCell(r.createdAt) },
         { header: "Paid date", cell: (r) => dateCell(r.paidAt) },
@@ -232,7 +255,7 @@ export function AdminInvoicesView({
           partyCol("Intern name"),
           emailCol,
           amountCol,
-          gstCol("GST (18%)"),
+          gstCol("GST"),
           discountCol,
           promoCol,
           collegeCol,
@@ -247,13 +270,14 @@ export function AdminInvoicesView({
           emailCol,
           whatCol(college ? "Students" : "Intern"),
           amountCol,
-          gstCol("GST (18%)"),
+          gstCol("GST"),
           ...(college ? [] : [discountCol, promoCol]),
           statusCol,
           { header: "Date", sort: "date", cell: (r) => dateCell(r.paidAt ?? r.createdAt) },
           actionsCol,
         ];
 
+  const split = (m: Parameters<typeof formatMoneyTotal>[0]) => formatMoneyTotal(m, "split");
   const tiles = [
     <StatCard
       key="total"
@@ -268,31 +292,32 @@ export function AdminInvoicesView({
       fit
       featured
       label="Paid"
-      value={inr(totals.collectedMinor)}
-      hint={`${formatNumber(totals.collectedCount)} paid ${totals.collectedCount === 1 ? noun.replace(/s$/, "") : noun} · gross, before refunds${college ? "" : " · USD at ₹100/$"}${totals.markedPaidCount ? ` · ${formatNumber(totals.markedPaidCount)} marked paid elsewhere, not counted` : ""}`}
+      value={split(totals.collected)}
+      hint={`${formatNumber(totals.collectedCount)} paid ${totals.collectedCount === 1 ? noun.replace(/s$/, "") : noun} · gross, before refunds · ₹ and $ kept apart${totals.markedPaidCount ? ` · ${formatNumber(totals.markedPaidCount)} marked paid elsewhere, not counted` : ""}`}
       tone="neutral"
     />,
     <StatCard
       key="pending"
       fit
       label="Pending"
-      value={inr(totals.notCollectedMinor)}
+      value={split(totals.notCollected)}
       hint={settledOnly ? "Unpaid checkouts are listed under Orders" : `${formatNumber(totals.notCollectedCount)} unpaid, failed or abandoned`}
       tone="neutral"
     />,
-    ...(totals.refundedMinor > 0
-      ? [<StatCard key="refunded" fit label="Refunded" value={inr(totals.refundedMinor)} hint={`Net paid ${inr(totals.netCollectedMinor)}`} tone="neutral" />]
+    <StatCard key="gst" fit label="GST in paid" value={rupees(gstTotals.totalMinor)} hint={`${gstSegmentsLine(gstTotals, rupees)} · dollar orders are exports, no GST`} tone="neutral" />,
+    ...(totals.refunded.inr > 0 || totals.refunded.usd > 0
+      ? [<StatCard key="refunded" fit label="Refunded" value={split(totals.refunded)} hint={`Net paid ${split(totals.netCollected)}`} tone="neutral" />]
       : []),
     ...(college
       ? []
-      : [<StatCard key="discounts" fit label="Discounts given" value={inr(totals.discountMinor)} hint="Promo codes and legacy discounts on paid rows" tone="neutral" />]),
+      : [<StatCard key="discounts" fit label="Discounts given" value={split(totals.discount)} hint="Promo codes and legacy discounts on paid rows" tone="neutral" />]),
     ...(totals.waivedCount
       ? [
           <StatCard
             key="waived"
             fit
             label="Waived"
-            value={inr(totals.waivedMinor ?? 0)}
+            value={split(totals.waived ?? { inr: 0, usd: 0 })}
             hint={`${formatNumber(totals.waivedCount)} complimentary ${totals.waivedCount === 1 ? "order" : "orders"} (full-waiver code) · not money received`}
             tone="neutral"
           />,
@@ -308,6 +333,14 @@ export function AdminInvoicesView({
     ...(kind === "employer" ? [{ value: "review", label: "Needs review" }] : []),
   ];
   const statusFilter = { key: "status", label: "Status", options: statusOptions };
+  // Employer payments: what it is, how its hires came, did the money arrive (lib/admin/payment-kind).
+  const typeFilters = employer
+    ? [
+        { key: "type", label: "Type", options: Object.entries(KIND_KEY).filter(([k]) => k !== "other").map(([value, label]) => ({ value, label })) },
+        { key: "channel", label: "Channel", options: Object.entries(CHANNEL_KEY).map(([value, label]) => ({ value, label })) },
+        ...(settledOnly ? [] : [{ key: "paid", label: "Payment", options: [{ value: "paid", label: "Paid" }, { value: "pending", label: "Pending" }] }]),
+      ]
+    : [];
   const currencyFilter = { key: "currency", label: "Currency", options: [{ value: "INR", label: "INR" }, { value: "USD", label: "USD" }] };
   const promoFilters = college
     ? []
@@ -323,8 +356,8 @@ export function AdminInvoicesView({
   ];
   // Orders: currency, status, then the promo filters; the invoice tabs: status, promo, code, then what each adds.
   const filters = orders
-    ? [...(college ? [] : [currencyFilter]), statusFilter, ...promoFilters]
-    : [statusFilter, ...promoFilters, ...(kind === "intern" ? internFilters : college ? [] : [currencyFilter])];
+    ? [...(college ? [] : [currencyFilter]), statusFilter, ...typeFilters, ...promoFilters]
+    : [statusFilter, ...typeFilters, ...promoFilters, ...(kind === "intern" ? [currencyFilter, ...internFilters] : college ? [] : [currencyFilter])];
 
   // Intern fees: who covered each paid fee. Over every filter except status and the two that pick a segment, so a segment's
   // count is the list its link opens (the same filters, plus Paid and that segment).
@@ -337,7 +370,7 @@ export function AdminInvoicesView({
     waived: { paidby: "waived", collegeroute: "" },
   };
   const segmentMoney = (inrMinor: number, usdMinor: number) =>
-    [inrMinor > 0 || usdMinor === 0 ? inr(inrMinor) : "", usdMinor > 0 ? formatMoney(usdMinor, "USD", { zeroLabel: false }) : ""].filter(Boolean).join(" + ");
+    [inrMinor > 0 || usdMinor === 0 ? rupees(inrMinor) : "", usdMinor > 0 ? formatMoney(usdMinor, "USD", { zeroLabel: false }) : ""].filter(Boolean).join(" + ");
 
   const range = <DateRangeForm params={params} />;
   const placeholder = college
@@ -352,7 +385,7 @@ export function AdminInvoicesView({
 
   return (
     <div className="space-y-[var(--admin-gap)] lg:space-y-6">
-      <StatGrid cols={tiles.length <= 3 ? 3 : tiles.length === 4 ? 4 : 6}>{tiles}</StatGrid>
+      <StatGrid cols={tiles.length <= 3 ? 3 : tiles.length === 4 ? 4 : tiles.length <= 6 ? 6 : 4}>{tiles}</StatGrid>
 
       {segments.length ? (
         <Panel aria-labelledby="fee-segments">
@@ -411,5 +444,17 @@ export function AdminInvoicesView({
         }}
       />
     </div>
+  );
+}
+
+/** The promo audit under an amount: code (or "College code: X"), percent off and the amount, with the net payable the amount above it already is. */
+function PromoLine({ row, money }: { row: AdminInvoiceRow; money: (minor: number, currency: string) => string }) {
+  const a = promoAuditOfRow(row);
+  if (!a.codeLabel) return null;
+  return (
+    <p className="nums text-xs text-text-subtle" title="The amount above is the net payable, GST included">
+      <span className="font-semibold text-foreground">{a.codeLabel}</span>
+      {a.recorded ? `${a.discountPercent != null ? ` · ${a.discountPercent}%` : ""} · −${money(a.discountMinor, row.currency)}` : " · discount not recorded"}
+    </p>
   );
 }

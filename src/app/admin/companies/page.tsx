@@ -4,7 +4,8 @@ import { Download } from "lucide-react";
 
 import { getDb, schema } from "@/lib/db";
 import { q } from "@/lib/college/sql";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
+import { formatMoneyTotal } from "@/lib/admin/billing/currency";
 import { companyMoney } from "@/lib/admin/company-money";
 import { flattenParams, parsePageRequest, searchAny, toPage, toQueryString } from "@/lib/admin/params";
 import { revenueAmountSql } from "@/lib/admin/revenue";
@@ -34,6 +35,11 @@ const SORTS = ["name", "joined", "country", "projects", "proposals", "hires", "p
 const projectCount = sql<number>`(select count(*)::int from ${schema.projects} p where p.employer_id = ${q(schema.employers, schema.employers.id)})`;
 const proposalCount = sql<number>`(select count(*)::int from ${schema.proposals} p where p.employer_id = ${q(schema.employers, schema.employers.id)})`;
 const hireCount = sql<number>`(select count(*)::int from ${schema.proposals} p where p.employer_id = ${q(schema.employers, schema.employers.id)} and ${hiredWhere("p")})`;
+/** Paid per currency (what the Paid column shows): rupees and dollars are never added. `paidTotal` below only orders the column. */
+const paidIn = (usd: boolean) =>
+  sql<number>`(select coalesce(sum(${revenueAmountSql(sql`ep.amount_minor`, sql`ep.raw`)}), 0)::bigint from ${schema.employerPayments} ep where ep.employer_id = ${q(schema.employers, schema.employers.id)} and ep.status in ('paid','refunded','partially_refunded') and (upper(coalesce(ep.currency, 'INR')) = 'USD') = ${usd})`;
+const paidInr = paidIn(false);
+const paidUsd = paidIn(true);
 const paidTotal = sql<number>`(select coalesce(sum(${inrMinorSql(revenueAmountSql(sql`ep.amount_minor`, sql`ep.raw`), sql`ep.currency`)}), 0)::bigint from ${schema.employerPayments} ep where ep.employer_id = ${q(schema.employers, schema.employers.id)} and ep.status in ('paid','refunded','partially_refunded'))`;
 
 export default async function AdminCompaniesPage({
@@ -109,6 +115,8 @@ export default async function AdminCompaniesPage({
           proposalCount,
           hireCount,
           paidTotal,
+          paidInr,
+          paidUsd,
         })
         .from(schema.employers)
         .where(where)
@@ -297,12 +305,14 @@ export default async function AdminCompaniesPage({
             align: "right",
             cell: (row) => {
               const m = money.get(row.id);
-              return Number(row.paidTotal) > 0 ? (
+              const paid = { inr: Number(row.paidInr), usd: Number(row.paidUsd) };
+              const back = m?.refunded ?? { inr: 0, usd: 0 };
+              return paid.inr > 0 || paid.usd > 0 ? (
                 <div>
-                  <p className="font-medium text-ink-900">{formatMoney(Number(row.paidTotal), "INR")}</p>
-                  {m && m.refundedInrMinor > 0 ? (
+                  <p className="font-medium text-ink-900">{formatMoneyTotal(paid, "split")}</p>
+                  {back.inr > 0 || back.usd > 0 ? (
                     <p className="text-xs text-text-subtle">
-                      refunded {formatMoney(m.refundedInrMinor, "INR")} · net {formatMoney(Math.max(0, Number(row.paidTotal) - m.refundedInrMinor), "INR")}
+                      refunded {formatMoneyTotal(back, "split")} · net {formatMoneyTotal({ inr: Math.max(0, paid.inr - back.inr), usd: Math.max(0, paid.usd - back.usd) }, "split")}
                     </p>
                   ) : null}
                   {m?.lastPaymentAt ? <p className="text-xs text-text-subtle">last {formatDate(m.lastPaymentAt)}</p> : null}
@@ -317,9 +327,9 @@ export default async function AdminCompaniesPage({
             align: "right",
             cell: (row) => {
               const m = money.get(row.id);
-              return m && m.amountLeftInrMinor > 0 ? (
+              return m && (m.amountLeft.inr > 0 || m.amountLeft.usd > 0) ? (
                 <div>
-                  <p className="font-semibold text-ink-900">{formatMoney(m.amountLeftInrMinor, "INR")}</p>
+                  <p className="font-semibold text-ink-900">{formatMoneyTotal(m.amountLeft, "split")}</p>
                   {m.nextDueDate ? <p className="text-xs text-text-subtle">next {formatDate(m.nextDueDate)}</p> : null}
                 </div>
               ) : (

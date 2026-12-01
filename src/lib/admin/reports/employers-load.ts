@@ -119,7 +119,8 @@ export type CompanyRow = {
   id: string; name: string; email: string; city: string | null; state: string | null; country: string | null; joined: Date | string | null;
   projects: number; live: number; paused: number; closed: number;
   sent: number; accepted: number; rejected: number; pending: number; expired: number; withdrawn: number; interviews: number; hires: number;
-  paidMinor: number; mode: string | null;
+  /** Settled payments in the window, rupees and dollars apart (never added). */
+  paid: { inr: number; usd: number }; mode: string | null;
 };
 
 const SORT_SQL: Record<CompanyFilter["sort"], string> = {
@@ -161,7 +162,11 @@ export async function loadCompanies(f: CompanyFilter, w: ReportWindow, opts: { l
         count(*) FILTER (WHERE ${hiredWhere("proposals")} AND ${win("coalesce(hired_at, updated_at)")}) AS hires
       FROM ${schema.proposals} GROUP BY employer_id) pp ON pp.employer_id = employers.id
     LEFT JOIN (SELECT employer_id, count(*) AS n FROM ${schema.interviews} WHERE ${win("created_at")} GROUP BY employer_id) iv ON iv.employer_id = employers.id
-    LEFT JOIN (SELECT employer_id, sum(${inrMinorSql(revenueAmountSql(sql`amount_minor`, sql`raw`), sql`currency`)})::bigint AS paid_minor,
+    LEFT JOIN (SELECT employer_id,
+        sum(CASE WHEN upper(coalesce(currency, 'INR')) = 'USD' THEN 0 ELSE ${revenueAmountSql(sql`amount_minor`, sql`raw`)} END)::bigint AS paid_inr,
+        sum(CASE WHEN upper(coalesce(currency, 'INR')) = 'USD' THEN ${revenueAmountSql(sql`amount_minor`, sql`raw`)} ELSE 0 END)::bigint AS paid_usd,
+        -- ordering only: a converted size so a bigger payer sorts higher; it is never shown.
+        sum(${inrMinorSql(revenueAmountSql(sql`amount_minor`, sql`raw`), sql`currency`)})::bigint AS paid_minor,
         (array_agg(raw->'notes'->>'paymentMode' ORDER BY coalesce(paid_at, created_at) DESC))[1] AS mode
       FROM ${schema.employerPayments}
       WHERE status IN (${sql.join(SETTLED_STATUSES.map((s) => sql`${s}`), sql`, `)}) AND ${win("coalesce(paid_at, created_at)")}
@@ -175,7 +180,7 @@ export async function loadCompanies(f: CompanyFilter, w: ReportWindow, opts: { l
             coalesce(pp.sent, 0)::int AS sent, coalesce(pp.accepted, 0)::int AS accepted, coalesce(pp.rejected, 0)::int AS rejected,
             coalesce(pp.pending, 0)::int AS pending, coalesce(pp.expired, 0)::int AS expired, coalesce(pp.withdrawn, 0)::int AS withdrawn,
             coalesce(iv.n, 0)::int AS interviews, coalesce(pp.hires, 0)::int AS hires,
-            coalesce(pay.paid_minor, 0)::bigint AS paid_minor, pay.mode
+            coalesce(pay.paid_minor, 0)::bigint AS paid_minor, coalesce(pay.paid_inr, 0)::bigint AS paid_inr, coalesce(pay.paid_usd, 0)::bigint AS paid_usd, pay.mode
           ${from} WHERE ${where} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`)
         .then((r) => r.rows as Record<string, unknown>[]),
     ),
@@ -190,7 +195,7 @@ export async function loadCompanies(f: CompanyFilter, w: ReportWindow, opts: { l
       city: (r.city as string | null) ?? null, state: (r.state as string | null) ?? null, country: (r.country as string | null) ?? null, joined: (r.created_at as Date | string | null) ?? null,
       projects: n(r.projects), live: n(r.live), paused: n(r.paused), closed: n(r.closed),
       sent: n(r.sent), accepted: n(r.accepted), rejected: n(r.rejected), pending: n(r.pending), expired: n(r.expired), withdrawn: n(r.withdrawn),
-      interviews: n(r.interviews), hires: n(r.hires), paidMinor: n(r.paid_minor), mode: (r.mode as string | null) ?? null,
+      interviews: n(r.interviews), hires: n(r.hires), paid: { inr: n(r.paid_inr), usd: n(r.paid_usd) }, mode: (r.mode as string | null) ?? null,
     })),
   };
 }

@@ -9,7 +9,8 @@ import { canWrite } from "@/lib/admin/permissions";
 import { flattenParams, parsePageRequest, toQueryString, type RawSearchParams } from "@/lib/admin/params";
 import { getSession } from "@/lib/auth";
 import { formatDate, formatMoney } from "@/lib/format";
-import { filterCounts, filterSubscriptionRows, parseStatusFilter, SOURCE_LABELS, STATUS_FILTER_LABELS, STATUS_FILTERS, type SubscriptionRow, type SubscriptionSummary } from "@/lib/subscription/admin-list";
+import { gstSegmentsLine } from "@/lib/admin/gst-split";
+import { filterCounts, filterSubscriptionRows, parseCurrency, parseStatusFilter, SOURCE_LABELS, STATUS_FILTER_LABELS, STATUS_FILTERS, type SubscriptionRow, type SubscriptionSummary } from "@/lib/subscription/admin-list";
 import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
 import { GrantAccessButton, RowActions, SubscriptionNotice } from "./subscription-actions";
 
@@ -24,13 +25,13 @@ function statusLabel(r: SubscriptionRow): string {
 }
 
 /** The revenue tile: ex-GST money in the currency it was paid in. Rupees lead; dollars ride in the caption and are never added to them. */
-function revenueTile(revenue: SubscriptionSummary["revenue"]): { value: string; hint: string } {
+function revenueTile(revenue: SubscriptionSummary["revenue"], gst: SubscriptionSummary["gst"]): { value: string; hint: string } {
   const inr = revenue.INR;
   const usd = revenue.USD;
   const money = (minor: number, currency: string) => formatMoney(minor, currency, { zeroLabel: false });
   if (!inr && !usd) return { value: money(0, "INR"), hint: "No paid subscriptions yet" };
   const parts = [
-    inr ? `${money(inr.gstMinor, "INR")} GST on top` : null,
+    inr ? `${gstSegmentsLine(gst, (m) => money(m, "INR"))} GST on top` : null,
     inr && usd ? `${money(usd.exGstMinor, "USD")} paid in dollars` : null,
   ].filter(Boolean);
   if (!inr && usd) return { value: money(usd.exGstMinor, "USD"), hint: "Paid in dollars, no GST" };
@@ -71,13 +72,14 @@ export default async function AdminSubscriptionsPage({ searchParams }: { searchP
   }
 
   const counts = filterCounts(loaded.rows, now);
-  const filtered = filterSubscriptionRows(loaded.rows, { status, q: req.search, now });
-  const revenue = revenueTile(loaded.summary.revenue);
+  const currency = parseCurrency(params.currency);
+  const filtered = filterSubscriptionRows(loaded.rows, { status, q: req.search, currency, now });
+  const revenue = revenueTile(loaded.summary.revenue, loaded.summary.gst);
   const pages = Math.max(1, Math.ceil(filtered.length / req.perPage));
   const current = Math.min(req.page, pages);
   const shown = filtered.slice((current - 1) * req.perPage, current * req.perPage);
-  const tabHref = (s: string) => `/admin/subscriptions${toQueryString({ ...(s === "all" ? {} : { status: s }), q: req.search })}`;
-  const csvHref = `/api/admin/subscriptions${toQueryString({ format: "csv", status: status === "all" ? "" : status, q: req.search })}`;
+  const tabHref = (s: string) => `/admin/subscriptions${toQueryString({ ...(s === "all" ? {} : { status: s }), q: req.search, currency })}`;
+  const csvHref = `/api/admin/subscriptions${toQueryString({ format: "csv", status: status === "all" ? "" : status, q: req.search, currency })}`;
 
   const columns: Column<SubscriptionRow>[] = [
     { header: "Company", cell: (r) => <IdentityCell name={r.company} id={r.employerId} sub={r.email} href={`/admin/companies/${encodeURIComponent(r.employerId)}`} /> },
@@ -106,7 +108,8 @@ export default async function AdminSubscriptionsPage({ searchParams }: { searchP
         return (
           <div className="flex flex-col items-end">
             <span>{amount}</span>
-            {r.source === "paid" && r.gstMinor ? <span className="text-[0.8125rem] text-text-subtle">+ {formatMoney(r.gstMinor, r.currency ?? "INR", { zeroLabel: false })} GST</span> : null}
+            {r.source === "paid" && r.gstMinor ? <span className="text-[0.8125rem] text-text-subtle">+ {gstSegmentsLine({ cgstMinor: r.cgstMinor ?? 0, sgstMinor: r.sgstMinor ?? 0, igstMinor: r.igstMinor ?? 0, totalMinor: r.gstMinor }, (m) => formatMoney(m, r.currency ?? "INR", { zeroLabel: false }))}</span> : r.source === "paid" && r.currency === "USD" ? <span className="text-[0.8125rem] text-text-subtle">Export, no GST</span> : null}
+            {r.source !== "manual" && r.promoCode ? <span className="nums text-[0.8125rem] text-text-subtle">{r.promoCode}{(r.discountMinor ?? 0) > 0 ? ` · ${r.discountPercent != null ? `${r.discountPercent}% · ` : ""}−${formatMoney(r.discountMinor ?? 0, r.currency ?? "INR", { zeroLabel: false })}` : " · not recorded"}</span> : null}
             {r.orderRef ? (
               <Link
                 href={`/admin/orders?q=${encodeURIComponent(r.orderRef)}`}
@@ -166,6 +169,7 @@ export default async function AdminSubscriptionsPage({ searchParams }: { searchP
           noun="subscriptions"
           caption="Findtern Pro subscriptions (one plan)"
           searchPlaceholder="Search company or email"
+          filters={[{ key: "currency", label: "Currency", options: [{ value: "INR", label: "INR" }, { value: "USD", label: "USD" }] }]}
           exportHref={csvHref}
           empty={{
             title: loaded.rows.length === 0 ? "No subscriptions yet" : "Nothing in this view",

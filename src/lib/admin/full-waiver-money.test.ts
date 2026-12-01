@@ -18,23 +18,23 @@ test("a waived order is not money received", () => {
 test("ledger totals: the waived order adds nothing to collected, its count or the discount total, and shows as Waived", () => {
   const without = ledgerTotals([paid]);
   const withWaiver = ledgerTotals([paid, waived]);
-  assert.equal(withWaiver.collectedMinor, without.collectedMinor);
+  assert.deepEqual(withWaiver.collected, without.collected);
   assert.equal(withWaiver.collectedCount, without.collectedCount, "a waived order is not a paid order");
-  assert.equal(withWaiver.discountMinor, without.discountMinor, "the waived value is not a discount given");
-  assert.equal(withWaiver.waivedMinor, 3_520_000);
+  assert.deepEqual(withWaiver.discount, without.discount, "the waived value is not a discount given");
+  assert.deepEqual(withWaiver.waived, { inr: 3_520_000, usd: 0 });
   assert.equal(withWaiver.waivedCount, 1);
-  const { waivedMinor: _m, waivedCount: _c, ...rest } = withWaiver; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { waived: _m, waivedCount: _c, ...rest } = withWaiver; // eslint-disable-line @typescript-eslint/no-unused-vars
   assert.deepEqual(rest, without, "everything else is exactly what the paid order alone gives");
-  assert.equal(withWaiver.refundedMinor, 0);
+  assert.deepEqual(withWaiver.refunded, { inr: 0, usd: 0 });
 });
 
 test("ledger totals with ONLY waived orders: everything is 0, nothing is NaN", () => {
   const t = ledgerTotals([waived, { ...waived, id: "w2", currency: "USD", amountMinor: 0, waivedMinor: 44_000 }]);
-  assert.equal(t.collectedMinor, 0);
+  assert.deepEqual(t.collected, { inr: 0, usd: 0 });
   assert.equal(t.collectedCount, 0);
-  assert.equal(t.netCollectedMinor, 0);
-  assert.equal(t.waivedMinor, 3_520_000 + 44_000 * 100);
-  assert.equal(Object.values(t).every((v) => Number.isFinite(v)), true);
+  assert.deepEqual(t.netCollected, { inr: 0, usd: 0 });
+  assert.deepEqual(t.waived, { inr: 3_520_000, usd: 44_000 }, "rupees and dollars stay apart");
+  assert.equal(Object.values(t).flatMap((v) => (typeof v === "number" ? [v] : Object.values(v))).every((v) => Number.isFinite(v)), true);
 });
 
 test("a waived order that is not settled (failed, created) is not counted as waived", () => {
@@ -45,7 +45,7 @@ test("a waived order that is not settled (failed, created) is not counted as wai
 test("ordinary rows are byte-identical with and without the new fields (regression)", () => {
   const rows = [paid, { ...paid, id: "p2", amountMinor: 440_000, currency: "USD", discountMinor: 5_000 }, { id: "u1", status: "created", amountMinor: 100, currency: "INR" }];
   const t = ledgerTotals(rows);
-  assert.deepEqual(t, { collectedMinor: 3_520_000 + 44_000_000, collectedCount: 2, discountMinor: 500_000, notCollectedMinor: 100, notCollectedCount: 1, markedPaidCount: 0, refundedMinor: 0, netCollectedMinor: 47_520_000 });
+  assert.deepEqual(t, { collected: { inr: 3_520_000, usd: 440_000 }, collectedCount: 2, discount: { inr: 0, usd: 5_000 }, notCollected: { inr: 100, usd: 0 }, notCollectedCount: 1, markedPaidCount: 0, refunded: { inr: 0, usd: 0 }, netCollected: { inr: 3_520_000, usd: 440_000 } });
   assert.equal("waivedCount" in t, false, "no waiver keys at all when no waived order exists");
 });
 

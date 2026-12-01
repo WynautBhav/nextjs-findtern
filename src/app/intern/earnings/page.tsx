@@ -12,7 +12,7 @@ import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { loadInternData } from "@/lib/intern-data";
 import { isAcceptedStatus, payoutState, type PayoutRow } from "@/lib/journey";
 import { parseOffer } from "@/lib/offer";
-import { payoutReceiptHtml, payoutReceiptNumber } from "@/lib/payout-receipt";
+import { payoutReceiptOf } from "@/lib/payout-receipt";
 import { eq } from "drizzle-orm";
 
 export const metadata: Metadata = {
@@ -96,11 +96,8 @@ export default async function InternEarnings() {
   const receipts: PayoutReceipts = {};
   for (const p of data.payouts) {
     if (payoutState(p.status) !== "paid") continue;
-    const paymentId = (p.raw as { paymentId?: unknown } | null | undefined)?.paymentId;
-    receipts[p.id] = {
-      html: payoutReceiptHtml({ id: p.id, internName: `${me?.firstName ?? ""} ${me?.lastName ?? ""}`.trim() || "Candidate", amountMinor: p.amountMinor ?? 0, currency: p.currency, paidAt: p.paidAt ?? p.createdAt, referenceId: p.referenceId, paymentId: typeof paymentId === "string" ? paymentId : null, label: p.kind === "completion_bonus" ? "Completion bonus" : "Stipend", sellerName }),
-      fileName: `${payoutReceiptNumber(p.id)}.pdf`,
-    };
+    const { html, fileName } = payoutReceiptOf(p, `${me?.firstName ?? ""} ${me?.lastName ?? ""}`, sellerName);
+    receipts[p.id] = { html, fileName };
   }
 
   const rows = orderEngagements(cards.map((card, i) => ({ card, plan: plans[i], startDate: card.startDate, months: card.months })));

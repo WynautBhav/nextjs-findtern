@@ -8,6 +8,7 @@ import { loadInvoiceHires } from "@/lib/employer-invoice-hires";
 import type { AdminInvoiceRow } from "@/lib/admin/invoice-rows";
 import { orderReview } from "@/lib/payment-flags";
 import { discountLabel, paymentFeeMinor, paymentPromo } from "@/lib/admin/payment-promo";
+import { loadPromoTerms } from "@/lib/admin/payment-audit-load";
 import { passThroughMinorOf } from "@/lib/admin/revenue";
 import { isTestEmployer } from "@/lib/admin/scope";
 import { orderInternsLabel } from "@/lib/admin/order-list";
@@ -81,6 +82,7 @@ export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted
     hires,
   });
 
+  const terms = await loadPromoTerms(rawOrders.map((o) => paymentPromo(o.raw, undefined, o.amountMinor).code));
   const uncounted = new Set(rawOrders.filter((o) => isTestEmployer({ id: o.employerId, companyEmail: o.companyEmail })).map((o) => o.id));
   const rows = rawOrders.map((o) => {
     // New-app promo objects and legacy order notes (ADM-02/13).
@@ -112,6 +114,7 @@ export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted
       partyId: o.employerId,
       interns: orderInternsLabel(o.raw, orderProposalIds(o.raw).map((id) => hires.get(id)?.who).filter((who): who is string => Boolean(who))),
       promoCode: promo.code,
+      promoTerms: promo.code ? (terms.get(promo.code.toLowerCase()) ?? null) : null,
       discountMinor: promo.discountMinor,
       discountLabel: discountLabel(promo, o.amountMinor, paymentFeeMinor(o.raw)),
       // The settle flag, a second payment for the order, a refused amount: each in words, for the badge, filter and CSV.

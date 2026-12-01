@@ -1,7 +1,10 @@
 import { isSubscriptionOrderRaw, subscriptionState, type SubscriptionConfig, type SubscriptionOverride, type SubscriptionState } from "../employer-subscription.ts";
 import { csvFilename, toCsv, type CsvColumn } from "../admin/csv.ts";
 import { isReceipt } from "../admin/revenue.ts";
-import { splitGst } from "../gst.ts";
+import { gstOf, gstTaxMinor, sumGst, type GstTotals } from "../admin/gst-split.ts";
+import { promoAudit } from "../admin/payment-audit.ts";
+import { paymentPromo } from "../admin/payment-promo.ts";
+import { invoiceBuyerOf, type LiveEmployerBuyer } from "../invoice-buyer.ts";
 import { renewalOf } from "./renewal.ts";
 
 /**
@@ -34,7 +37,11 @@ export type SubscriptionPaymentInput = {
   paidAt: Date | null;
   raw: unknown;
 };
-export type EmployerInput = { id: string; name: string | null; companyEmail: string | null };
+/** The company's profile: its state (or GSTIN, PIN, country) is the place of supply of every Pro order it pays, unless the order froze its own buyer. */
+export type EmployerInput = { id: string; name: string | null; companyEmail: string | null; gstNumber?: string | null; state?: string | null; country?: string | null; city?: string | null; billingPincode?: string | null };
+
+const liveBuyerOf = (e: EmployerInput | undefined): LiveEmployerBuyer => ({ companyName: e?.name, companyEmail: e?.companyEmail, gstNumber: e?.gstNumber, state: e?.state, country: e?.country, city: e?.city, billingPincode: e?.billingPincode });
+const buyerFor = (p: Pick<SubscriptionPaymentInput, "raw">, e: EmployerInput | undefined) => invoiceBuyerOf(p.raw, liveBuyerOf(e));
 
 export type SubscriptionRow = {
   employerId: string;
@@ -50,6 +57,14 @@ export type SubscriptionRow = {
   /** What the newest order paid without GST, and the GST on it (same currency); 0 for a waived order, null for a manual grant. */
   feeExGstMinor: number | null;
   gstMinor: number | null;
+  /** The GST above split as it was charged: CGST + SGST for a Rajasthan company, IGST elsewhere, none in dollars; null with `gstMinor`. */
+  cgstMinor?: number | null;
+  sgstMinor?: number | null;
+  igstMinor?: number | null;
+  /** The promo code on the newest order (name), its discount and the percent it took off; null when none. */
+  promoCode?: string | null;
+  discountMinor?: number;
+  discountPercent?: number | null;
   currency: string | null;
   /** The newest subscription order's row id (links to the order in Orders); null for a pure manual grant. */
   paymentRowId: string | null;
@@ -64,10 +79,11 @@ const isWaived = (p: { gateway: string | null }) => p.gateway === "promo_full_wa
  * One order's money without GST. INR carries the 18% GST inside what was paid (the buyer is in India: the order is in INR);
  * USD is an export with none. A waived or zero order moved no money, so it is 0 and 0.
  */
-export function paymentExGst(p: { gateway: string | null; amountMinor: number; currency: string }): { exGstMinor: number; gstMinor: number } {
-  if (!isReceipt(p)) return { exGstMinor: 0, gstMinor: 0 };
-  const split = splitGst(p.amountMinor, p.currency === "INR" ? { kind: "unknown" } : { kind: "export" });
-  return { exGstMinor: split.baseMinor, gstMinor: split.totalMinor - split.baseMinor };
+export function paymentExGst(p: { gateway: string | null; amountMinor: number; currency: string; raw?: unknown }, employer?: EmployerInput): { exGstMinor: number; gstMinor: number; cgstMinor: number; sgstMinor: number; igstMinor: number } {
+  if (!isReceipt(p)) return { exGstMinor: 0, gstMinor: 0, cgstMinor: 0, sgstMinor: 0, igstMinor: 0 };
+  // The buyer is the order's frozen one, else the company's profile; a state we cannot read is IGST (the safe default).
+  const split = gstOf(p.amountMinor, p.currency, buyerFor({ raw: p.raw }, employer));
+  return { exGstMinor: split.baseMinor, gstMinor: gstTaxMinor(split), cgstMinor: split.cgstMinor, sgstMinor: split.sgstMinor, igstMinor: split.igstMinor };
 }
 
 /** `status` as the list filters know it ("none" cannot occur: every listed employer has a payment or an override). */
@@ -102,7 +118,9 @@ export function buildSubscriptionRows(i: {
     const source: SubscriptionSource | null = grantSetsEnd || (!latest && grantInForce) ? "manual" : latest ? (isWaived(latest) ? "promo" : "paid") : null;
     const startedMs = counting[0]?.paidAt?.getTime() ?? (grantInForce && override?.grantedAt ? Date.parse(override.grantedAt) : null);
     const e = employerOf.get(employerId);
-    const fee = source === "manual" || !latest ? null : paymentExGst(latest);
+    const fee = source === "manual" || !latest ? null : paymentExGst(latest, e);
+    const promo = source === "manual" || !latest ? null : paymentPromo(latest.raw, undefined, latest.amountMinor);
+    const audit = latest && promo ? promoAudit({ code: promo.code, discountMinor: promo.discountMinor, amountMinor: latest.amountMinor }) : null;
     rows.push({
       employerId,
       company: e?.name?.trim() || "Unknown company",
@@ -116,6 +134,12 @@ export function buildSubscriptionRows(i: {
       amountMinor: source === "manual" || !latest ? null : latest.amountMinor,
       feeExGstMinor: fee?.exGstMinor ?? null,
       gstMinor: fee?.gstMinor ?? null,
+      cgstMinor: fee?.cgstMinor ?? null,
+      sgstMinor: fee?.sgstMinor ?? null,
+      igstMinor: fee?.igstMinor ?? null,
+      promoCode: audit?.codeLabel ?? null,
+      discountMinor: audit?.discountMinor ?? 0,
+      discountPercent: audit?.discountPercent ?? null,
       currency: source === "manual" || !latest ? null : latest.currency,
       paymentRowId: latest?.id ?? null,
       orderRef: latest?.orderId ?? null,
@@ -128,16 +152,20 @@ export function buildSubscriptionRows(i: {
   return rows.sort((a, b) => rank(a) - rank(b) || (a.endsAt ?? "9").localeCompare(b.endsAt ?? "9") || a.company.localeCompare(b.company));
 }
 
+/** `?currency=` is INR or USD; anything else is no filter. */
+export const parseCurrency = (v: string | null | undefined): "INR" | "USD" | "" => (v === "INR" || v === "USD" ? v : "");
+
 export function parseStatusFilter(v: string | null | undefined): StatusFilter {
   return (STATUS_FILTERS as readonly string[]).includes(v ?? "") ? (v as StatusFilter) : "all";
 }
 
 /** "Active" counts everything with access (including the ones about to end); "Expiring" is the 30-day subset. */
-export function filterSubscriptionRows(rows: readonly SubscriptionRow[], f: { status: StatusFilter; q?: string | null; now?: Date }): SubscriptionRow[] {
+export function filterSubscriptionRows(rows: readonly SubscriptionRow[], f: { status: StatusFilter; q?: string | null; currency?: string | null; now?: Date }): SubscriptionRow[] {
   const q = (f.q ?? "").trim().toLowerCase();
   const now = f.now ?? new Date();
   return rows.filter((r) => {
     if (f.status === "renewals" && !renewalOf(r, now)) return false;
+    if (f.currency && r.currency !== f.currency) return false;
     if (f.status === "active" && !r.active) return false;
     if (f.status === "expiring" && r.status !== "expiring") return false;
     if ((f.status === "expired" || f.status === "revoked") && r.status !== f.status) return false;
@@ -156,20 +184,25 @@ export type SubscriptionSummary = {
   renewals: number;
   /** Subscription money received, without GST and the GST on top, per currency (never added across currencies). */
   revenue: Record<string, { exGstMinor: number; gstMinor: number }>;
+  /** The GST inside those rupee orders by segment (CGST, SGST, IGST), each on the company's own state; dollar orders add none. */
+  gst: GstTotals;
 };
 
 /** The page's tiles. The counts are the tab counts (same filter, same rows); revenue is every paid subscription order, not only each company's newest. */
-export function subscriptionSummary(rows: readonly SubscriptionRow[], payments: readonly SubscriptionPaymentInput[], now: Date = new Date()): SubscriptionSummary {
+export function subscriptionSummary(rows: readonly SubscriptionRow[], payments: readonly SubscriptionPaymentInput[], now: Date = new Date(), employers: readonly EmployerInput[] = []): SubscriptionSummary {
   const counts = filterCounts(rows, now);
   const revenue: SubscriptionSummary["revenue"] = {};
+  const employerOf = new Map(employers.map((e) => [e.id, e]));
+  const splits = [];
   for (const p of payments) {
     if (p.status !== "paid" || !isSubscriptionOrderRaw(p.raw) || !isReceipt(p)) continue;
-    const { exGstMinor, gstMinor } = paymentExGst(p);
+    splits.push(gstOf(p.amountMinor, p.currency, buyerFor(p, employerOf.get(p.employerId))));
+    const { exGstMinor, gstMinor } = paymentExGst(p, employerOf.get(p.employerId));
     const cur = (revenue[p.currency] ??= { exGstMinor: 0, gstMinor: 0 });
     cur.exGstMinor += exGstMinor;
     cur.gstMinor += gstMinor;
   }
-  return { active: counts.active, expiring: counts.expiring, expired: counts.expired, renewals: counts.renewals, revenue };
+  return { active: counts.active, expiring: counts.expiring, expired: counts.expired, renewals: counts.renewals, revenue, gst: sumGst(splits) };
 }
 
 const ist = (iso: string | null) => (iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 10) : "");
@@ -189,6 +222,15 @@ const CSV_COLUMNS: CsvColumn<SubscriptionRow>[] = [
   { header: "Currency", value: (r) => r.currency ?? "" },
   { header: "Order", value: (r) => r.orderRef ?? "" },
   { header: "Note", value: (r) => r.note },
+  // Wave 2, last so the old positions hold: the GST split and the promo audit.
+  { header: "CGST", value: (r) => (r.cgstMinor == null ? "" : (r.cgstMinor / 100).toFixed(2)) },
+  { header: "SGST", value: (r) => (r.sgstMinor == null ? "" : (r.sgstMinor / 100).toFixed(2)) },
+  { header: "IGST", value: (r) => (r.igstMinor == null ? "" : (r.igstMinor / 100).toFixed(2)) },
+  { header: "GST type", value: (r) => (r.gstMinor === null ? "" : r.currency === "USD" ? "Export" : (r.cgstMinor ?? 0) > 0 ? "CGST + SGST" : "IGST") },
+  { header: "Code applied", value: (r) => r.promoCode ?? "" },
+  { header: "Discount %", value: (r) => (r.discountPercent == null ? "" : r.discountPercent) },
+  { header: "Discount", value: (r) => (r.source === "manual" ? "" : ((r.discountMinor ?? 0) / 100).toFixed(2)) },
+  { header: "Net payable", value: (r) => (r.amountMinor === null ? "" : (r.amountMinor / 100).toFixed(2)) },
 ];
 
 export function subscriptionsCsv(rows: readonly SubscriptionRow[]): string {

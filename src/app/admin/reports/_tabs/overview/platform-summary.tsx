@@ -10,13 +10,14 @@ import { Funnel } from "@/components/admin/reports/funnel";
 import { RankCard } from "@/components/admin/reports/rank-card";
 import { StatStrip, trendOf } from "@/components/admin/reports/stat-strip";
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatNumber } from "@/lib/format";
 import { formatPercentDelta, percentChange, previousWindow } from "@/lib/admin/reports-shape";
 import { idIn, realEmployerId, realEmployers } from "@/lib/admin/scope";
 import { loadCompleteProfileIds } from "@/lib/admin/profile-state-load";
 import { hiredProposalSql } from "@/lib/employer-visibility";
 import { istKeySql, istMonthKeys, istMonthLabel, istMonthStart, utcSql } from "@/lib/admin/revenue";
 import { loadCollected, loadReceiptBuckets } from "@/lib/admin/receivables-load";
+import { formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
 import type { TabProps } from "../types";
 import { getSession } from "@/lib/auth";
 import { allows, EXPORT_PERMISSIONS } from "@/lib/admin/permissions";
@@ -54,6 +55,7 @@ export default async function PlatformSummary({ window: w }: TabProps) {
     interviewsMonthly,
     revenueTotal,
     revenueMonthly,
+    revenueMonthlyUsd,
   ] = await Promise.all([
     db.select({ c: count() }).from(schema.users).where(and(eq(schema.users.role, "intern"), from(schema.users.createdAt))),
     // Of the signups above, how many have a complete profile (the admin's rule, as on the Interns page and Dashboard).
@@ -101,6 +103,7 @@ export default async function PlatformSummary({ window: w }: TabProps) {
     // Revenue: one definition (lib/admin/revenue), the period's receipts and six India months of them.
     loadCollected({ since, until }),
     loadReceiptBuckets("month", 6),
+    loadReceiptBuckets("month", 6, undefined, "USD"),
   ]);
 
   const totalSignups = Number(signupsTotal?.c ?? 0);
@@ -119,11 +122,14 @@ export default async function PlatformSummary({ window: w }: TabProps) {
   const proposalsByMonth = new Map(proposalsMonthly.map((r) => [r.month, Number(r.c)]));
   const interviewsByMonth = new Map(interviewsMonthly.map((r) => [r.month, Number(r.c)]));
   const revenueTrend = buckets.map((b) => ({ label: b.label, totalMinor: revenueMonthly.get(b.key)?.totalMinor ?? 0 }));
-  const totalRevenue = revenueTotal.receivedMinor;
+  const revenueTrendUsd = buckets.map((b) => ({ label: b.label, totalMinor: revenueMonthlyUsd.get(b.key)?.totalMinor ?? 0 }));
+  // Rupees and dollars side by side, never one summed figure.
+  const totalRevenue: Money = revenueTotal.received;
   // Change vs the equal span before (only when the period has a start; all time has no "before").
   const prevWindow = previousWindow({ since: since ?? null, until });
-  const revenuePrev = prevWindow ? (await loadCollected(prevWindow)).receivedMinor : null;
-  const revenueChange = revenuePrev === null ? null : percentChange(totalRevenue, revenuePrev);
+  const revenuePrev = prevWindow ? (await loadCollected(prevWindow)).received : null;
+  // The change vs the period before is read on rupees, the one currency every period has.
+  const revenueChange = revenuePrev === null ? null : percentChange(totalRevenue.inr, revenuePrev.inr);
   const trend = buckets.map((b) => ({
     label: b.label,
     proposals: proposalsByMonth.get(b.key) ?? 0,
@@ -181,7 +187,7 @@ export default async function PlatformSummary({ window: w }: TabProps) {
   ].filter((e) => allows(session?.permissions, EXPORT_PERMISSIONS[e.type] ?? null));
 
   const periodWord = w.kind === "all" ? "all time" : w.label.toLowerCase();
-  const inr = (m: number) => formatMoney(m, "INR", { zeroLabel: "\u20b90" });
+  const inr = (m: Money) => formatMoneyTotal(m, "split");
 
   return (
     <section aria-labelledby="platform-summary" className="space-y-5 lg:space-y-6" data-rp="platform-summary">
@@ -200,7 +206,7 @@ export default async function PlatformSummary({ window: w }: TabProps) {
             accent: true,
             delta: formatPercentDelta(revenueChange) || undefined,
             trend: trendOf(revenueChange),
-            note: revenueChange === null ? "Paid orders and intern fees, USD at \u20b9100/$" : "vs the period before",
+            note: revenueChange === null ? "Paid orders, intern fees and college seats" : "rupees vs the period before",
           },
           { label: "Profile completion", value: totalSignups ? `${profileRate}%` : "-", note: `${formatNumber(totalProfiles)} of ${formatNumber(totalSignups)} signups` },
           { label: "Interview conversion", value: totalSignups ? `${interviewRate}%` : "-", note: `${formatNumber(totalInterviews)} interviews for ${formatNumber(totalSignups)} signups` },
@@ -217,13 +223,26 @@ export default async function PlatformSummary({ window: w }: TabProps) {
           views={[
             {
               key: "revenue",
-              tab: "Revenue",
+              tab: "Revenue (₹)",
               title: "How much did we collect each month?",
               note: "Paid orders plus intern fees per India month, last six months, whatever period is picked above.",
               unit: "Rupees collected per month",
               format: "inr",
               series: [{ label: "Revenue collected", tone: "current", points: revenueTrend.map((d) => ({ x: d.label, y: d.totalMinor })) }],
             },
+            ...(revenueTrendUsd.some((d) => d.totalMinor > 0)
+              ? [
+                  {
+                    key: "revenue-usd",
+                    tab: "Revenue ($)",
+                    title: "How many dollars did we collect each month?",
+                    note: "Dollar payments per India month, last six months, kept apart from the rupee chart.",
+                    unit: "Dollars collected per month",
+                    format: "usd" as const,
+                    series: [{ label: "Revenue collected", tone: "current" as const, points: revenueTrendUsd.map((d) => ({ x: d.label, y: d.totalMinor })) }],
+                  },
+                ]
+              : []),
             {
               key: "activity",
               tab: "Proposals",

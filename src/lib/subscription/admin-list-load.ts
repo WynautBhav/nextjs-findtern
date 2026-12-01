@@ -22,8 +22,8 @@ export async function loadSubscriptionRows(now: Date = new Date()): Promise<{ ro
   ]);
   const ids = [...new Set([...payments.map((p) => p.employerId), ...Object.keys(overrides)])];
   const employers = ids.length
-    ? await db.select({ id: schema.employers.id, name: schema.employers.companyName, companyEmail: schema.employers.companyEmail }).from(schema.employers).where(inArray(schema.employers.id, ids))
+    ? await db.select({ id: schema.employers.id, name: schema.employers.companyName, companyEmail: schema.employers.companyEmail, gstNumber: schema.employers.gstNumber, state: schema.employers.state, country: schema.employers.country, city: schema.employers.city, billingPincode: schema.employers.billingPincode }).from(schema.employers).where(inArray(schema.employers.id, ids))
     : [];
   const rows = buildSubscriptionRows({ employers, payments, overrides, config, now });
-  return { rows, enabled: config.enabled, summary: subscriptionSummary(rows, payments, now) };
+  return { rows, enabled: config.enabled, summary: subscriptionSummary(rows, payments, now, employers) };
 }

@@ -12,6 +12,8 @@ export default async function Trend({ window: w, now }: TabProps) {
   const points = (ys: number[]) => spec.keys.map((k, i) => ({ x: bucketLabel(k, spec.bucket), y: ys[i] }));
   const emp = fillSeries(spec.keys, rows, (r) => r.employerMinor + r.collegeMinor);
   const intern = fillSeries(spec.keys, rows, (r) => r.internMinor);
+  const empUsd = fillSeries(spec.keys, rows, (r) => r.employerUsdMinor);
+  const internUsd = fillSeries(spec.keys, rows, (r) => r.internUsdMinor);
   const inrN = fillSeries(spec.keys, rows, (r) => r.inrCount);
   const usdN = fillSeries(spec.keys, rows, (r) => r.usdCount);
   const note = `Per ${spec.bucket} in India time${spec.bucket === "week" ? ", weeks start Monday" : ""}.`;
@@ -21,8 +23,8 @@ export default async function Trend({ window: w, now }: TabProps) {
         views={[
           {
             key: "collected",
-            tab: "Collected",
-            title: "Money received",
+            tab: "Collected (₹)",
+            title: "Rupee money received",
             note: `${note} Employers include college seat sales.`,
             unit: "Rupees",
             format: "inr",
@@ -31,6 +33,22 @@ export default async function Trend({ window: w, now }: TabProps) {
               { label: "From interns", tone: "previous", points: points(intern) },
             ],
           },
+          ...(rows.some((r) => r.employerUsdMinor + r.internUsdMinor > 0)
+            ? [
+                {
+                  key: "collected-usd",
+                  tab: "Collected ($)",
+                  title: "Dollar money received",
+                  note: `${note} Dollars are kept apart from the rupee chart.`,
+                  unit: "Dollars",
+                  format: "usd" as const,
+                  series: [
+                    { label: "From employers", tone: "current" as const, points: points(empUsd) },
+                    { label: "From interns", tone: "previous" as const, points: points(internUsd) },
+                  ],
+                },
+              ]
+            : []),
           {
             key: "currency",
             tab: "Rupee and dollar payments",

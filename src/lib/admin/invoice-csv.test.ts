@@ -118,3 +118,42 @@ test("the Intern invoices export splits GST into CGST, SGST and IGST by the buye
   // a dollar fee carries no GST at all
   assert.deepEqual(["CGST", "SGST", "IGST"].map((h) => at({ currency: "USD", buyer: { name: "A", country: "United States" } }, h)), ["0.00", "0.00", "0.00"]);
 });
+
+// ── wave 2: the shared GST split, the promo audit and the type / channel columns on every export ──
+
+const at = (r: Partial<AdminInvoiceRow>, kind: Parameters<typeof invoiceCsvColumns>[0], layout: Parameters<typeof invoiceCsvColumns>[1], h: string) => {
+  const [head, body] = cells(toCsv([row(r)], invoiceCsvColumns(kind, layout)));
+  assert.ok(head.includes(h), `${kind}/${layout ?? "default"} has a "${h}" column`);
+  return body[head.indexOf(h)];
+};
+
+test("every export splits GST per row: Rajasthan is CGST + SGST, another state IGST, USD is Export", () => {
+  for (const [kind, layout] of [["employer", "orders"], ["employer", "invoices"], ["college", "orders"], ["college", "invoices"], ["intern", "invoices"]] as const) {
+    const raj = { buyer: { name: "A", state: "Rajasthan" }, amountMinor: 118_000 };
+    assert.deepEqual([at(raj, kind, layout, "CGST"), at(raj, kind, layout, "SGST"), at(raj, kind, layout, "IGST"), at(raj, kind, layout, "Total GST"), at(raj, kind, layout, "GST type")], ["90.00", "90.00", "0.00", "180.00", "CGST + SGST"]);
+    const ka = { buyer: { name: "A", state: "Karnataka" }, amountMinor: 118_000 };
+    assert.deepEqual([at(ka, kind, layout, "CGST"), at(ka, kind, layout, "IGST"), at(ka, kind, layout, "GST type")], ["0.00", "180.00", "IGST"]);
+    const usd = { currency: "USD", buyer: { name: "A", country: "United States" }, amountMinor: 35_000 };
+    assert.deepEqual([at(usd, kind, layout, "Total GST"), at(usd, kind, layout, "GST type")], ["0.00", "Export"]);
+  }
+});
+
+test("every export carries the promo audit: code applied, discount percent, discount, net payable", () => {
+  const promo = { promoCode: "SAVE10", discountMinor: 20_000, amountMinor: 180_000, promoTerms: { type: "percentage", value: 10, collegeId: null } };
+  for (const [kind, layout] of [["employer", "orders"], ["employer", "invoices"], ["intern", "invoices"]] as const) {
+    assert.equal(at(promo, kind, layout, "Code applied"), "SAVE10");
+    assert.equal(at(promo, kind, layout, "Discount %"), "10");
+    assert.equal(at(promo, kind, layout, "Discount"), "200.00");
+    assert.equal(at(promo, kind, layout, "Net payable"), "1800.00");
+  }
+  assert.equal(at({ promoCode: "JKLU", collegePromo: true }, "intern", "invoices", "Code applied"), "College code: JKLU");
+  assert.equal(at({ promoCode: "OLD", discountMinor: 0 }, "employer", "orders", "Discount %"), "", "a legacy code with no recorded discount has no percent");
+});
+
+test("employer exports carry type, channel and paid state; the old columns keep their positions", () => {
+  const r = { kind: "Full-time", channel: "Drive", paidState: "Paid" } as const;
+  assert.deepEqual([at(r, "employer", "orders", "Type"), at(r, "employer", "orders", "Channel"), at(r, "employer", "orders", "Paid state")], ["Full-time", "Drive", "Paid"]);
+  assert.equal(at({ kind: "Pro subscription", channel: null }, "employer", "invoices", "Channel"), "");
+  assert.ok(!headOf("intern", "invoices").includes("Channel"));
+  assert.deepEqual(headOf("employer", "orders").slice(0, 3), ["Order ID", "Employer Name", "Employer Email"]);
+});

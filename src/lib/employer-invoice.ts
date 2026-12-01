@@ -1,4 +1,6 @@
-import { displayInvoiceNumber, LEGACY_INVOICE_CUTOFF, legacyInvoiceNumbers, type InvoiceLine } from "./invoice.ts";
+import { placeOfSupply } from "./gst.ts";
+import type { BuyerFields } from "./invoice-buyer.ts";
+import { displayInvoiceNumber, LEGACY_INVOICE_CUTOFF, legacyInvoiceNumbers, type InvoiceInput, type InvoiceLine, type InvoiceSeller } from "./invoice.ts";
 import { recordedUpfrontDiscountOf } from "./upfront-discount.ts";
 import { billingPlanOf, orderNotes, postpaidMonthsPaid, recordedFeeOf } from "./billing-plan.ts";
 import { hireInvoiceLines } from "./invoice-lines.ts";
@@ -209,4 +211,30 @@ export function employerInvoices(input: Input & { payments: readonly InvoicePaym
   const out = new Map<string, EmployerInvoice>();
   for (const p of input.payments) out.set(p.id, make(p));
   return out;
+}
+
+/**
+ * The printable input of an employer's tax invoice, from the invoice `employerInvoice(s)` built and the payment it is for.
+ * The employer's Orders page and the admin ledger row both call this, so the two copies cannot print differently.
+ */
+export function employerInvoiceInput(a: {
+  invoice: Pick<EmployerInvoice, "number" | "description" | "lines" | "promo">;
+  payment: { orderId: string; paymentId?: string | null; currency: string; amountMinor: number; paidAt: Date | null };
+  buyer: BuyerFields;
+  seller: InvoiceSeller;
+}): InvoiceInput {
+  const { invoice, payment, buyer } = a;
+  return {
+    invoiceNo: invoice.number,
+    date: payment.paidAt ?? new Date(),
+    orderId: payment.orderId,
+    paymentId: payment.paymentId,
+    currency: payment.currency,
+    amountMinor: payment.amountMinor,
+    description: invoice.description,
+    lines: invoice.lines.length ? invoice.lines : undefined,
+    promo: invoice.promo,
+    seller: a.seller,
+    buyer: { ...buyer, place: placeOfSupply({ ...buyer, currency: payment.currency }) },
+  };
 }

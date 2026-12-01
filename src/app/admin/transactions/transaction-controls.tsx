@@ -83,6 +83,7 @@ export function TransactionControls({
   showCompany,
   showCurrency,
   showSource,
+  showTypes,
   companyLabel,
   sortOptions,
 }: {
@@ -90,6 +91,8 @@ export function TransactionControls({
   showCompany: boolean;
   showCurrency: boolean;
   showSource: boolean;
+  /** Type and Channel are about employer orders: the All and Employer tabs. */
+  showTypes: boolean;
   /** "Company" everywhere but the college tab. */
   companyLabel: string;
   sortOptions: SortOption[];
@@ -112,6 +115,40 @@ export function TransactionControls({
           ]}
         />
       ) : null}
+      {showTypes ? (
+        <>
+          <SelectFilter
+            param="type"
+            label="Type"
+            allLabel="All types"
+            options={[
+              { value: "internship", label: "Internship" },
+              { value: "fulltime", label: "Full-time" },
+              { value: "mixed", label: "Mixed" },
+              { value: "pro", label: "Pro subscription" },
+            ]}
+          />
+          <SelectFilter
+            param="channel"
+            label="Channel"
+            allLabel="All channels"
+            options={[
+              { value: "drive", label: "Drive" },
+              { value: "normal", label: "Normal" },
+              { value: "mixed", label: "Mixed" },
+            ]}
+          />
+        </>
+      ) : null}
+      <SelectFilter
+        param="paid"
+        label="Payment"
+        allLabel="Paid and pending"
+        options={[
+          { value: "paid", label: "Paid" },
+          { value: "pending", label: "Pending" },
+        ]}
+      />
       <SelectFilter
         param="status"
         label="Status"

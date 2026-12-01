@@ -5,6 +5,8 @@ import { analyticsRange, loadAnalytics } from "@/lib/admin/analytics-load";
 import { flattenParams } from "@/lib/admin/params";
 import { allows } from "@/lib/admin/permissions";
 import { loadReceivables } from "@/lib/admin/receivables-load";
+import { withGst } from "@/lib/admin/receivables-split";
+import { loadGstRows } from "@/lib/admin/reports/finance-load";
 import { reportSheets } from "@/lib/admin/reports/export-sheets";
 import { loadGeography } from "@/lib/admin/reports/interns-load";
 import { exportRange, parseReportWindow } from "@/lib/admin/reports/window";
@@ -25,7 +27,10 @@ export async function GET(req: Request) {
 
   const params = flattenParams(Object.fromEntries(new URL(req.url).searchParams.entries()));
   const range = exportRange(params, analyticsRange);
-  const [a, money, cities] = await Promise.all([loadAnalytics(range), loadReceivables(range, { receivables: "both", payables: "both" }), loadGeography()]);
+  const [a, loaded, cities, gstRows] = await Promise.all([loadAnalytics(range), loadReceivables(range, { receivables: "both", payables: "both" }), loadGeography(), loadGstRows(range)]);
+  // The GST inside each received row, split by that payment's own buyer, for the Receivables sheet.
+  const buyers = new Map(gstRows.map((g) => [g.rowId, g.buyer]));
+  const money = { ...loaded, receivables: withGst(loaded.receivables, (id) => buyers.get(id)) };
   const sheets = reportSheets({ periodLabel: params.tab || params.range ? parseReportWindow(params).label : "Last 18 months", a, money, cities });
 
   try {

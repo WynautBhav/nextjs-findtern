@@ -24,6 +24,11 @@ export type TxDetail = {
   company: string;
   intern: string | null;
   method: string;
+  /** Employer payments: what it is and how its hires came; null otherwise. */
+  kind: string | null;
+  channel: string | null;
+  /** The promo audit and the GST on the discounted net, as labelled rows (lib/admin/payment-audit); null for a payout. */
+  audit: { label: string; value: string }[] | null;
   /** A link to the invoice viewer, or why there is none; null when this kind of row has no invoice. */
   invoice: { href: string; reason: null } | { href: null; reason: string } | null;
 };
@@ -88,6 +93,13 @@ export function TransactionDetails({ tx }: { tx: TxDetail }) {
             <Field label="Payment method" wide>
               {tx.method}
             </Field>
+            {tx.kind ? <Field label="Type">{tx.kind}</Field> : null}
+            {tx.channel ? <Field label="Channel">{tx.channel}</Field> : null}
+            {tx.audit?.map((e) => (
+              <Field key={e.label} label={e.label}>
+                <span className="nums">{e.value}</span>
+              </Field>
+            ))}
           </dl>
 
           {tx.invoice ? (

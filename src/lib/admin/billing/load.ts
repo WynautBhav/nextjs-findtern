@@ -10,7 +10,10 @@ import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
 import { loadOrders } from "@/lib/admin/employer-orders-load";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
-import { gatewayLabel, hasTaxInvoice } from "@/lib/admin/invoice-rows";
+import { gatewayLabel, gstOfRow, hasTaxInvoice, promoAuditOfRow } from "@/lib/admin/invoice-rows";
+import { gstOf } from "@/lib/admin/gst-split";
+import { auditLine, promoAudit } from "@/lib/admin/payment-audit";
+import { frozenAddress } from "@/lib/gst";
 import { paymentPromo } from "@/lib/admin/payment-promo";
 import { isMoneyReceived, isReceipt, istDayKey, istMonthKeys } from "@/lib/admin/revenue";
 import { isTestEmployer } from "@/lib/admin/scope";
@@ -74,7 +77,7 @@ export async function buildIntern(): Promise<Built> {
   const db = getDb();
   const [users, onboarding, payments, memberships, colleges, payouts, feeSetting] = await Promise.all([
     db.select({ id: schema.users.id, firstName: schema.users.firstName, lastName: schema.users.lastName, email: schema.users.email, createdAt: schema.users.createdAt }).from(schema.users).where(eq(schema.users.role, "intern")),
-    db.select({ userId: schema.internOnboarding.userId, payment: sql<Record<string, unknown> | null>`${schema.internOnboarding.extraData}->'payment'` }).from(schema.internOnboarding).orderBy(...latestOnboardingOrder(schema.internOnboarding)),
+    db.select({ userId: schema.internOnboarding.userId, payment: sql<Record<string, unknown> | null>`${schema.internOnboarding.extraData}->'payment'`, state: schema.internOnboarding.state, pinCode: schema.internOnboarding.pinCode }).from(schema.internOnboarding).orderBy(...latestOnboardingOrder(schema.internOnboarding)),
     db.select().from(schema.internPayments),
     db.select({ userId: schema.collegeMemberships.userId, collegeId: schema.collegeMemberships.collegeId, verifiedBy: schema.collegeMemberships.verifiedBy }).from(schema.collegeMemberships).where(sql`${schema.collegeMemberships.leftAt} IS NULL`),
     db.select({ id: schema.colleges.id, name: schema.colleges.name }).from(schema.colleges),
@@ -85,7 +88,8 @@ export async function buildIntern(): Promise<Built> {
 
   const userOf = new Map(users.map((u) => [u.id, u]));
   const flagOf = new Map<string, Record<string, unknown> | null>();
-  for (const o of onboarding) if (!flagOf.has(o.userId)) flagOf.set(o.userId, o.payment);
+  const addressOf = new Map<string, { state: string | null; pincode: string | null }>();
+  for (const o of onboarding) if (!flagOf.has(o.userId)) { flagOf.set(o.userId, o.payment); addressOf.set(o.userId, { state: o.state, pincode: o.pinCode }); }
   const payOf = new Map<string, typeof payments>();
   for (const p of payments) payOf.set(p.internId, [...(payOf.get(p.internId) ?? []), p]);
   const collegeName = new Map(colleges.map((c) => [c.id, c.name]));
@@ -126,11 +130,15 @@ export async function buildIntern(): Promise<Built> {
 
   const paymentRecord = (p: (typeof payments)[number]): BillingRecord => {
     const u = userOf.get(p.internId);
-    const promo = paymentPromo(p.raw, undefined, p.amountMinor).code;
+    const facts = paymentPromo(p.raw, undefined, p.amountMinor);
+    const promo = facts.code;
+    const cur = p.currency === "USD" ? "USD" : "INR";
     return blank({
       id: p.id,
       title: fullName(u),
       subtitle: u?.email ?? "-",
+      // GST on the state frozen on the payment (the profile fills old rows), and the promo audit: the same split every payment view uses.
+      audit: auditLine(gstOf(p.amountMinor, cur, frozenAddress(p.raw, addressOf.get(p.internId) ?? {})), promoAudit({ code: promo, discountMinor: facts.discountMinor, amountMinor: p.amountMinor, collegePromo: (p.raw as { collegePromo?: unknown } | null)?.collegePromo === true }), (n) => formatMoney(n, cur, { zeroLabel: false })),
       tag: typeof promo === "string" && promo ? `Promo ${promo}` : gatewayLabel(p.gateway),
       status: p.status,
       money: m(p.amountMinor, p.currency),
@@ -269,6 +277,7 @@ export async function buildEmployer(): Promise<Built> {
       title: o.partyName,
       subtitle: o.partyEmail,
       tag: ORDER_COHORT_LABEL[cohortOf(o)],
+      audit: auditLine(gstOfRow(o), promoAuditOfRow(o), (n) => formatMoney(n, o.currency === "USD" ? "USD" : "INR", { zeroLabel: false })),
       status: o.status,
       money: m(o.amountMinor, o.currency),
       at: o.paidAt ?? o.createdAt,
@@ -375,11 +384,12 @@ export async function buildCollege(): Promise<Built> {
   const db = getDb();
   const [batches, colleges, collegePayouts, driveOrders] = await Promise.all([
     db.select().from(schema.collegeSeatBatches),
-    db.select({ id: schema.colleges.id, name: schema.colleges.name, city: schema.colleges.city, isPartner: schema.colleges.isPartner, isActive: schema.colleges.isActive }).from(schema.colleges),
+    db.select({ id: schema.colleges.id, name: schema.colleges.name, city: schema.colleges.city, isPartner: schema.colleges.isPartner, isActive: schema.colleges.isActive, gstin: schema.colleges.gstin, state: schema.colleges.state }).from(schema.colleges),
     db.select().from(schema.collegePayouts),
     db.select().from(schema.collegeDriveOrders),
   ]);
   const nameOf = new Map(colleges.map((c) => [c.id, c.name]));
+  const buyerOf = new Map(colleges.map((c) => [c.id, { gstin: c.gstin, state: c.state, country: "India" }]));
   const paid = batches.filter((b) => b.status === "paid" && b.amountMinor > 0);
   const seatPurchases = batches.filter((b) => classifyBatch(b) === "seats");
   const pending = batches.filter((b) => classifyBatch(b) === "pending");
@@ -395,6 +405,7 @@ export async function buildCollege(): Promise<Built> {
       title: nameOf.get(b.collegeId) ?? "College",
       subtitle: `${b.seats.toLocaleString("en-IN")} seats${b.method ? ` · ${b.method}` : ""}`,
       tag: BATCH_COHORT_LABEL[classifyBatch(b)],
+      audit: auditLine(gstOf(b.amountMinor, "INR", buyerOf.get(b.collegeId)), null, (n) => formatMoney(n, "INR", { zeroLabel: false })),
       status: b.status,
       money: m(b.amountMinor, "INR"),
       at: iso(b.paidAt ?? b.createdAt),

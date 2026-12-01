@@ -21,7 +21,11 @@ import { internFeeGst } from "@/lib/intern-invoice";
 import { dateRangeConditions } from "@/lib/admin/date-range";
 import { orderRefunds } from "@/lib/refund-accounting";
 import { orderReview } from "@/lib/payment-flags";
-import { paymentPromo } from "@/lib/admin/payment-promo";
+import { paymentFeeMinor, paymentPromo } from "@/lib/admin/payment-promo";
+import { gstCsvCells } from "@/lib/admin/gst-split";
+import { promoAudit, promoCsvCells } from "@/lib/admin/payment-audit";
+import { loadPromoTerms } from "@/lib/admin/payment-audit-load";
+import { loadPaymentMeta } from "@/lib/admin/employer-orders-load";
 import { filterProposals, matchesSearch, parseIstDay, proposalTimezone, type TrackerFilters } from "@/lib/admin/tracker";
 import { parseOffer } from "@/lib/offer";
 import { EXPORT_MAX_ROWS, loadProjectsExport } from "@/lib/admin/projects-board";
@@ -372,6 +376,9 @@ async function exportCollegeBatches(search: string, params: Record<string, strin
     { header: "Paid at (IST)", value: (r) => formatIstStamp(r.paidAt) },
     { header: "Created at (IST)", value: (r) => formatIstStamp(r.createdAt) },
     { header: "LUT number", value: () => LUT_NUMBER },
+    // Wave 2, last so the old positions hold: the total and the kind of GST (the CGST / SGST / IGST parts are above).
+    { header: "Total GST", value: (r) => gstCsvCells(split(r)).total },
+    { header: "GST type", value: (r) => gstCsvCells(split(r)).type },
   ];
   return csvResponse(toCsv(rows, columns), csvFilename("college-payments"));
 }
@@ -403,6 +410,7 @@ async function exportPayments(search: string, params: Record<string, string>, ad
 
   const liveRows = await db
     .select({
+      id: schema.employerPayments.id,
       invoiceNumber: schema.employerPayments.invoiceNumber,
       raw: schema.employerPayments.raw,
       orderId: schema.employerPayments.orderId,
@@ -432,6 +440,12 @@ async function exportPayments(search: string, params: Record<string, string>, ad
     return { ...r, country: b.country ?? null, gstin: b.gstin ?? null, pincode: b.pincode ?? null, state: b.state ?? null };
   });
 
+  // Type, channel and paid state (lib/admin/payment-kind) and each code's own row, for the promo audit's percent and "College code" label.
+  const [kinds, terms] = await Promise.all([loadPaymentMeta(rows), loadPromoTerms(rows.map((r) => paymentPromo(r.raw).code))]);
+  const audit = (r: (typeof rows)[number]) => {
+    const p = paymentPromo(r.raw, undefined, r.amountMinor);
+    return promoCsvCells(promoAudit({ code: p.code, discountMinor: p.discountMinor, amountMinor: r.amountMinor, collegePromo: false, terms: p.code ? terms.get(p.code.toLowerCase()) : null, feeMinor: paymentFeeMinor(r.raw) }));
+  };
   const columns: CsvColumn<(typeof rows)[number]>[] = [
     { header: "Invoice number", value: (r) => r.invoiceNumber ?? "" },
     { header: "Order ID", value: (r) => r.orderId },
@@ -460,6 +474,15 @@ async function exportPayments(search: string, params: Record<string, string>, ad
     { header: "Paid at (IST)", value: (r) => formatIstStamp(r.paidAt) },
     { header: "Created at (IST)", value: (r) => formatIstStamp(r.createdAt) },
     { header: "LUT number", value: () => LUT_NUMBER },
+    // Wave 2, last so the old positions hold: total GST and its kind (Export for dollars), the promo audit, type and channel.
+    { header: "Total GST", value: (r) => gstCsvCells(gstOf(r)).total },
+    { header: "GST type", value: (r) => gstCsvCells(gstOf(r)).type },
+    { header: "Code applied", value: (r) => audit(r).code },
+    { header: "Discount %", value: (r) => audit(r).percent },
+    { header: "Net payable", value: (r) => audit(r).net },
+    { header: "Type", value: (r) => kinds.get(r.id)?.kind ?? "" },
+    { header: "Channel", value: (r) => kinds.get(r.id)?.channel ?? "" },
+    { header: "Paid state", value: (r) => kinds.get(r.id)?.paidState ?? "" },
   ];
 
   // Billing data (company emails, GSTINs, amounts): fail closed like the candidate export, no audit row, no file.
@@ -580,6 +603,11 @@ async function exportInternPayments(search: string, params: Record<string, strin
     .limit(MAX_ROWS);
   const promoOf = (r: (typeof rows)[number]) => paymentPromo(r.raw, r.onboardingPayment, r.amountMinor);
   const gstOf = (r: (typeof rows)[number]) => internFeeGst(r);
+  const terms = await loadPromoTerms(rows.map((r) => promoOf(r).code));
+  const audit = (r: (typeof rows)[number]) => {
+    const p = promoOf(r);
+    return promoCsvCells(promoAudit({ code: p.code, discountMinor: p.discountMinor, amountMinor: r.amountMinor, collegePromo: (r.raw as { collegePromo?: unknown } | null)?.collegePromo === true, terms: p.code ? terms.get(p.code.toLowerCase()) : null }));
+  };
   const columns: CsvColumn<(typeof rows)[number]>[] = [
     { header: "Invoice number", value: (r) => r.invoiceNumber ?? "" },
     { header: "Intern", value: (r) => r.intern },
@@ -603,6 +631,12 @@ async function exportInternPayments(search: string, params: Record<string, strin
     { header: "Paid at (IST)", value: (r) => formatIstStamp(r.paidAt) },
     { header: "Created at (IST)", value: (r) => formatIstStamp(r.createdAt) },
     { header: "LUT number", value: () => LUT_NUMBER },
+    // Wave 2, last so the old positions hold.
+    { header: "Total GST", value: (r) => gstCsvCells(gstOf(r)).total },
+    { header: "GST type", value: (r) => gstCsvCells(gstOf(r)).type },
+    { header: "Code applied", value: (r) => audit(r).code },
+    { header: "Discount %", value: (r) => audit(r).percent },
+    { header: "Net payable", value: (r) => audit(r).net },
   ];
   return csvResponse(toCsv(rows, columns), csvFilename("intern-payments"));
 }

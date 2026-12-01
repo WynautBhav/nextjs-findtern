@@ -1,4 +1,11 @@
+import { frozenAddress, type GstSplit } from "../../gst.ts";
+import { invoiceBuyerOf } from "../../invoice-buyer.ts";
 import { csvCell } from "../csv.ts";
+import { gstCsvCells, gstOf, type RowBuyer } from "../gst-split.ts";
+import { promoAudit, promoCsvCells, type PromoAudit, type PromoTerms } from "../payment-audit.ts";
+import { paymentFeeMinor, paymentPromo } from "../payment-promo.ts";
+import { CHANNEL_KEY, KIND_KEY } from "../invoice-rows.ts";
+import type { PaymentMeta } from "../payment-kind.ts";
 
 /**
  * Transactions ledger, pure part: which tab and filters the URL asks for, how a stored status reads, and the CSV.
@@ -66,6 +73,12 @@ export type TxFilters = {
   /** The Source filter (All tab): "", employer, intern, college. */
   src: "" | "employer" | "intern" | "college";
   status: "" | StatusGroup;
+  /** Employer payments: "", or a key of KIND_KEY (what the payment is). */
+  type: string;
+  /** Employer payments: "", drive, normal or mixed (how its hires came). */
+  channel: string;
+  /** "", paid (the money arrived) or pending. */
+  paid: "" | "paid" | "pending";
   /** `YYYY-MM-DD`, India days, both inclusive; "" is open. */
   from: string;
   to: string;
@@ -82,6 +95,9 @@ export function parseTxFilters(params: Record<string, string | undefined>): TxFi
     currency: currency === "INR" || currency === "USD" ? currency : "",
     src: (["employer", "intern", "college"] as const).find((s) => s === params.src) ?? "",
     status: (Object.keys(STATUS_GROUPS) as StatusGroup[]).find((g) => g === params.status) ?? "",
+    type: params.type && params.type in KIND_KEY ? params.type : "",
+    channel: params.channel && params.channel in CHANNEL_KEY ? params.channel : "",
+    paid: params.paid === "paid" || params.paid === "pending" ? params.paid : "",
     from: day(params.from),
     to: day(params.to),
     sort: sortKey ? { key: sortKey, dir: params.dir === "asc" ? "asc" : "desc" } : { key: "date", dir: "desc" },
@@ -113,9 +129,46 @@ export type TxRow = {
   invoiceNumber: string | null;
   /** Payout kind (stipend or completion bonus). */
   detail: string | null;
-  /** Employer orders only: refunds and review flags are read from it. */
+  /** The payment's own record: refunds and review flags (employer), the frozen address and promo (intern), the promo code. */
   raw: Record<string, unknown> | null;
+  /** Intern fees: the onboarding row's `payment` (legacy keeps the code and discount there). */
+  fallback?: Record<string, unknown> | null;
+  /** Who is taxed: the invoice's frozen buyer (`txBuyer`); null for a payout. */
+  buyer?: RowBuyer | null;
+  /** The promo code's own row, when the payment used one that still exists. */
+  promoTerms?: PromoTerms | null;
+  /** Employer payments: what it is, how its hires came, whether the money arrived (lib/admin/payment-kind). */
+  meta?: PaymentMeta | null;
 };
+
+/** The profile columns the list query joins, per source, before they are resolved to a buyer. */
+export type TxBuyerCols = { gstin: string | null; state: string | null; pincode: string | null; country: string | null };
+
+/**
+ * The buyer a payment is taxed on, from what is frozen on it: an employer's invoice snapshot (today's profile only for
+ * orders from before it), an intern's state and PIN frozen at checkout (the profile only for old rows), a college's GSTIN
+ * and state. A payout is money out: no buyer.
+ */
+export function txBuyer(r: Pick<TxRow, "source" | "raw">, cols: TxBuyerCols): RowBuyer | null {
+  if (r.source === "employer") {
+    const b = invoiceBuyerOf(r.raw, { gstNumber: cols.gstin, state: cols.state, country: cols.country, billingPincode: cols.pincode });
+    return { gstin: b.gstin, state: b.state, pincode: b.pincode, country: b.country };
+  }
+  if (r.source === "intern") return frozenAddress(r.raw, { state: cols.state, pincode: cols.pincode });
+  if (r.source === "college") return { gstin: cols.gstin, state: cols.state, country: "India" };
+  return null;
+}
+
+/** CGST / SGST / IGST of a money-in row on its own buyer (an export in dollars); null for a payout. */
+export const txGst = (r: Pick<TxRow, "source" | "amountMinor" | "currency" | "buyer">): GstSplit | null =>
+  r.source === "payout" ? null : gstOf(r.amountMinor, r.currency, r.buyer);
+
+/** Code applied, discount percent and amount, net payable of a payment; null for a payout and for college seats (no promo). */
+export function txAudit(r: Pick<TxRow, "source" | "amountMinor" | "raw" | "fallback" | "promoTerms">): PromoAudit | null {
+  if (r.source === "payout" || r.source === "college") return null;
+  const p = paymentPromo(r.raw, r.fallback ?? undefined, r.amountMinor);
+  return promoAudit({ code: p.code, discountMinor: p.discountMinor, amountMinor: r.amountMinor, collegePromo: r.raw?.collegePromo === true, terms: r.promoTerms, feeMinor: r.source === "employer" ? paymentFeeMinor(r.raw) : 0 });
+}
 
 export const txType = (r: Pick<TxRow, "source">): "credit" | "debit" => (r.source === "payout" ? "debit" : "credit");
 
@@ -133,9 +186,18 @@ const IST = "Asia/Kolkata";
 const istDate = (d: Date) => d.toLocaleDateString("en-IN", { timeZone: IST, day: "2-digit", month: "2-digit", year: "numeric" });
 const istTime = (d: Date) => d.toLocaleTimeString("en-IN", { timeZone: IST, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true });
 
+function extraCells(r: TxRow): string[] {
+  const g = txGst(r);
+  const a = txAudit(r);
+  const gc = g ? gstCsvCells(g) : null;
+  const pc = a ? promoCsvCells(a) : null;
+  return [r.meta?.kind ?? "", r.meta?.channel ?? "", r.meta?.paidState ?? "", gc?.cgst ?? "", gc?.sgst ?? "", gc?.igst ?? "", gc?.total ?? "", gc?.type ?? "", pc?.code ?? "", pc?.percent ?? "", pc?.discount ?? "", pc?.net ?? ""];
+}
+
 /** The export: the old page's columns and order, filtered rows only. Amounts in major units; date and time in India. */
 export function txCsv(rows: TxRow[]): string {
-  const header = ["id", "date", "time", "description", "companyName", "internName", "type", "amount", "currency", "status", "paymentMethod", "referenceId", "source", "createdAt"];
+  // The old page's columns first; what wave 2 added (type, channel, GST split, promo audit) follows.
+  const header = ["id", "date", "time", "description", "companyName", "internName", "type", "amount", "currency", "status", "paymentMethod", "referenceId", "source", "createdAt", "paymentType", "channel", "paidState", "cgst", "sgst", "igst", "totalGst", "gstType", "codeApplied", "discountPercent", "discount", "netPayable"];
   const body = rows.map((r) =>
     [
       r.txId,
@@ -152,6 +214,7 @@ export function txCsv(rows: TxRow[]): string {
       r.reference,
       r.source,
       r.at ? r.at.toISOString() : "",
+      ...extraCells(r),
     ]
       .map(csvCell)
       .join(","),

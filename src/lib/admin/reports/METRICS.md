@@ -31,10 +31,10 @@ Applications = non-draft proposals created in the window (and distinct interns).
 ## Employers
 Project lifecycle (`lib/projects/lifecycle.ts`): live = published (legacy `active` / blank count as published), paused = paused (`inactive`), draft, pending review, rejected, closed (`archived`), other; plus taken down by admin.
 Resumes are not recorded (a pause and a resume only change `status`), so the report says so and shows the current paused count.
-Active employer = posted a project or sent a non-draft proposal in the window. Per company: projects now; proposals sent / accepted / rejected / pending / expired (+ withdrawn), interviews, hires, paid (gross, INR, USD at 100) in the window.
+Active employer = posted a project or sent a non-draft proposal in the window. Per company: projects now; proposals sent / accepted / rejected / pending / expired (+ withdrawn), interviews, hires, paid (gross, rupees and dollars apart) in the window.
 Demand vs supply: live projects asking for a skill vs interns holding it (normalised key `lower`, only `a-z0-9+#`); highest-paying skills reuse `analytics`.
 
 ## Finance
 Reuses the Money in/out layer: a payment's moment is `coalesce(paid_at, created_at)`; collected = settled orders + paid intern fees (not `college_drive`) + college seat sales, gross of refunds;
-USD at ₹100 per $1; GST = 18% inside INR amounts (none on USD); refunds are those dated in the window; waived (`promo_full_waiver`, legacy `free` gateway with a promo code, zero-amount coded order)
+Rupees and dollars are shown apart and never added or converted; GST = the split of each rupee payment by its own buyer (CGST + SGST in Rajasthan, IGST elsewhere, none on USD); refunds are those dated in the window; waived (`promo_full_waiver`, legacy `free` gateway with a promo code, zero-amount coded order)
 is its own figure and never in collected. Payouts: `intern_payouts` by kind and status.

@@ -110,14 +110,71 @@ test("row numbers continue across pages and pad to two digits", () => {
 test("the CSV keeps the old column order, IST date and time, major-unit amounts", () => {
   const out = txCsv([row(), row({ source: "payout", id: "p2", txId: "p2", amountMinor: 500000, status: "pending", company: null, person: "Asha Rao", description: "Intern payout", reference: "", method: "bank" })]);
   const lines = out.replace("﻿", "").trimEnd().split("\r\n");
-  assert.equal(lines[0], "id,date,time,description,companyName,internName,type,amount,currency,status,paymentMethod,referenceId,source,createdAt");
+  assert.equal(lines[0].startsWith("id,date,time,description,companyName,internName,type,amount,currency,status,paymentMethod,referenceId,source,createdAt,"), true, "old columns first, in the old order");
   assert.equal(lines.length, 3);
   // Company has a comma, so it is quoted; the time is IST (02:00 on 5 Nov), not UTC.
-  assert.equal(lines[1], 'order_AbC123,05/11/2026,02:00:00 am,Employer payment,"Acme, Inc",,credit,2249.1,INR,completed,RAZORPAY,pay_XyZ,employer,2026-11-04T20:30:00.000Z');
-  assert.equal(lines[2], "p2,05/11/2026,02:00:00 am,Intern payout,,Asha Rao,debit,5000,INR,pending,BANK,,payout,2026-11-04T20:30:00.000Z");
+  assert.equal(lines[1].startsWith('order_AbC123,05/11/2026,02:00:00 am,Employer payment,"Acme, Inc",,credit,2249.1,INR,completed,RAZORPAY,pay_XyZ,employer,2026-11-04T20:30:00.000Z,'), true);
+  assert.equal(lines[2].startsWith("p2,05/11/2026,02:00:00 am,Intern payout,,Asha Rao,debit,5000,INR,pending,BANK,,payout,2026-11-04T20:30:00.000Z,"), true);
 });
 
 test("a company name that looks like a formula cannot run in the spreadsheet", () => {
   const out = txCsv([row({ company: '=HYPERLINK("http://x","go")' })]);
   assert.match(out, /"'=HYPERLINK/);
+});
+
+// ── wave 2: GST split, promo audit, type and channel on the ledger ──
+
+import { parseTxFilters as parse, txAudit, txBuyer, txGst } from "./model.ts";
+
+test("the buyer is the invoice's frozen one: employer snapshot, intern's frozen address, college's GSTIN and state", () => {
+  const cols = { gstin: null, state: null, pincode: null, country: null };
+  // Employer: the snapshot on the order wins over today's profile.
+  const emp = txBuyer(row({ raw: { invoiceBuyer: { name: "Acme", state: "Karnataka" } } }), { ...cols, state: "Rajasthan" });
+  assert.equal(emp?.state, "Karnataka");
+  assert.equal(txBuyer(row({ raw: null }), { ...cols, state: "Rajasthan" })?.state, "Rajasthan");
+  // Intern: the state and PIN frozen on the payment, the profile only for old rows.
+  assert.equal(txBuyer(row({ source: "intern", raw: { buyer: { state: "Kerala", pincode: "682001" } } }), { ...cols, state: "Rajasthan", pincode: "302001" })?.state, "Kerala");
+  assert.equal(txBuyer(row({ source: "intern", raw: null }), { ...cols, state: "Rajasthan", pincode: "302001" })?.pincode, "302001");
+  // College: GSTIN and state of the college, in India.
+  assert.deepEqual(txBuyer(row({ source: "college" }), { ...cols, gstin: "08AAAAA0000A1Z5", state: "Rajasthan" }), { gstin: "08AAAAA0000A1Z5", state: "Rajasthan", country: "India" });
+  assert.equal(txBuyer(row({ source: "payout" }), cols), null);
+});
+
+test("GST per ledger row: CGST + SGST in Rajasthan, IGST elsewhere, Export in dollars, nothing on a payout", () => {
+  const raj = row({ amountMinor: 118_000, buyer: { state: "Rajasthan" } });
+  assert.deepEqual([txGst(raj)?.cgstMinor, txGst(raj)?.sgstMinor, txGst(raj)?.igstMinor], [9_000, 9_000, 0]);
+  const ka = row({ amountMinor: 118_000, buyer: { state: "Karnataka" } });
+  assert.deepEqual([txGst(ka)?.cgstMinor, txGst(ka)?.igstMinor], [0, 18_000]);
+  assert.equal(txGst(row({ currency: "USD", amountMinor: 50_000, buyer: { country: "United States" } }))?.mode, "export");
+  assert.equal(txGst(row({ source: "payout" })), null);
+});
+
+test("promo audit per ledger row reads the payment's own record and the code's terms", () => {
+  const r = row({ amountMinor: 180_000, raw: { promo: { promoCode: "SAVE10", discountMinor: 20_000 } }, promoTerms: { type: "percentage", value: 10, collegeId: null } });
+  const a = txAudit(r)!;
+  assert.deepEqual([a.codeLabel, a.discountPercent, a.discountMinor, a.netPayableMinor], ["SAVE10", 10, 20_000, 180_000]);
+  assert.equal(txAudit(row({ source: "intern", raw: { promoCode: "JKLU", collegePromo: true } }))?.codeLabel, "College code: JKLU");
+  assert.equal(txAudit(row({ source: "intern", raw: null, fallback: { promoCode: "OLD", discountAmountMinor: 5_000 }, amountMinor: 45_000 }))?.discountMinor, 5_000);
+  assert.equal(txAudit(row({ source: "payout" })), null);
+});
+
+test("Type, Channel and Paid come from the URL, bad values are ignored", () => {
+  const f = parse({ type: "fulltime", channel: "drive", paid: "pending" });
+  assert.deepEqual([f.type, f.channel, f.paid], ["fulltime", "drive", "pending"]);
+  const bad = parse({ type: "x", channel: "y", paid: "z" });
+  assert.deepEqual([bad.type, bad.channel, bad.paid], ["", "", ""]);
+});
+
+test("the CSV adds type, channel, paid state, the GST split and the promo audit after the old columns; exports are typed Export", () => {
+  const out = txCsv([
+    row({ amountMinor: 180_000, buyer: { state: "Rajasthan" }, raw: { promo: { promoCode: "SAVE10", discountMinor: 20_000 } }, promoTerms: { type: "percentage", value: 10, collegeId: null }, meta: { kind: "Internship", channel: "Drive", hiringFeeMinor: null, paidState: "Paid" } }),
+    row({ id: "u", txId: "u", currency: "USD", amountMinor: 50_000, buyer: { country: "United States" } }),
+    row({ source: "payout", id: "p", txId: "p" }),
+  ]);
+  const [head, a, b, c] = out.replace("﻿", "").trimEnd().split("\r\n").map((l) => l.replace(/"[^"]*"/g, (m) => m.replace(/,/g, ";")).split(","));
+  const at = (cells: string[], h: string) => cells[head.indexOf(h)];
+  assert.deepEqual(head.slice(14), ["paymentType", "channel", "paidState", "cgst", "sgst", "igst", "totalGst", "gstType", "codeApplied", "discountPercent", "discount", "netPayable"]);
+  assert.deepEqual(["paymentType", "channel", "paidState", "cgst", "sgst", "igst", "totalGst", "gstType", "codeApplied", "discountPercent", "discount", "netPayable"].map((h) => at(a, h)), ["Internship", "Drive", "Paid", "137.29", "137.29", "0.00", "274.58", "CGST + SGST", "SAVE10", "10", "200.00", "1800.00"]);
+  assert.deepEqual([at(b, "gstType"), at(b, "totalGst"), at(b, "currency")], ["Export", "0.00", "USD"]);
+  assert.deepEqual([at(c, "gstType"), at(c, "totalGst"), at(c, "codeApplied")], ["", "", ""]);
 });

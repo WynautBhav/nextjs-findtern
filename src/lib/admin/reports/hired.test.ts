@@ -10,11 +10,11 @@ test("the hired list's filters are read from the query and bad values are ignore
   assert.ok(HIRED_KEYS.includes("hcollege") && HIRED_KEYS.includes("hired"));
 });
 
-test("the hired CSV has the table's columns, rupees to two places, and a blank where nothing was billed", () => {
-  const row = (over: object) => ({ proposalId: "h", internId: "i", internName: "Asha K", collegeId: "c1", collegeName: "JKLU", companyId: "e", companyName: "Acme", hiredAt: "2026-03-05T06:00:00.000Z", type: "ppo" as const, status: "completed" as const, billedInrMinor: 1_234_500, ...over });
-  const csv = toCsv([row({}), row({ type: "internship", status: "hired", collegeName: null, billedInrMinor: null })], hiredCsvColumns);
+test("the hired CSV has the table's columns, the hire's own currency to two places, and a blank where nothing was billed", () => {
+  const row = (over: object) => ({ proposalId: "h", internId: "i", internName: "Asha K", collegeId: "c1", collegeName: "JKLU", companyId: "e", companyName: "Acme", hiredAt: "2026-03-05T06:00:00.000Z", type: "ppo" as const, status: "completed" as const, billed: { minor: 1_234_500, currency: "INR" } as { minor: number; currency: string } | null, ...over });
+  const csv = toCsv([row({}), row({ type: "internship", status: "hired", collegeName: null, billed: null })], hiredCsvColumns);
   const lines = csv.replace("﻿", "").trim().split("\r\n");
-  assert.equal(lines[0], "Intern,College,Company,Type,Status,Hire date,Amount billed (INR)");
-  assert.equal(lines[1], "Asha K,JKLU,Acme,PPO,Completed,2026-03-05,12345.00");
-  assert.equal(lines[2], "Asha K,,Acme,Internship,Hired,2026-03-05,");
+  assert.equal(lines[0], "Intern,College,Company,Type,Status,Hire date,Amount billed,Currency");
+  assert.equal(lines[1], "Asha K,JKLU,Acme,PPO,Completed,2026-03-05,12345.00,INR");
+  assert.equal(lines[2], "Asha K,,Acme,Internship,Hired,2026-03-05,,");
 });

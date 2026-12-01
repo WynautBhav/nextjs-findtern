@@ -26,6 +26,8 @@ export type BillingRecord = {
   at: string | null;
   /** Order, payment and reference ids, promo code: searchable, shown small. */
   note: string;
+  /** Payment lines: the GST as charged (CGST + SGST, IGST or Export) and the promo audit (code, percent, discount, net), as one line of text. */
+  audit?: string;
   invoice: InvoiceLink | null;
   manual: ManualStipend | null;
   /** Extra labelled columns for a list whose rows carry them (College: seats and codes). Text, already formatted. */

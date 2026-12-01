@@ -39,3 +39,8 @@ test("figureTone: overdue is danger, waiting and due now warn, a slot ahead is i
   assert.equal(figureTone("3 d"), "neutral");
   assert.equal(figureTone(null), "neutral");
 });
+
+test("a dollar payout row shows its dollars, not a converted rupee figure", () => {
+  const f = rowFigures({ queue: "payouts", amountMinorInr: 4_000_000, amount: { minor: 40_000, currency: "USD" }, ageDays: 1, when: null }, NOW);
+  assert.equal(f.main, "$400");
+});

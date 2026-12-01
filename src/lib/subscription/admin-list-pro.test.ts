@@ -87,3 +87,47 @@ test("CSV carries the fee ex-GST and GST columns", () => {
   assert.match(head, /GST/);
   assert.equal(lines.length, rows().length);
 });
+
+// ── wave 2: GST split on each company's own state, a Currency filter, a promo audit in the CSV ──
+
+const located = [
+  { id: "a", name: "Co a", companyEmail: "a@x.test", state: "Rajasthan" },
+  { id: "b", name: "Co b", companyEmail: "b@x.test", state: "Karnataka" },
+  { id: "e", name: "Co e", companyEmail: "e@x.test", country: "United States" },
+];
+const locatedRows = () => buildSubscriptionRows({ employers: located, payments, overrides: {}, config: SUBSCRIPTION_DEFAULTS, now: NOW });
+
+test("a row's GST is split by the company's own state: CGST + SGST in Rajasthan, IGST elsewhere, none in dollars", () => {
+  const byId = (id: string) => locatedRows().find((r) => r.employerId === id)!;
+  assert.deepEqual([byId("b").cgstMinor, byId("b").sgstMinor, byId("b").igstMinor], [0, 0, 90_000]);
+  // a's newest order is ₹11,800 paid from Rajasthan.
+  assert.deepEqual([byId("a").cgstMinor, byId("a").sgstMinor, byId("a").igstMinor], [90_000, 90_000, 0]);
+  assert.deepEqual([byId("e").cgstMinor, byId("e").sgstMinor, byId("e").igstMinor], [0, 0, 0]);
+  for (const r of locatedRows()) assert.equal((r.cgstMinor ?? 0) + (r.sgstMinor ?? 0) + (r.igstMinor ?? 0), r.gstMinor ?? 0, "the parts add up to the GST");
+});
+
+test("the summary adds GST by segment over every paid order, rupees only", () => {
+  const s = subscriptionSummary(locatedRows(), payments, NOW, located);
+  // a ₹11,800 (Rajasthan: 900 + 900), b ₹5,900 and ₹11,800 (Karnataka: IGST 900 + 1,800), c and d ₹11,800 each with no profile here
+  // (an unknown state is IGST: 1,800 each); the waiver and the dollar order add nothing.
+  assert.deepEqual(s.gst, { cgstMinor: 90_000, sgstMinor: 90_000, igstMinor: 90_000 + 180_000 + 180_000 + 180_000, totalMinor: 810_000 });
+  assert.deepEqual(Object.keys(s.revenue).sort(), ["INR", "USD"], "rupee and dollar revenue stay apart");
+});
+
+test("the Currency filter keeps the rows paid in that currency", () => {
+  const all = locatedRows();
+  const inr = filterSubscriptionRows(all, { status: "all", currency: "INR", now: NOW });
+  const usd = filterSubscriptionRows(all, { status: "all", currency: "USD", now: NOW });
+  assert.deepEqual(usd.map((r) => r.employerId), ["e"]);
+  assert.ok(inr.every((r) => r.currency === "INR"));
+  assert.equal(filterSubscriptionRows(all, { status: "all", now: NOW }).length, all.length);
+});
+
+test("the CSV adds CGST, SGST, IGST, GST type and the promo audit after the old columns", () => {
+  const withPromo = [pay("9", "b", { paidAt: ago(1), amountMinor: 530_000, raw: { kind: "employer_subscription", periodDays: 365, promo: { promoCode: "PRO10", discountMinor: 60_000 } } })];
+  const csv = subscriptionsCsv(buildSubscriptionRows({ employers: located, payments: withPromo, overrides: {}, config: SUBSCRIPTION_DEFAULTS, now: NOW }));
+  const [head, body] = csv.replace("﻿", "").trimEnd().split("\r\n").map((l) => l.split(","));
+  assert.deepEqual(head.slice(-9), ["Note", "CGST", "SGST", "IGST", "GST type", "Code applied", "Discount %", "Discount", "Net payable"]);
+  const at = (h: string) => body[head.indexOf(h)];
+  assert.deepEqual([at("CGST"), at("IGST"), at("GST type"), at("Code applied"), at("Discount"), at("Net payable")], ["0.00", "808.47", "IGST", "PRO10", "600.00", "5300.00"]);
+});

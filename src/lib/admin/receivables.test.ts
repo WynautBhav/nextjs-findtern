@@ -162,3 +162,27 @@ test("college on every row, a college filter, and money received split Employer 
   assert.equal(receivedBySource(iit.receivables).collegeMinor, iit.totals.receivedMinor);
   assert.equal(moneyRowFilter({ college: "  JKLU " }).college, "JKLU");
 });
+
+test("a currency filter keeps one currency's rows in both tables and the refunds, and re-totals them", () => {
+  const input: ReceivablesInput = {
+    since: new Date("2026-01-01T00:00:00Z"),
+    until: new Date("2027-01-01T00:00:00Z"),
+    employerName: () => "Acme",
+    internName: () => "Asha",
+    scoreOf: () => 7,
+    activationFeeMinor: 249_900,
+    proposals: [],
+    employerPayments: [
+      { id: "o1", employerId: "e1", orderId: "ord1", paymentId: "p1", status: "paid", amountMinor: 2_000_000, currency: "INR", paidAt: new Date("2026-05-20"), createdAt: null, raw: {} },
+      { id: "o2", employerId: "e1", orderId: "ord2", paymentId: "p2", status: "paid", amountMinor: 30_000, currency: "USD", paidAt: new Date("2026-05-21"), createdAt: null, raw: {} },
+    ],
+    internPayments: [],
+    unpaidProfiles: [],
+    payouts: [],
+  };
+  const r = computeReceivables(input, { receivables: "both", payables: "both" });
+  assert.equal(moneyRowFilter({ currency: "usd" }).currency, "USD");
+  assert.equal(moneyRowFilter({ currency: "EUR" }).currency, "");
+  assert.deepEqual(narrowReceivables(r, moneyRowFilter({ currency: "USD" })).receivables.map((x) => x.id), ["order:o2"]);
+  assert.deepEqual(narrowReceivables(r, moneyRowFilter({ currency: "INR" })).receivables.map((x) => x.id), ["order:o1"]);
+});

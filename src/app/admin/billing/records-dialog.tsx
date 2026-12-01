@@ -182,6 +182,7 @@ function Row({ r, inr, mayEdit, onInvoice, onEdit }: { r: BillingRecord; inr: Cu
         {r.cells ? <p className="nums mt-1 text-xs text-text-subtle lg:hidden">{r.cells.map((c) => `${c.label} ${c.value}`).join(" · ")}</p> : null}
         {r.status ? <StatusBadge value={r.status} className="mt-1.5 sm:hidden" /> : null}
         {r.note ? <p className="mt-0.5 hidden break-all text-xs text-text-subtle sm:block">{r.note}</p> : null}
+        {r.audit ? <p className="nums mt-0.5 break-words text-xs text-text-subtle">{r.audit}</p> : null}
       </TableCell>
       <TableCell className="hidden whitespace-normal text-sm md:table-cell">{r.tag}</TableCell>
       <TableCell className="nums hidden whitespace-nowrap text-sm md:table-cell">{formatDate(r.at)}</TableCell>

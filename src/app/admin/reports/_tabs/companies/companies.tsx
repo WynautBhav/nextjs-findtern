@@ -8,7 +8,8 @@ import { SimpleTable } from "@/components/admin/reports/simple-table";
 import { COMPANY_PAGE_SIZE, parseCompanyFilter } from "@/lib/admin/reports/employers";
 import { loadCompanies } from "@/lib/admin/reports/employers-load";
 import { reportHref } from "@/lib/admin/reports/href";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { formatMoneyTotal } from "@/lib/admin/billing/currency";
+import { formatDate, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import type { TabProps } from "../types";
@@ -38,7 +39,7 @@ export default async function Companies({ window: w, params }: TabProps) {
     <Panel data-rp="employers-companies" id="company-table" className="scroll-mt-4">
       <PanelHeader
         title={`Companies (${formatNumber(total)})`}
-        description={`Projects are as they are now. Proposals, interviews, hires and money are for ${win}. Under each company: its city and state. Projects: all (live / paused / closed). Sent: proposals sent. Expired: ran out of time (+Nw: also N withdrawn by the employer). Paid is gross of refunds, in rupees (a dollar order counts as ₹100 per $1) with the latest order's payment mode under it.`}
+        description={`Projects are as they are now. Proposals, interviews, hires and money are for ${win}. Under each company: its city and state. Projects: all (live / paused / closed). Sent: proposals sent. Expired: ran out of time (+Nw: also N withdrawn by the employer). Paid is gross of refunds, rupees and dollars side by side (never added together) with the latest order's payment mode under it.`}
         action={<ExportLink href={csv} label="Export the filtered companies as CSV" />}
       />
       <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--admin-rule)] px-[var(--admin-pad-panel)] py-3.5">
@@ -73,9 +74,9 @@ export default async function Companies({ window: w, params }: TabProps) {
           r.withdrawn ? `${formatNumber(r.expired)} +${formatNumber(r.withdrawn)}w` : formatNumber(r.expired),
           formatNumber(r.interviews),
           formatNumber(r.hires),
-          r.paidMinor > 0 ? (
+          r.paid.inr > 0 || r.paid.usd > 0 ? (
             <span key="p" className="block">
-              {formatMoney(r.paidMinor, "INR")}
+              {formatMoneyTotal(r.paid, "split")}
               {r.mode ? <span className="block text-xs text-text-subtle">{MODE[r.mode] ?? r.mode}</span> : null}
             </span>
           ) : (

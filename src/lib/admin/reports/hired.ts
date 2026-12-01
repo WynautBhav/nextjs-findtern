@@ -32,5 +32,7 @@ export const hiredCsvColumns: CsvColumn<HireRow>[] = [
   { header: "Type", value: (r) => HIRE_TYPE_LABEL[r.type] },
   { header: "Status", value: (r) => HIRE_STATUS_LABEL[r.status] },
   { header: "Hire date", value: (r) => (r.hiredAt ? (istDayKey(new Date(r.hiredAt)) ?? "") : "") },
-  { header: "Amount billed (INR)", value: (r) => (r.billedInrMinor == null ? "" : (r.billedInrMinor / 100).toFixed(2)) },
+  // In the hire's own currency (never converted), with the currency beside it.
+  { header: "Amount billed", value: (r) => (r.billed == null ? "" : (r.billed.minor / 100).toFixed(2)) },
+  { header: "Currency", value: (r) => r.billed?.currency ?? "" },
 ];

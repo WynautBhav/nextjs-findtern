@@ -312,7 +312,7 @@ test("CSV: header, one line per row, IST dates, money as a decimal, formula-look
     now: NOW,
   });
   const csv = subscriptionsCsv(rows).replace(/^\uFEFF/, "").split("\r\n");
-  assert.equal(csv[0], "Company,Email,Plan,Status,Started (IST),Ends (IST),Days left,Source,Amount paid (incl. GST),Fee ex-GST,GST,Currency,Order,Note");
+  assert.equal(csv[0].startsWith("Company,Email,Plan,Status,Started (IST),Ends (IST),Days left,Source,Amount paid (incl. GST),Fee ex-GST,GST,Currency,Order,Note,"), true, "old columns first, in the old order");
   assert.ok(csv[1].startsWith(`"'=HYPERLINK(""x"")",hr@acme.test,Findtern Pro,active,2026-11-07,2027-11-07,355,Paid,10000.00,8474.58,1525.42,INR,order_a,`), csv[1]);
 });
 

@@ -104,19 +104,21 @@ test("ledgerTotals: collected is paid payment rows only, flag-only rows are not 
     { id: "test", status: "paid", amountMinor: 9000, currency: "INR" },
   ];
   const t = ledgerTotals(rows, new Set(["test"]));
-  assert.equal(t.collectedMinor, 1200);
+  // Rupees and dollars stay apart: 2 cents is not 200 paise.
+  assert.deepEqual(t.collected, { inr: 1000, usd: 2 });
   assert.equal(t.collectedCount, 3);
-  assert.equal(t.discountMinor, 200);
-  assert.equal(t.notCollectedMinor, 1000);
+  assert.deepEqual(t.discount, { inr: 100, usd: 1 });
+  assert.deepEqual(t.notCollected, { inr: 1000, usd: 0 });
   assert.equal(t.notCollectedCount, 2);
   assert.equal(t.markedPaidCount, 1);
 });
 
 test("ledgerTotals of nothing is zero", () => {
-  assert.deepEqual(ledgerTotals([]), { collectedMinor: 0, collectedCount: 0, discountMinor: 0, notCollectedMinor: 0, notCollectedCount: 0, markedPaidCount: 0, refundedMinor: 0, netCollectedMinor: 0 });
+  const zero = { inr: 0, usd: 0 };
+  assert.deepEqual(ledgerTotals([]), { collected: zero, collectedCount: 0, discount: zero, notCollected: zero, notCollectedCount: 0, markedPaidCount: 0, refunded: zero, netCollected: zero });
 });
 
-test("ledgerTotals: collected stays gross, refunds are their own figure, net is the difference (USD at ₹100/$, test employers out)", () => {
+test("ledgerTotals: collected stays gross, refunds are their own figure, net is the difference, per currency (test employers out)", () => {
   const rows: LedgerRow[] = [
     { id: "a", status: "paid", amountMinor: 100_000, currency: "INR", refundedMinor: 40_000 },
     { id: "b", status: "paid", amountMinor: 300, currency: "USD", refundedMinor: 100 }, // $3 paid, $1 back
@@ -125,9 +127,9 @@ test("ledgerTotals: collected stays gross, refunds are their own figure, net is 
     { id: "unpaid", status: "created", amountMinor: 700, currency: "INR", refundedMinor: 700 },
   ];
   const t = ledgerTotals(rows, new Set(["test"]));
-  assert.equal(t.collectedMinor, 100_000 + 30_000 + 50_000);
-  assert.equal(t.refundedMinor, 40_000 + 10_000);
-  assert.equal(t.netCollectedMinor, 130_000);
+  assert.deepEqual(t.collected, { inr: 150_000, usd: 300 });
+  assert.deepEqual(t.refunded, { inr: 40_000, usd: 100 });
+  assert.deepEqual(t.netCollected, { inr: 110_000, usd: 200 });
 });
 
 test("net = received - paid out - owed", () => {
@@ -177,10 +179,10 @@ test("ledgerTotals: a legacy row labelled refunded was received money, as Transa
     { id: "b", status: "partially_refunded", amountMinor: 10_000, currency: "INR", refundedMinor: 2_500 },
   ];
   const t = ledgerTotals(rows);
-  assert.equal(t.collectedMinor, 14_000);
+  assert.deepEqual(t.collected, { inr: 14_000, usd: 0 });
   assert.equal(t.collectedCount, 2);
   assert.equal(t.notCollectedCount, 0);
-  assert.equal(t.netCollectedMinor, 14_000 - 6_500);
+  assert.deepEqual(t.netCollected, { inr: 14_000 - 6_500, usd: 0 });
 });
 
 test("a payroll invoice's pass-through salary is not Findtern revenue", () => {
@@ -201,8 +203,25 @@ test("ledgerTotals collects only the revenue part of a payroll invoice", () => {
     { id: "b", status: "paid", amountMinor: 5_105_00, currency: "USD", passThroughMinor: 5_100_00 },
   ];
   const t = ledgerTotals(rows);
-  assert.equal(t.collectedMinor, 1_000 + 5_00 * 100);
+  assert.deepEqual(t.collected, { inr: 1_000, usd: 5_00 });
   assert.equal(t.collectedCount, 2);
+});
+
+test("ledgerTotals never yields one summed number across INR and USD rows", () => {
+  const rows: LedgerRow[] = [
+    { id: "a", status: "paid", amountMinor: 250_000, currency: "INR", discountMinor: 10_000, refundedMinor: 5_000 },
+    { id: "b", status: "paid", amountMinor: 4_500, currency: "USD", discountMinor: 500, refundedMinor: 500 },
+    { id: "c", status: "created", amountMinor: 99_00, currency: "USD" },
+    { id: "d", status: "created", amountMinor: 70_000, currency: "INR" },
+    { id: "w", status: "paid", gateway: "promo_full_waiver", amountMinor: 0, currency: "USD", waivedMinor: 3_000 },
+  ];
+  const t = ledgerTotals(rows);
+  for (const m of [t.collected, t.discount, t.notCollected, t.refunded, t.netCollected]) assert.deepEqual(Object.keys(m).sort(), ["inr", "usd"]);
+  assert.deepEqual(t.collected, { inr: 250_000, usd: 4_500 });
+  assert.deepEqual(t.notCollected, { inr: 70_000, usd: 9_900 });
+  assert.deepEqual(t.netCollected, { inr: 245_000, usd: 4_000 });
+  assert.deepEqual(t.waived, { inr: 0, usd: 3_000 });
+  assert.equal(Object.values(t).some((v) => typeof v === "number" && v === 250_000 + 4_500 * 100), false);
 });
 
 // Cross-check 30 Nov 2026: Transactions said "99 paid receipts" and Billing "59 receipts" for the same ₹21,38,949; the
