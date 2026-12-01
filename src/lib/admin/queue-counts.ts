@@ -22,8 +22,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** An AI-interview row (the internal "admin" employer or the AI employer). */
 const AI_INTERVIEW = sql`(i.employer_id = ${TEST_EMPLOYER_ID} OR i.employer_id IN (SELECT id FROM ${schema.employers} WHERE lower(company_email) = ${AI_INTERVIEW_EMAIL}))`;
 
-export type QueueWant = { payouts: boolean; candidates: boolean; pipeline: boolean; collegePayouts?: boolean; meetings?: boolean; renewals?: boolean };
-export type QueueCounts = { payouts: number | null; candidates: number | null; pipeline: number | null; collegePayouts: number | null; meetingsNoLink: number | null; proRenewals: number | null };
+export type QueueWant = { payouts: boolean; candidates: boolean; pipeline: boolean; collegePayouts?: boolean; meetings?: boolean; renewals?: boolean; surplus?: boolean };
+export type QueueCounts = { payouts: number | null; candidates: number | null; pipeline: number | null; collegePayouts: number | null; meetingsNoLink: number | null; proRenewals: number | null; surplus: number | null };
 
 /** Stipend payouts due now or within 3 days with no bank reference yet. */
 function payoutsDue(): Promise<number | null> {
@@ -94,14 +94,23 @@ function proRenewalsDue(): Promise<number | null> {
   return settleCount(async () => renewalRows((await loadSubscriptionRows()).rows, new Date()).length);
 }
 
+/** Timesheet surpluses waiting for a decision (Billing > Employer; the dashboard's "surplus" queue). */
+function surplusPending(): Promise<number | null> {
+  return settleCount(async () => {
+    const [row] = await getDb().select({ value: count() }).from(schema.employerCredits).where(eq(schema.employerCredits.status, "pending"));
+    return row?.value ?? 0;
+  });
+}
+
 export async function loadQueueCounts(want: QueueWant): Promise<QueueCounts> {
-  const [payouts, candidates, pipeline, collegePayouts, meetingsNoLinkCount, proRenewals] = await Promise.all([
+  const [payouts, candidates, pipeline, collegePayouts, meetingsNoLinkCount, proRenewals, surplus] = await Promise.all([
     want.payouts ? payoutsDue() : null,
     want.candidates ? candidatesAwaitingScore() : null,
     want.pipeline ? pipelineNeedingAction() : null,
     want.collegePayouts ? collegePayoutsOpen() : null,
     want.meetings ? meetingsNoLink() : null,
     want.renewals ? proRenewalsDue() : null,
+    want.surplus ? surplusPending() : null,
   ]);
-  return { payouts, candidates, pipeline, collegePayouts, meetingsNoLink: meetingsNoLinkCount, proRenewals };
+  return { payouts, candidates, pipeline, collegePayouts, meetingsNoLink: meetingsNoLinkCount, proRenewals, surplus };
 }

@@ -16,13 +16,16 @@ import { AdminTabs } from "@/components/admin/admin-tabs";
 import { InfoList, InfoRow, QuickAction, RecordCard, RecordLayout } from "@/components/admin/record-layout";
 import { latestActivityAt, telHref } from "@/lib/admin/record-activity-format";
 import type { ActivityEntry } from "@/lib/admin/record-activity.types";
-import { ADMIN_SURFACE } from "@/components/admin/surface";
+import { ADMIN_PILL_SECONDARY, ADMIN_SURFACE } from "@/components/admin/surface";
 import { toQueryString } from "@/lib/admin/params";
 import type { CompanyLedger, HireLedger } from "@/lib/admin/company-ledger";
 import type { Employer, EmployerPayment, Interview, Project, Proposal } from "@/lib/db/schema";
 import { formatDate, formatMoney, formatSlotTime } from "@/lib/format";
 import { parseOffer } from "@/lib/offer";
 import { cn } from "@/lib/utils";
+import { isSettledStatus, orderRefunds } from "@/lib/refund-accounting";
+import { RecordRefundButton } from "@/components/admin/record-refund-dialog";
+import { buttonClass } from "@/components/ui/button";
 import { StatCard } from "@/components/admin/stat-card";
 import { ProjectDetailsButton } from "@/components/admin/project-details";
 import { normalizeStatus } from "@/lib/projects/lifecycle";
@@ -62,6 +65,7 @@ export function Company360View({
   actions,
   standing,
   canWrite,
+  canRefund = false,
   viewAs,
   activities,
 }: {
@@ -80,6 +84,8 @@ export function Company360View({
   standing?: React.ReactNode;
   /** Without it the account switches and Delete are shown as plain text or left out. */
   canWrite: boolean;
+  /** May record a manual refund on a paid order (transactions:write). */
+  canRefund?: boolean;
   /** The "View as company" tile, shown with the card's quick actions. */
   viewAs?: React.ReactNode;
   /** The Activities timeline; null when it could not be loaded. */
@@ -450,6 +456,17 @@ export function Company360View({
             { header: "Status", cell: (p) => <StatusBadge value={p.status} /> },
             { header: "Paid", cell: (p) => <span className="nums whitespace-nowrap">{formatDate(p.paidAt)}</span> },
             { header: "Created", cell: (p) => <span className="nums whitespace-nowrap">{formatDate(p.createdAt)}</span> },
+            ...(canRefund
+              ? [
+                  {
+                    header: "Refund",
+                    cell: (p: EmployerPayment) =>
+                      isSettledStatus(p.status) && p.orderId ? (
+                        <RecordRefundButton orderId={p.orderId} currency={p.currency} leftMinor={orderRefunds(p).netMinor} party={company.companyName} className={buttonClass({ variant: "outline", size: "sm", className: ADMIN_PILL_SECONDARY })} />
+                      ) : null,
+                  },
+                ]
+              : []),
           ]}
         />
       ) : null}

@@ -22,6 +22,7 @@ export function adminInvoiceInput(r: AdminInvoiceRow, kind: InvoiceKind, seller:
     seller,
     buyer: { ...r.buyer, place: placeOfSupply({ ...r.buyer, currency: r.currency }) },
     sac: k.sac,
+    credits: r.timesheetCredits,
     lines: r.invoiceLines?.length ? r.invoiceLines : undefined,
     items: !r.invoiceLines?.length && r.interns ? r.interns.split("; ").filter(Boolean) : undefined,
     promo:

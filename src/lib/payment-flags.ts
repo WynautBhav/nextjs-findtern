@@ -66,7 +66,7 @@ export function planDuplicatePayment(
   return { raw: { ...rawOf(order.raw), duplicatePayments: [...list, entry] } };
 }
 
-export type ReviewReason = { code: "not_all_hired" | "month_mismatch" | "duplicate_payment" | "amount_mismatch"; label: string };
+export type ReviewReason = { code: "not_all_hired" | "month_mismatch" | "duplicate_payment" | "amount_mismatch" | "credit_unavailable"; label: string };
 
 /** Everything on an order that accounts must look at: the settle flag plus the two lists above. */
 export function orderReview(raw: Raw): { flagged: boolean; reasons: ReviewReason[] } {
@@ -81,6 +81,8 @@ export function orderReview(raw: Raw): { flagged: boolean; reasons: ReviewReason
   } else if (nr) {
     reasons.push({ code: "not_all_hired", label: "Paid, but not every placement could be confirmed: refund the difference" });
   }
+  // Settlement could not use the credit the order was priced with (it was used elsewhere meanwhile): the order was paid short.
+  if (rawOf(raw).creditUnavailable) reasons.push({ code: "credit_unavailable", label: "Priced with a credit that was already used: collect the difference" });
   const dups = listOf(raw, "duplicatePayments").length;
   if (dups) reasons.push({ code: "duplicate_payment", label: `${dups === 1 ? "A second payment" : `${dups} more payments`} came in for this order: refund the extra` });
   const mism = listOf(raw, "amountMismatches").length;

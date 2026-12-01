@@ -1175,6 +1175,41 @@ export const collegePayouts = pgTable("college_payouts", {
   collegePayoutsOpenUnique: uniqueIndex("college_payouts_open_unique").on(t.collegeId).where(sql`${t.status} = 'requested'`),
 }));
 
+/**
+ * Timesheet surplus owed back to an employer (drizzle/0063, lib/employer-credit.ts): a paid month approved with
+ * fewer hours than paid for. pending -> rolled_over (off the next payment; applied_payment_id once used) | refunded
+ * (manual refund on the order that paid the month) | dismissed (reason). A part-used credit's rest is a new row (parent_id).
+ */
+export const employerCredits = pgTable("employer_credits", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  employerId: varchar("employer_id").notNull(),
+  proposalId: varchar("proposal_id").notNull(),
+  timesheetId: varchar("timesheet_id"),
+  monthIndex: integer("month_index").notNull(),
+  monthStart: text("month_start"),
+  currency: text("currency").notNull(),
+  hoursPaid: numeric("hours_paid", { precision: 8, scale: 2 }).notNull(),
+  hoursWorked: numeric("hours_worked", { precision: 8, scale: 2 }).notNull(),
+  rateMinor: integer("rate_minor").notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  gstMinor: integer("gst_minor").notNull().default(0),
+  status: text("status").notNull().default("pending"), // pending | rolled_over | refunded | dismissed
+  parentId: varchar("parent_id"),
+  resolvedBy: varchar("resolved_by"),
+  resolvedAt: timestamp("resolved_at"),
+  appliedPaymentId: varchar("applied_payment_id"),
+  referenceId: text("reference_id"),
+  reason: text("reason"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({
+  employerCreditsMonthUnique: uniqueIndex("employer_credits_month_unique").on(t.proposalId, t.monthIndex).where(sql`${t.parentId} IS NULL`),
+  employerCreditsEmployerIdx: index("employer_credits_employer_idx").on(t.employerId, t.status),
+  employerCreditsStatusChk: check("employer_credits_status_chk", sql`${t.status} IN ('pending', 'rolled_over', 'refunded', 'dismissed')`),
+  employerCreditsAmountChk: check("employer_credits_amount_chk", sql`${t.amountMinor} > 0 AND ${t.gstMinor} >= 0`),
+  employerCreditsCurrencyChk: check("employer_credits_currency_chk", sql`${t.currency} IN ('INR', 'USD')`),
+}));
+
 /** Placement officers. Read-only on student data; may run drives, roster and nudges. */
 export const collegeAdmins = pgTable("college_admins", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),

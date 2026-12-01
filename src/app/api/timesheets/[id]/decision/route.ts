@@ -7,6 +7,7 @@ import { recordAdminAudit } from "@/lib/admin/audit";
 import { completeInternship, notifyCompleted } from "@/lib/admin/complete-internship";
 import { afterRatingsSaved } from "@/lib/admin/score-live";
 import { getDb, schema } from "@/lib/db";
+import { reconcileApprovedSheet } from "@/lib/employer-credit-server";
 import { unfilledDays } from "@/lib/employer-timesheets";
 import { requireMutation } from "@/lib/guards-mutation";
 import { assertTimesheetActionable } from "@/lib/projects/takedown-guard-server";
@@ -133,6 +134,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     await afterRatingsSaved(sheet.internId, completion.prev, completion.next).catch(() => undefined);
     await notifyCompleted(sheet.proposalId, completion);
   }
+
+  // A paid month approved with fewer hours than paid for leaves a surplus for admin to roll over or refund (owner, 1 Dec). Never throws.
+  if (decision === "approved") await reconcileApprovedSheet(id);
 
   // Legacy's types and dedupe keys (routes.ts:14069, 14124), so a double
   // click or the other app can't notify twice. A rejection after a

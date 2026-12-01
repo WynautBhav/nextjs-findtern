@@ -137,6 +137,11 @@ export function InvoicesPanel({ invoices }: { invoices: InvoiceRow[] }) {
                   </td>
                   <td data-label="Amount" className={cn(tdClass, "nums text-right font-semibold text-ink-900")}>
                     {formatMoney(i.amountMinor, i.currency, { zeroLabel: false })}
+                    {(i.credits ?? []).map((c, n) => (
+                      <span key={n} className="block text-xs font-normal text-text-subtle">
+                        {c.label}: −{formatMoney(c.minor, i.currency, { zeroLabel: false })}
+                      </span>
+                    ))}
                     {(i.refundedMinor ?? 0) > 0 ? (
                       <span className="block text-xs font-normal text-text-subtle">
                         Refunded {formatMoney(i.refundedMinor ?? 0, i.currency, { zeroLabel: false })} · net {formatMoney(Math.max(0, i.amountMinor - (i.refundedMinor ?? 0)), i.currency, { zeroLabel: false })}

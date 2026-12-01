@@ -13,7 +13,18 @@ import { splitGst } from "./gst.ts";
  * back to its label (`labelOnly`), because that is all the row says.
  */
 
-export type RefundEntry = { id: string; amountMinor: number; status: string; at?: string | null; creditNote?: string | null };
+export type RefundEntry = {
+  id: string;
+  amountMinor: number;
+  status: string;
+  at?: string | null;
+  creditNote?: string | null;
+  /** Set on a refund staff recorded by hand ("manual"), with who, the bank reference and why. Absent on gateway refunds. */
+  source?: string;
+  reference?: string;
+  reason?: string;
+  actorId?: string;
+};
 
 type OrderLike = { status: string; amountMinor: number; currency: string; raw: unknown };
 
@@ -50,7 +61,10 @@ function entriesOf(raw: unknown): RefundEntry[] {
     const id = String(e.id ?? "").trim();
     const amountMinor = Number(e.amountMinor);
     if (!id || !Number.isFinite(amountMinor) || amountMinor <= 0) continue;
-    out.push({ id, amountMinor: Math.round(amountMinor), status: norm(e.status), at: typeof e.at === "string" ? e.at : null, creditNote: typeof e.creditNote === "string" && e.creditNote.trim() ? e.creditNote.trim() : null });
+    const entry: RefundEntry = { id, amountMinor: Math.round(amountMinor), status: norm(e.status), at: typeof e.at === "string" ? e.at : null, creditNote: typeof e.creditNote === "string" && e.creditNote.trim() ? e.creditNote.trim() : null };
+    // A manual refund's facts ride along, so rewriting the list (a later gateway refund) never drops them.
+    for (const k of ["source", "reference", "reason", "actorId"] as const) if (typeof e[k] === "string" && e[k]) entry[k] = e[k] as string;
+    out.push(entry);
   }
   return out;
 }
@@ -128,6 +142,45 @@ export function planRefundRecord(order: OrderLike, entity: GatewayRefundEntity):
   const entry: RefundEntry = { id, amountMinor, status: "processed", at: Number.isFinite(created) && created > 0 ? new Date(created * 1000).toISOString() : null };
   const raw = rawOf(order.raw);
   return { kind: "recorded", raw: { ...raw, refunds: [...entriesOf(raw), entry] } };
+}
+
+export type ManualRefundRequest = {
+  amountMinor: number;
+  currency: string;
+  referenceId: string;
+  /** YYYY-MM-DD the money left the bank; not in the future. */
+  refundedOn: string;
+  reason: string;
+  actorId: string;
+  /** Idempotency key from the form: the same submit twice records once. */
+  key: string;
+};
+export type ManualPlan =
+  | { kind: "recorded"; raw: Record<string, unknown>; entry: RefundEntry; refundedAfterMinor: number; paidMinor: number }
+  | { kind: "invalid" | "not_paid" | "wrong_currency" | "duplicate" | "over_refundable"; leftMinor?: number };
+
+/** Id of a manual refund entry: derived from the form's key, so a replay finds itself on the list. */
+export const manualRefundId = (key: string) => `manual_${key}`;
+
+/**
+ * A refund staff made by bank transfer (owner, 1 Dec 2026): partial allowed, capped at what is left on the order
+ * (paid - refunds so far), in the order's currency, with reference, date and reason; no credit note. Stored on the
+ * same `raw.refunds` list as gateway refunds, so every total that reads `orderRefunds` counts it.
+ */
+export function planManualRefund(order: OrderLike, r: ManualRefundRequest, today: string = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)): ManualPlan {
+  const day = String(r.refundedOn ?? "");
+  const okDay = /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) && day <= today;
+  if (!Number.isInteger(r.amountMinor) || r.amountMinor <= 0 || !String(r.referenceId ?? "").trim() || !String(r.reason ?? "").trim() || !okDay || !String(r.key ?? "").trim() || !String(r.actorId ?? "").trim()) return { kind: "invalid" };
+  if (!isSettledStatus(order.status)) return { kind: "not_paid" };
+  if (norm(r.currency) !== norm(order.currency)) return { kind: "wrong_currency" };
+  const id = manualRefundId(r.key.trim());
+  if (entriesOf(order.raw).some((e) => e.id === id)) return { kind: "duplicate" };
+  const view = orderRefunds(order);
+  const leftMinor = view.paidMinor - view.refundedMinor;
+  if (r.amountMinor > leftMinor) return { kind: "over_refundable", leftMinor };
+  const entry: RefundEntry = { id, amountMinor: r.amountMinor, status: "processed", at: day, creditNote: null, source: "manual", reference: r.referenceId.trim(), reason: r.reason.trim(), actorId: r.actorId };
+  const raw = rawOf(order.raw);
+  return { kind: "recorded", raw: { ...raw, refunds: [...entriesOf(raw), entry] }, entry, refundedAfterMinor: view.refundedMinor + r.amountMinor, paidMinor: view.paidMinor };
 }
 
 /** The GST inside a refunded amount: the inclusive 18% split, rounded like a payment's. Export (USD) orders carry none. */

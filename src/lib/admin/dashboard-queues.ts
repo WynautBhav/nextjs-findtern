@@ -71,6 +71,13 @@ const META: Record<QueueKey, Meta> = {
     moreHref: "/admin/payouts?status=pending",
     moreLabel: "Open payouts",
   },
+  surplus: {
+    key: "surplus",
+    label: "Timesheet surplus to roll over or refund",
+    detail: "A paid month was approved with fewer hours than the company paid for.",
+    moreHref: "/admin/billing?tab=employer",
+    moreLabel: "Decide",
+  },
   nolink: {
     key: "nolink",
     label: "Upcoming interviews with no meeting link",
@@ -508,6 +515,47 @@ async function loadRenewals(now: Date): Promise<Result> {
   return { count: due.length, fresh: 0, records: due.slice(0, RECORD_CAP).map((d) => renewalRecord(d.row, d.info)) };
 }
 
+// ------------------------------------------------------------------ surplus
+
+/** Pending timesheet surpluses (employer_credits, lib/employer-credit.ts): the rows Billing > Employer lists to decide. */
+async function loadSurplus(now: Date, weekAgo: Date): Promise<Result> {
+  const db = getDb();
+  const c = schema.employerCredits;
+  const where = eq(c.status, "pending");
+  const [[agg], rows] = await Promise.all([
+    db.select({ value: count(), fresh: sql<number>`count(*) filter (where ${c.createdAt} >= ${weekAgo})` }).from(c).where(where),
+    db
+      .select({ id: c.id, company: schema.employers.companyName, monthIndex: c.monthIndex, monthStart: c.monthStart, hoursPaid: c.hoursPaid, hoursWorked: c.hoursWorked, amountMinor: c.amountMinor, currency: c.currency, createdAt: c.createdAt })
+      .from(c)
+      .leftJoin(schema.employers, eq(schema.employers.id, c.employerId))
+      .where(where)
+      .orderBy(c.createdAt, c.id)
+      .limit(RECORD_CAP),
+  ]);
+  const records = rows.map<QueueRecord>((r) => {
+    const company = (r.company ?? "").trim() || "Company";
+    const amount = formatMoney(r.amountMinor, r.currency, { zeroLabel: false });
+    return {
+      id: `surplus:${r.id}`,
+      queue: "surplus",
+      title: company,
+      subtitle: joinParts(`Month ${r.monthIndex}`, amount),
+      // INR only: a dollar surplus is never converted into a rupee figure (owner: no blended totals).
+      amountMinorInr: r.currency === "INR" ? r.amountMinor : null,
+      ageDays: ageInDays(r.createdAt, now),
+      when: isoOrNull(r.createdAt),
+      href: "/admin/billing?tab=employer",
+      props: [
+        { label: "Company", value: company },
+        { label: "Month", value: `Month ${r.monthIndex}${r.monthStart ? ` (from ${r.monthStart})` : ""}` },
+        { label: "Hours paid / approved", value: `${Number(r.hoursPaid)} / ${Number(r.hoursWorked)}` },
+        { label: "Surplus", value: amount },
+      ],
+    };
+  });
+  return { count: num(agg?.value), fresh: num(agg?.fresh), records };
+}
+
 // ----------------------------------------------------------------- calendar
 
 async function loadCalendar(): Promise<Result> {
@@ -523,13 +571,14 @@ export async function loadDashboardQueues(now: Date = new Date()): Promise<Dashb
   let payoutMoney = { dueToInternsMinor: 0, payoutCount: 0 };
   let acceptedMoney = { owedByEmployersMinor: 0, employerOfferCount: 0 };
 
-  const [calendar, payouts, nolink, unscored, messages, accepted, sheets, renewals, collected] = await Promise.all([
+  const [calendar, payouts, surplus, nolink, unscored, messages, accepted, sheets, renewals, collected] = await Promise.all([
     settle("calendar", loadCalendar),
     settle("payouts", async () => {
       const r = await loadPayouts(now, weekAgo);
       payoutMoney = { dueToInternsMinor: r.dueToInternsMinor, payoutCount: r.count };
       return r;
     }),
+    settle("surplus", () => loadSurplus(now, weekAgo)),
     settle("nolink", () => loadNoLink(weekAgo)),
     settle("unscored", () => loadUnscored(now, weekAgo)),
     settle("messages", () => loadMessages(now, weekAgo)),
@@ -548,7 +597,7 @@ export async function loadDashboardQueues(now: Date = new Date()): Promise<Dashb
     }),
   ]);
 
-  const byKey: Record<QueueKey, QueueGroup> = { calendar, payouts, nolink, unscored, messages, accepted, sheets, renewals };
+  const byKey: Record<QueueKey, QueueGroup> = { calendar, payouts, surplus, nolink, unscored, messages, accepted, sheets, renewals };
   const groups = QUEUE_ORDER.map((k) => byKey[k]);
   return {
     groups,

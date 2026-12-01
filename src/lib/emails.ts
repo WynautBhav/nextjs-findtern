@@ -588,6 +588,22 @@ export const emails = {
     reason: INTERNAL_REASON,
   }),
 
+  timesheetSurplusFound: (o: { companyName: string; month: string; amount: string; hours: string }): EmailContent => ({
+    subject: `Timesheet surplus: ${o.companyName} | Findtern`,
+    preheader: `${o.companyName} paid for more hours than were approved in ${o.month}.`,
+    heading: "A paid month came in short",
+    greeting: "Hi team,",
+    lines: [`${o.companyName} approved fewer hours than it paid for. Roll the difference over or refund it.`],
+    facts: [
+      ["Company", o.companyName],
+      ["Month", o.month],
+      ["Hours paid / approved", o.hours],
+      ["Surplus", o.amount],
+    ],
+    cta: ctaTo("Review in admin", "/admin/billing?tab=employer"),
+    reason: INTERNAL_REASON,
+  }),
+
   collegePayoutPaid: (o: { collegeName: string; amount: string; referenceId: string }): EmailContent => ({
     subject: "Payout sent | Findtern",
     preheader: `${o.amount} has been paid to the bank account on file.`,

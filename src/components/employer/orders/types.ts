@@ -41,6 +41,8 @@ export type InvoiceRow = {
   /** The promo code this payment used (or legacy's "Discount (10%)"), and what it took off, in `currency` minor units; null / 0 when none. */
   promoCode?: string | null;
   discountMinor?: number;
+  /** Rolled-over timesheet credit this payment took off its price ("Credit from Oct 2026"); empty when none. */
+  credits?: { label: string; minor: number }[];
   candidates: string[];
   projects: string[];
   /** Finished invoice HTML, rendered on the server. */

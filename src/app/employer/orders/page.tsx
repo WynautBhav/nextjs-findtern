@@ -17,6 +17,7 @@ import {
 } from "@/components/employer/orders-manager";
 import { placementLedger } from "@/lib/dues";
 import { orderRefunds } from "@/lib/refund-accounting";
+import { orderCredits } from "@/lib/employer-credit";
 import { placeOfSupply } from "@/lib/gst";
 import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { LEGACY_INVOICE_CUTOFF, taxInvoiceHtml } from "@/lib/invoice";
@@ -171,6 +172,7 @@ async function loadOrders(employerId: string) {
       const inv = built.get(p.id)!;
       const { number, lines } = inv;
       const currency = p.currency || "INR";
+      const credits = orderCredits(p.raw).map(({ label, minor }) => ({ label, minor }));
       return {
         id: p.id,
         number,
@@ -182,6 +184,7 @@ async function loadOrders(employerId: string) {
         currency,
         promoCode: inv.promo?.code ?? null,
         discountMinor: inv.promo?.discountMinor ?? 0,
+        credits,
         candidates: inv.hireNames,
         projects: inv.projects,
         html: taxInvoiceHtml({
@@ -194,6 +197,7 @@ async function loadOrders(employerId: string) {
           description: inv.description,
           lines: lines.length ? lines : undefined,
           promo: inv.promo,
+          credits,
           seller,
           buyer: { ...invoiceBuyerOf(p.raw, employer), place: placeOfSupply({ ...invoiceBuyerOf(p.raw, employer), currency }) },
         }),

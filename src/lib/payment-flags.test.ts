@@ -80,3 +80,9 @@ test("orderReview: lists every reason an order needs accounts to look at it", ()
   assert.match(r.reasons[1].label, /refund/i);
   assert.equal(orderReview({ needsReview: { reason: "month_mismatch" } }).reasons[0].code, "month_mismatch");
 });
+
+test("an order settled after its credit was used elsewhere is flagged for accounts", () => {
+  const r = orderReview({ creditUnavailable: { detail: "credit c1 is no longer available" } });
+  assert.equal(r.flagged, true);
+  assert.deepEqual(r.reasons.map((x) => x.code), ["credit_unavailable"]);
+});

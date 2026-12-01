@@ -1,6 +1,7 @@
 import { desc, eq, inArray } from "drizzle-orm";
 
 import { orderRefunds } from "@/lib/refund-accounting";
+import { orderCredits } from "@/lib/employer-credit";
 import { getDb, schema } from "@/lib/db";
 import { orderProposalIds } from "@/lib/order-ids";
 import { employerInvoices, needsLegacyNumber } from "@/lib/employer-invoice";
@@ -105,6 +106,7 @@ export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted
       amountMinor: o.amountMinor,
       passThroughMinor: passThroughMinorOf(o.raw),
       refundedMinor: orderRefunds(o).refundedMinor,
+      timesheetCredits: orderCredits(o.raw).map(({ label, minor }) => ({ label, minor })),
       currency: o.currency || "INR",
       status: o.status,
       paidAt: o.paidAt ? o.paidAt.toISOString() : null,

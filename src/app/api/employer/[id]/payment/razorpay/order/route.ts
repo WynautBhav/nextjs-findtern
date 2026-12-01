@@ -8,6 +8,7 @@ import { z } from "zod";
 import { withLock, type Tx } from "@/lib/advisory-lock";
 import { getDb, schema } from "@/lib/db";
 import { paymentIndexRefusal } from "@/lib/dues";
+import { creditForCheckout, creditStillFree, type CheckoutCredit } from "@/lib/employer-credit-server";
 import { hireGateLines, profileCompleteForHire, profileIncompleteBody } from "@/lib/hire-gate";
 import { requireMutation } from "@/lib/guards-mutation";
 import { assertProposalActionable } from "@/lib/projects/takedown-guard-server";
@@ -73,6 +74,8 @@ async function openConflict(q: Db | Tx, employerId: string, proposalIds: string[
   return null;
 }
 
+const NO_CREDIT: CheckoutCredit = { appliedMinor: 0, uses: [] };
+
 type Refusal = { error: string; code?: "listing_taken_down" | PayGateRefusal["code"] };
 
 /**
@@ -87,10 +90,13 @@ async function openOrder(
   paying: PayableLine[],
   promoCode: string | undefined,
   row: typeof schema.employerPayments.$inferInsert,
+  credit: CheckoutCredit = NO_CREDIT,
 ): Promise<Refusal | null> {
   return withLock(`employer-pay:${employerId}`, async (tx): Promise<Refusal | null> => {
     const conflict = await openConflict(tx, employerId, paying.map((l) => l.id), promoCode);
     if (conflict) return { error: conflict };
+    // The credit this order was priced with must still be free: another open order may have taken it since.
+    if (!(await creditStillFree(tx, employerId, row.currency ?? "INR", credit))) return { error: "Your credit balance changed. Refresh the page and pay again." };
     // A capped code whose last uses sit on other accounts' open payments is refused (consume on paid, hold while open).
     if (promoCode) {
       const held = await promoHoldRefusal(tx, promoCode, employerId);
@@ -230,6 +236,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   // A full waiver is the only code that may bring the order to nothing; for any other code a zero total is refused as before.
   if (amountMinor <= 0 && !waiver) return NextResponse.json({ error: "Nothing payable" }, { status: 400 });
+  // Rolled-over timesheet surplus comes off this payment, server side, once (owner, 1 Dec 2026; lib/employer-credit.ts).
+  // Settlement marks it used. Not on a full waiver (nothing is charged) or in free test mode.
+  const credit = waiver || (paymentsAreFree() && !parsed.data.testPay) ? NO_CREDIT : await creditForCheckout(getDb(), id, currency, amountMinor);
+  amountMinor -= credit.appliedMinor;
+  const creditRaw = credit.appliedMinor > 0 ? { credit } : {};
 
   // Same notes the legacy app writes, so either app can settle the order.
   const notes = {
@@ -255,6 +266,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     // it is what is charged (0 for a free test order, net of any promo).
     computedAmountMinor: paymentsAreFree() && !parsed.data.testPay ? 0 : amountMinor,
     listAmountMinor: listMinor,
+    ...(credit.appliedMinor > 0 ? { creditAppliedMinor: credit.appliedMinor } : {}),
     discountAmountMinor: discountMinor + (promo?.discountMinor ?? 0),
   };
   // Full waiver: nothing to pay, so there is no Razorpay order and no popup. The order is recorded and settled straight away through
@@ -281,6 +293,29 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     return NextResponse.json({ free: true, waived: true });
   }
+  // Credit covers the whole payment: nothing to charge, so no Razorpay order. Settled through the same settlement as a paid order.
+  if (credit.appliedMinor > 0 && amountMinor === 0) {
+    const orderId = `credit_${randomUUID()}`;
+    const refused = await openOrder(id, paying, promo?.promoCode, {
+      employerId: id,
+      gateway: "credit",
+      orderId,
+      amountMinor: 0,
+      currency,
+      status: "created",
+      raw: { notes, order: legacyOrderRaw({ id: orderId, amountMinor: 0, currency, notes }), ...creditRaw, ...(promo ? { promo } : {}) },
+    }, credit);
+    if (refused) return NextResponse.json(refused, { status: 409 });
+    const settled = await settleEmployerOrder({ orderId, paymentId: orderId, employerId: id }).catch(async (e) => {
+      await closeOrder(id, orderId);
+      throw e;
+    });
+    if (!settled.ok) {
+      await closeOrder(id, orderId);
+      return NextResponse.json({ error: settled.error }, { status: settled.status });
+    }
+    return NextResponse.json({ free: true, credit: credit.appliedMinor });
+  }
   // Test mode, or the testPay flag: record the order and settle it straight
   // away, through the same settlement as a real payment (hire, notifications,
   // monthly dues). Free mode charges 0; testPay keeps the real amount.
@@ -295,8 +330,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       amountMinor: charged,
       currency,
       status: "created",
-      raw: { notes, order: legacyOrderRaw({ id: orderId, amountMinor: charged, currency, notes }), testMode: true, ...(promo ? { promo } : {}) },
-    });
+      raw: { notes, order: legacyOrderRaw({ id: orderId, amountMinor: charged, currency, notes }), testMode: true, ...creditRaw, ...(promo ? { promo } : {}) },
+    }, credit);
     if (refused) return NextResponse.json(refused, { status: 409 });
     // An order that never settles is closed, or it would block the next try for 30 minutes.
     // The status guard leaves one alone once it has been paid.
@@ -326,8 +361,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       amountMinor,
       currency,
       status: "created",
-      raw: { notes, order: legacyOrderRaw({ id: order.id, amountMinor, currency, notes }), ...(promo ? { promo } : {}) },
-    });
+      raw: { notes, order: legacyOrderRaw({ id: order.id, amountMinor, currency, notes }), ...creditRaw, ...(promo ? { promo } : {}) },
+    }, credit);
     if (refused) return NextResponse.json(refused, { status: 409 });
     return NextResponse.json({ orderId: order.id, amount: amountMinor, currency, keyId: razorpayKeyId() });
   } catch (e: unknown) {

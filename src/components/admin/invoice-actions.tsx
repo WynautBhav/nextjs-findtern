@@ -27,6 +27,8 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { placeOfSupply, splitGst } from "@/lib/gst";
 import { taxInvoiceHtml, type InvoiceSeller } from "@/lib/invoice";
 import { adminInvoiceInput } from "@/lib/admin/invoice-print";
+import { isSettledStatus } from "@/lib/refund-accounting";
+import { RecordRefundButton } from "@/components/admin/record-refund-dialog";
 
 /** Tonal pill actions, as the table toolbar's (no outline); 44px on touch. */
 export const PILL =
@@ -170,6 +172,11 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
                 <span className="nums">−{money(row.creditMinor ?? 0, row.currency)}</span>
               </Detail>
             ) : null}
+            {(row.timesheetCredits ?? []).map((c, n) => (
+              <Detail key={n} label={c.label}>
+                <span className="nums">− {money(c.minor, row.currency)}</span>
+              </Detail>
+            ))}
             {(row.refundedMinor ?? 0) > 0 ? (
               <Detail label="Refunded">
                 <span className="nums">
@@ -203,9 +210,14 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
             ) : (
               <span className="text-sm text-ink-600">No tax invoice for unpaid, ₹0 or marked-paid rows.</span>
             )}
-            <button type="button" onClick={() => setDetails(false)} className={buttonClass({ variant: "light", size: "sm" })}>
-              Close
-            </button>
+            <span className="flex flex-wrap items-center gap-2">
+              {kind === "employer" && isSettledStatus(row.status) ? (
+                <RecordRefundButton orderId={row.orderId} currency={row.currency} leftMinor={Math.max(0, row.amountMinor - (row.refundedMinor ?? 0))} party={row.partyName} className={PILL_TONAL} />
+              ) : null}
+              <button type="button" onClick={() => setDetails(false)} className={buttonClass({ variant: "light", size: "sm" })}>
+                Close
+              </button>
+            </span>
           </div>
         </DialogContent>
       </Dialog>

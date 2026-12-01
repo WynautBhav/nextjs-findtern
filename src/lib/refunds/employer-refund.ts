@@ -1,7 +1,7 @@
 // Records a Razorpay refund against the employer order it came out of. Pure SQL over a pg client, no pool, so it tests with a fake.
 /** The one method used; a pg client satisfies it, and so does a test fake. */
 export type QueryClient = { query(sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> };
-import { orderRefunds, planRefundRecord } from "../refund-accounting.ts";
+import { orderRefunds, planManualRefund, planRefundRecord, type ManualPlan, type ManualRefundRequest } from "../refund-accounting.ts";
 
 export const WEBHOOK_ACTOR = "system:refund-webhook";
 export const AUDIT_SQL = `INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, meta) VALUES ($1,$2,$3,$4,$5::jsonb)`;
@@ -34,4 +34,38 @@ export async function recordEmployerRefund(c: QueryClient, entity: EmployerRefun
     JSON.stringify({ orderId: id, gatewayRefundId: entity.id, amountMinor: Math.round(Number(entity.amount)), currency: after.currency, refundedAfterMinor: after.refundedMinor, paidMinor: after.paidMinor, trigger: "razorpay webhook" }),
   ]);
   return "recorded";
+}
+
+export type ManualRefundInput = ManualRefundRequest & { orderRowId: string };
+export type ManualRefundOutcome = ManualPlan | { kind: "not_found" };
+
+/**
+ * Records a refund staff paid by bank transfer against one employer order (employer_payments.id). Call inside one
+ * transaction: the row lock makes the cap check and the write one step, so two clicks (or two admins) at once can
+ * never refund more than is left. The refund and its audit row land together or not at all.
+ */
+export async function recordManualEmployerRefund(c: QueryClient, input: ManualRefundInput, audit: { action?: string; extra?: Record<string, unknown> } = {}): Promise<ManualRefundOutcome> {
+  const found = await c.query(`SELECT id, employer_id, status, amount_minor, currency, raw FROM employer_payments WHERE id = $1 LIMIT 1 FOR UPDATE`, [input.orderRowId]);
+  const row = found.rows[0];
+  if (!row) return { kind: "not_found" };
+  const order = { status: String(row.status), amountMinor: Number(row.amount_minor), currency: String(row.currency), raw: row.raw };
+  const plan = planManualRefund(order, input);
+  if (plan.kind !== "recorded") return plan;
+  await c.query(`UPDATE employer_payments SET raw = $2::jsonb, updated_at = now() WHERE id = $1`, [row.id, JSON.stringify(plan.raw)]);
+  await c.query(AUDIT_SQL, [
+    input.actorId, audit.action ?? "refund.employer_manual", "employer_payments", row.id,
+    JSON.stringify({
+      orderRowId: row.id,
+      employerId: row.employer_id,
+      amountMinor: input.amountMinor,
+      currency: order.currency.toUpperCase(),
+      referenceId: input.referenceId.trim(),
+      refundedOn: input.refundedOn,
+      reason: input.reason.trim(),
+      refundedAfterMinor: plan.refundedAfterMinor,
+      paidMinor: plan.paidMinor,
+      ...audit.extra,
+    }),
+  ]);
+  return plan;
 }

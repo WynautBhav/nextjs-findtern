@@ -166,6 +166,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       meetings: canOpen("/admin/proposal-tracker") && allows(session.permissions, requiredPermissions("/admin/meetings")),
       collegePayouts: canOpen("/admin/colleges"),
       renewals: canOpen("/admin/subscriptions"),
+      surplus: canOpen("/admin/billing"),
     }),
     // Interns waiting for Findtern to check their CGPA; a failed read is 0 inside, so no badge rather than a broken rail.
     canOpen("/admin/cgpa-verifications") ? settleCount(pendingCgpaCount) : null,
@@ -182,6 +183,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/proposal-tracker": pipelineBadge(queue.pipeline, queue.meetingsNoLink),
     "/admin/colleges": { count: queue.collegePayouts, note: "withdrawals to pay" },
     "/admin/subscriptions": { count: queue.proRenewals, note: "to renew" },
+    "/admin/billing": { count: queue.surplus, note: "surplus to decide" },
     "/admin/cgpa-verifications": { count: cgpaPending, note: "to verify" },
     "/admin/meeting-reviews": { count: meetingReviewsPending, note: "to review" },
   };
