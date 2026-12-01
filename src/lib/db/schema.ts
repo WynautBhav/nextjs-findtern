@@ -1121,7 +1121,7 @@ export const collegeSeatBatches = pgTable("college_seat_batches", {
 export const collegeWalletEntries = pgTable("college_wallet_entries", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   collegeId: varchar("college_id").notNull(),
-  kind: text("kind").notNull(), // incentive | adjustment | payout
+  kind: text("kind").notNull(), // incentive | adjustment | payout | rollover (a debit the next order uses, drizzle/0064)
   amountMinor: integer("amount_minor").notNull(),
   proposalId: varchar("proposal_id"),
   internId: varchar("intern_id"),
@@ -1137,7 +1137,24 @@ export const collegeWalletEntries = pgTable("college_wallet_entries", {
   // drizzle/0016: one debit per payout request, and a payout debit must name its request.
   collegeWalletPayoutUnique: uniqueIndex("college_wallet_payout_unique").on(t.payoutId).where(sql`${t.kind} = 'payout'`),
   collegeWalletPayoutHasId: check("college_wallet_payout_has_id", sql`${t.kind} <> 'payout' OR ${t.payoutId} IS NOT NULL`),
+  // drizzle/0064
+  collegeWalletKindCheck: check("college_wallet_kind_check", sql`${t.kind} IN ('incentive', 'adjustment', 'payout', 'rollover')`),
+  collegeWalletRolloverNegative: check("college_wallet_rollover_negative", sql`${t.kind} <> 'rollover' OR ${t.amountMinor} < 0`),
   collegeWalletEntriesCollegeIdx: index("college_wallet_entries_college_idx").on(t.collegeId, t.createdAt),
+}));
+
+/** Which drive order used rolled-over bonus credit, and how much (drizzle/0064). One row per order, so a credit is consumed once. */
+export const collegeRolloverUses = pgTable("college_rollover_uses", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  collegeId: varchar("college_id").notNull(),
+  orderId: varchar("order_id").notNull(),
+  amountMinor: integer("amount_minor").notNull(),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({
+  collegeRolloverUsesOrderUnique: uniqueIndex("college_rollover_uses_order_unique").on(t.orderId),
+  collegeRolloverUsesCollegeIdx: index("college_rollover_uses_college_idx").on(t.collegeId),
+  collegeRolloverUsesPositive: check("college_rollover_uses_amount_minor_check", sql`${t.amountMinor} > 0`),
 }));
 
 /** College payout requests. At most one open request per college; paying one writes a `payout` debit in the wallet ledger. */

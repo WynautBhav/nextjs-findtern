@@ -188,9 +188,9 @@ function rulesFor(pathname: string): RuleLists | null {
   if (/^\/api\/admin\/interns\/[^/]+\/mark-paid\/?$/.test(pathname)) {
     return { read: ["interns:read"], write: ["transactions:write"] };
   }
-  // College money (seat batches, payouts, bank, the seat code) is Accounts' work, not Sales': the same permission the routes check
+  // College money (seat batches, payouts, rollover, bank, the seat code) is Accounts' work, not Sales': the same permission the routes check
   // in-route. Reading it is open to either side (Sales sees the college, Accounts sees the money).
-  if (/^\/api\/admin\/colleges\/[^/]+\/(seat-batches|payouts|bank|promo-code)(\/|$)/.test(pathname)) {
+  if (/^\/api\/admin\/colleges\/[^/]+\/(seat-batches|payouts|rollover|bank|promo-code)(\/|$)/.test(pathname)) {
     return { read: ["transactions:read", "companies:read"], write: ["transactions:write"] };
   }
   // Recording that a drive order was paid is money: Accounts, like a seat batch. Reading stays open to either side.

@@ -79,6 +79,8 @@ export function RecordsDialog({
 
   const title = data?.title ?? fallbackTitle;
   const rows = data?.rows ?? [];
+  // A list whose rows carry extra columns (College: seats and codes) shows them, and its amount is what the college paid.
+  const cellLabels = rows[0]?.cells?.map((c) => c.label) ?? [];
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -128,7 +130,10 @@ export function RecordsDialog({
                 <TableHead className="hidden md:table-cell">Type</TableHead>
                 <TableHead className="hidden md:table-cell">Date</TableHead>
                 <TableHead className="hidden sm:table-cell">Status</TableHead>
-                <TableHead className="text-right">Amount</TableHead>
+                {cellLabels.map((label) => (
+                  <TableHead key={label} className="hidden text-right lg:table-cell">{label}</TableHead>
+                ))}
+                <TableHead className="text-right">{cellLabels.length ? "Paid to Findtern" : "Amount"}</TableHead>
                 <TableHead className="text-right">
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -174,12 +179,16 @@ function Row({ r, inr, mayEdit, onInvoice, onEdit }: { r: BillingRecord; inr: Cu
           {r.tag}
           {r.at ? ` · ${formatDate(r.at)}` : ""}
         </p>
+        {r.cells ? <p className="nums mt-1 text-xs text-text-subtle lg:hidden">{r.cells.map((c) => `${c.label} ${c.value}`).join(" · ")}</p> : null}
         {r.status ? <StatusBadge value={r.status} className="mt-1.5 sm:hidden" /> : null}
         {r.note ? <p className="mt-0.5 hidden break-all text-xs text-text-subtle sm:block">{r.note}</p> : null}
       </TableCell>
       <TableCell className="hidden whitespace-normal text-sm md:table-cell">{r.tag}</TableCell>
       <TableCell className="nums hidden whitespace-nowrap text-sm md:table-cell">{formatDate(r.at)}</TableCell>
       <TableCell className="hidden sm:table-cell">{r.status ? <StatusBadge value={r.status} /> : null}</TableCell>
+      {r.cells?.map((c) => (
+        <TableCell key={c.label} className="nums hidden whitespace-nowrap text-right text-sm lg:table-cell">{c.value}</TableCell>
+      ))}
       <TableCell className="nums whitespace-nowrap text-right font-semibold">{r.money ? formatMoneyTotal(r.money, inr) : <span className="font-normal text-text-subtle">-</span>}</TableCell>
       <TableCell className="whitespace-nowrap text-right">
         <span className="inline-flex flex-wrap items-center justify-end gap-1">

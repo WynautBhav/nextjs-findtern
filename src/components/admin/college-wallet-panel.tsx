@@ -19,11 +19,13 @@ export type CollegeWalletPanelProps = {
   bank: { holder: string; bankName: string; last4: string; ifsc: string } | null;
   /** Mark paid / Reject / Reveal render only when true. */
   canMoney: boolean;
+  /** Rolled-over bonus waiting for the college's next order. */
+  rolloverCreditMinor?: number;
 };
 
 const inr = (n: number) => formatMoney(n, "INR", { zeroLabel: false });
 
-export function CollegeWalletPanel({ collegeId, summary, ledger, bank, canMoney }: CollegeWalletPanelProps) {
+export function CollegeWalletPanel({ collegeId, summary, ledger, bank, canMoney, rolloverCreditMinor = 0 }: CollegeWalletPanelProps) {
   const router = useRouter();
   const { ask, dialog } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -32,12 +34,14 @@ export function CollegeWalletPanel({ collegeId, summary, ledger, bank, canMoney 
   const [reason, setReason] = useState("");
   const [full, setFull] = useState<string | null>(null);
   const open = summary.openRequest;
+  const [roll, setRoll] = useState("");
+  const [rollKey, setRollKey] = useState(() => crypto.randomUUID());
 
-  async function call(url: string, body: unknown) {
+  async function call(url: string, body: unknown, headers: Record<string, string> = {}) {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await csrfFetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const res = await csrfFetch(url, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setMsg(data.error ?? "Something went wrong.");
@@ -59,6 +63,20 @@ export function CollegeWalletPanel({ collegeId, summary, ledger, bank, canMoney 
     if (!ok) return;
     const data = await call(`/api/admin/colleges/${collegeId}/payouts/${open.id}`, action === "paid" ? { action, referenceId: ref } : { action, reason });
     if (data) router.refresh();
+  }
+
+  const rollMinor = Math.round(Number(roll) * 100);
+  const rollOk = Number.isInteger(rollMinor) && rollMinor > 0 && rollMinor <= summary.balanceMinor && !open;
+  async function rollOver() {
+    if (!rollOk) return;
+    const ok = await ask({ title: "Roll this over to the next order?", body: `${inr(rollMinor)} leaves the wallet and comes off the college's next order automatically. It can no longer be withdrawn.`, confirmLabel: "Yes, roll over" });
+    if (!ok) return;
+    const data = await call(`/api/admin/colleges/${collegeId}/rollover`, { amountMinor: rollMinor }, { "idempotency-key": rollKey });
+    if (data) {
+      setRoll("");
+      setRollKey(crypto.randomUUID());
+      router.refresh();
+    }
   }
 
   async function reveal() {
@@ -86,6 +104,23 @@ export function CollegeWalletPanel({ collegeId, summary, ledger, bank, canMoney 
         )}
       </div>
 
+      {canMoney ? (
+        <div className="space-y-2 text-sm">
+          <p className="font-medium">Roll over to the next order</p>
+          {open ? (
+            <p className="text-text-subtle">Not while a withdrawal is waiting: pay or reject it first.</p>
+          ) : summary.balanceMinor <= 0 ? (
+            <p className="text-text-subtle">Nothing in the wallet to roll over.</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <input aria-label="Amount to roll over in rupees" inputMode="decimal" placeholder={`Up to ${inr(summary.balanceMinor)}`} value={roll} onChange={(e) => setRoll(e.target.value)} className="h-9 w-48 rounded-md border border-ink-200 bg-surface px-3 text-sm touch:h-11" />
+              <button type="button" disabled={busy || !rollOk} onClick={rollOver} className={buttonClass({ variant: "outline", size: "sm" })}>Roll over to next order</button>
+            </div>
+          )}
+          {rolloverCreditMinor > 0 ? <p className="nums text-text-subtle">{inr(rolloverCreditMinor)} already rolled over is waiting for the next order.</p> : null}
+        </div>
+      ) : null}
+
       {open ? (
         <div className="space-y-3 rounded-lg bg-ink-50 p-4 text-sm">
           <p className="font-medium">Withdrawal requested: {inr(open.amountMinor)} on {formatDate(open.createdAt)}</p>
@@ -106,15 +141,15 @@ export function CollegeWalletPanel({ collegeId, summary, ledger, bank, canMoney 
       {msg ? <p role="status" className="text-sm text-red-600">{msg}</p> : null}
 
       <ul className="divide-y divide-ink-200/80 text-sm">
-        {ledger.slice(0, 20).map((r) => (
+        {ledger.map((r) => (
           <li key={r.id} className="flex justify-between gap-3 py-2">
             <span className="min-w-0 truncate">
-              {formatDate(r.at)} · {r.kind === "payout" ? `Withdrawal paid (${r.referenceId ?? "no ref"})` : r.kind === "payout_rejected" ? `Withdrawal rejected: ${r.rejectReason ?? ""}` : r.kind === "incentive" ? `Incentive: ${r.student}` : "Adjustment"}
+              {formatDate(r.at)} · {r.kind === "payout" ? `Withdrawal paid (${r.referenceId ?? "no ref"})` : r.kind === "payout_rejected" ? `Withdrawal rejected: ${r.rejectReason ?? ""}` : r.kind === "rollover" ? "Rolled over to the next order" : "Adjustment"}
             </span>
             <span className="nums shrink-0 font-medium">{inr(r.amountMinor)}</span>
           </li>
         ))}
-        {ledger.length === 0 ? <li><EmptyScene compact title="No wallet activity" body="Credits, withdrawals and adjustments for this college are listed here as they happen." /></li> : null}
+        {ledger.length === 0 ? <li><EmptyScene compact title="No withdrawals or rollovers" body="Withdrawals, rollovers and adjustments for this college are listed here as they happen. Each bonus earned is in the ledger below." /></li> : null}
       </ul>
       {dialog}
     </section>

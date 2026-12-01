@@ -115,3 +115,28 @@ export function collegeLedgerRows({ batches, orders, college }: {
   }
   return rows.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
 }
+
+export type CollegeMoneySummary = { paidMinor: number; pendingMinor: number; seatsBought: number; seatsIssued: number; seatsRedeemed: number };
+
+/**
+ * One college's money with Findtern, INR paise, from the very rows `collegeLedgerRows` builds (so it matches Billing,
+ * Transactions and Orders): paid = its paid seat batches, pending = batches and open orders not yet paid, seats bought =
+ * seats on the paid batches, issued / redeemed = codes on its drive orders. Pure: no DB.
+ */
+export function collegeMoneySummary({ batches, orders, collegeId, college }: {
+  batches: CollegeBatchInput[];
+  orders: CollegeOrderInput["order"][];
+  collegeId: string;
+  college: CollegeOrderInput["college"];
+}): CollegeMoneySummary {
+  const mineOrders = orders.filter((o) => o.collegeId === collegeId);
+  const rows = collegeLedgerRows({ batches: batches.filter((b) => b.collegeId === collegeId), orders: mineOrders, college: () => college });
+  const paid = rows.filter((r) => r.status === "paid");
+  return {
+    paidMinor: paid.reduce((s, r) => s + r.amountMinor, 0),
+    pendingMinor: rows.filter((r) => r.status === "created").reduce((s, r) => s + r.amountMinor, 0),
+    seatsBought: paid.reduce((s, r) => s + (r.seats ?? 0), 0),
+    seatsIssued: mineOrders.reduce((s, o) => s + o.issuedCount, 0),
+    seatsRedeemed: mineOrders.reduce((s, o) => s + o.redeemedCount, 0),
+  };
+}

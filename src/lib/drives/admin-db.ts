@@ -23,6 +23,7 @@ import {
   type EntryCounts,
 } from "./admin-rules.ts";
 
+import { recordRolloverUse, rolloverApplied } from "../college/rollover-db.ts";
 import { formatInvoiceNumber } from "../invoice.ts";
 import { financialYear } from "../invoice-number.ts";
 
@@ -99,12 +100,15 @@ export async function createOrder(input: { collegeId: string; driveId: string | 
       if (taken.rows[0]) throw new HttpError(409, "That drive already has an order");
     }
     const v = input.value;
+    // The order's credit is never typed: it is the college's rolled-over bonus, taken under the wallet lock, capped at this order, used once (rollover-db.ts).
+    const credit = await rolloverApplied(c, { collegeId: input.collegeId, orderAmountMinor: v.amountMinor });
     const ins = await c.query(
       "INSERT INTO college_drive_orders (college_id, drive_id, slots, fee_per_student_minor, amount_minor, credit_minor, code_valid_until, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *",
-      [input.collegeId, input.driveId, v.slots, v.feePerStudentMinor, v.amountMinor, v.creditMinor, v.codeValidUntil, input.adminId],
+      [input.collegeId, input.driveId, v.slots, v.feePerStudentMinor, v.amountMinor, credit, v.codeValidUntil, input.adminId],
     );
     const order = orderDto(ins.rows[0]);
-    await audit(c, input.adminId, "orderCreate", "drive_order", order.id, { collegeId: input.collegeId, slots: v.slots, feePerStudentMinor: v.feePerStudentMinor, creditMinor: v.creditMinor, amountMinor: v.amountMinor, idempotencyKey: input.key });
+    await recordRolloverUse(c, { collegeId: input.collegeId, orderId: order.id, amountMinor: credit, adminId: input.adminId });
+    await audit(c, input.adminId, "orderCreate", "drive_order", order.id, { collegeId: input.collegeId, slots: v.slots, feePerStudentMinor: v.feePerStudentMinor, creditMinor: credit, rolloverCreditMinor: credit, amountMinor: v.amountMinor, idempotencyKey: input.key });
     return { order, replayed: false };
   });
 }

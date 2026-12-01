@@ -28,6 +28,8 @@ export type BillingRecord = {
   note: string;
   invoice: InvoiceLink | null;
   manual: ManualStipend | null;
+  /** Extra labelled columns for a list whose rows carry them (College: seats and codes). Text, already formatted. */
+  cells?: { label: string; value: string }[];
 };
 
 export type KpiValue = { kind: "count"; n: number } | { kind: "money"; money: Money };

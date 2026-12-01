@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { availableMinor } from "./money";
@@ -16,7 +16,7 @@ export type WalletSummary = {
 
 export type WalletLedgerRow = {
   id: string;
-  kind: "incentive" | "adjustment" | "payout" | (string & {});
+  kind: "incentive" | "adjustment" | "payout" | "rollover" | (string & {});
   /** Signed paise: credits positive, paid withdrawals negative. */
   amountMinor: number;
   at: Date;
@@ -51,7 +51,7 @@ export async function walletSummary(collegeId: string): Promise<WalletSummary> {
  * rejected requests at ₹0. Open requests are not rows here; `walletSummary`
  * reports them.
  */
-export async function walletLedger(collegeId: string, limit = 100): Promise<WalletLedgerRow[]> {
+export async function walletLedger(collegeId: string, limit = 100, opts: { movementsOnly?: boolean } = {}): Promise<WalletLedgerRow[]> {
   const db = getDb();
   const w = schema.collegeWalletEntries;
   const p = schema.collegePayouts;
@@ -71,7 +71,8 @@ export async function walletLedger(collegeId: string, limit = 100): Promise<Wall
       .leftJoin(sql`users u`, sql`u.id = ${w.internId}`)
       .leftJoin(sql`proposals p`, sql`p.id = ${w.proposalId}`)
       .leftJoin(sql`college_payouts cp`, sql`cp.id = ${w.payoutId}`)
-      .where(eq(w.collegeId, collegeId))
+      // movementsOnly: withdrawals, rollovers and adjustments; the per-intern bonuses are the paginated BonusLedger (balance-read.ts).
+      .where(opts.movementsOnly ? and(eq(w.collegeId, collegeId), ne(w.kind, "incentive")) : eq(w.collegeId, collegeId))
       .orderBy(desc(w.createdAt))
       .limit(limit),
     db

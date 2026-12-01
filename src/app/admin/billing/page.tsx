@@ -9,6 +9,7 @@ import { flattenParams, type RawSearchParams } from "@/lib/admin/params";
 import { getSession } from "@/lib/auth";
 
 import { BillingView } from "./billing-view";
+import { CollegePayoutAlerts } from "./college-payout-alerts";
 
 export const metadata: Metadata = { title: "Billing · Admin" };
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export default async function AdminBillingPage({ searchParams }: { searchParams?
   return (
     <div className="space-y-6 lg:space-y-8">
       <AdminPageHeader title="Billing" subtitle={SUBTITLE[tab]} className="!mb-0" />
+      <CollegePayoutAlerts />
       <AdminTabs label="Billing" active={tab} items={BILLING_TABS.map((t) => ({ key: t, label: TAB_LABEL[t], href: `/admin/billing?tab=${t}` }))} />
       {summary ? (
         <BillingView key={tab} summary={summary} mayLog={mayWrite && tab === "intern"} />
