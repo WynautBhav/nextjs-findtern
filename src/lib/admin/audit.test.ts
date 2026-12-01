@@ -100,6 +100,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "credit.dismissed": { employerId: "e-1", proposalId: "p-1", month: 2, amountMinor: 400000, currency: "INR", reason: "Agreed with the company" },
   "credit.applied": { employerId: "e-1", uses: [{ id: "c-1", minor: 400000 }], leftover: [], currency: "INR" },
   "export.payments": { rows: 12, filters: { status: "paid" } },
+  "export.finance_documents": { rows: 40, filters: { doc: "invoice", currency: "USD" } },
   "payment.duplicate_flagged": { orderId: "order_1", paymentId: "pay_2", amountMinor: 3520000, currency: "INR" },
   "payment.amount_mismatch": { orderId: "order_1", paymentId: "pay_2", reason: "amount_mismatch", expectedMinor: 3520000, paidMinor: 100, expectedCurrency: "INR", paidCurrency: "INR" },
   "pricing.update": { plan: "Standard", changes: { monthlyPriceMinor: { from: 100000, to: 120000 }, featureList: { from: ["a"], to: ["a", "b"] } } },
