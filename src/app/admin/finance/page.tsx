@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { FinanceHeader } from "@/components/admin/finance/finance-header";
-import { EmployerCurrency, InOutChart, MoneyTree, NeedsYou, rupees } from "@/components/admin/finance/overview-blocks";
+import { ComingUpCard, CurrencyCard, FinanceHero, FlowChart, GstCard, NeedsYou, rupees } from "@/components/admin/finance/overview-blocks";
 import { AdminLoadError } from "@/components/admin/panel";
 import type { FinanceOverview } from "@/lib/admin/finance/contract";
 import { loadFinanceOverview } from "@/lib/admin/finance/overview-load";
@@ -10,8 +10,9 @@ export const metadata: Metadata = { title: "Finance · Admin" };
 export const dynamic = "force-dynamic";
 
 /**
- * Finance overview: where the money is (pinned left), what needs someone (right, first), the year in and out, and the
- * employer ₹/$ split. Every figure is a link to the filtered list behind it; the numbers come from loadFinanceOverview only.
+ * Finance overview: the net figure and where it came from (the deep card), the months in and out beside what needs
+ * someone, then GST, employer currency and money already promised. Every figure is a link to the filtered list behind it;
+ * the numbers come from loadFinanceOverview only.
  */
 export default async function FinanceOverviewPage() {
   let o: FinanceOverview | null = null;
@@ -28,18 +29,21 @@ export default async function FinanceOverviewPage() {
     <div className="container-page section-y space-y-[var(--admin-gap)]">
       <FinanceHeader section="overview" subtitle={subtitle} />
       {o ? (
-        <div className="grid items-start gap-[var(--admin-gap)] lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-          {/* Phone: what needs someone comes first; desktop: it heads the right column beside the pinned money column. */}
-          <div className="lg:hidden">
-            <NeedsYou alerts={o.alerts} />
+        <div className="grid gap-[var(--admin-gap)] lg:grid-cols-3">
+          {/* Phone: what needs someone comes right after the net figure; desktop: it sits beside the chart. */}
+          <div className="lg:col-span-3">
+            <FinanceHero o={o} />
           </div>
-          <MoneyTree o={o} />
-          <div className="min-w-0 space-y-[var(--admin-gap)]">
-            <div className="hidden lg:block">
-              <NeedsYou alerts={o.alerts} />
-            </div>
-            <InOutChart monthly={o.monthly} />
-            <EmployerCurrency c={o.employerCurrency} />
+          <FlowChart monthly={o.monthly} className="order-2 lg:order-none lg:col-span-2" />
+          <NeedsYou alerts={o.alerts} className="order-1 lg:order-none" />
+          <div className="order-3 lg:order-none">
+            <ComingUpCard o={o} />
+          </div>
+          <div className="order-3 lg:order-none">
+            <GstCard gst={o.gst} />
+          </div>
+          <div className="order-3 lg:order-none">
+            <CurrencyCard c={o.employerCurrency} />
           </div>
         </div>
       ) : (

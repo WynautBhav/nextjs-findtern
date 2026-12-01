@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
-import { pillRow, SectionView, type PillRow, type WorkLink } from "@/components/admin/finance/section-view";
+import { NONE, pillRow, SectionView, type PillRow, type WorkLink } from "@/components/admin/finance/section-view";
+import { StatusBadge } from "@/components/admin/status-badge";
 import type { Column } from "@/components/admin/data-table";
 import type { Money } from "@/lib/admin/billing/currency";
 import { VIEWS } from "@/lib/admin/finance/contract";
@@ -24,13 +25,14 @@ const who = (name: string, sub?: string | null) => (
     {sub ? <span className="block truncate text-xs text-text-subtle">{sub}</span> : null}
   </span>
 );
+const count = (n: number, noun: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? noun : `${noun}s`}`;
 const TYPE = { internship: "Internship", fulltime: "Full-time", mixed: "Both", other: "Not linked to a hire" } as const;
 const CHANNEL = { drive: "Drive", normal: "Normal", mixed: "Mixed" } as const;
 const PAY_STATUS = { pending: "Pending", completed: "Paid" };
 const SURPLUS_STATUS = { pending: "To decide", rolled_over: "Rolled over" };
 const PRO_STATUS = { active: "Active", expiring: "Expiring", renewals: "Renewal due", expired: "Expired" };
 const gstText = (g: { cgstMinor: number; sgstMinor: number; igstMinor: number }, cur: string) =>
-  cur === "USD" ? "Export, no GST" : g.igstMinor ? `IGST ${m(g.igstMinor, cur)}` : g.cgstMinor ? `CGST+SGST ${m(g.cgstMinor + g.sgstMinor, cur)}` : "None";
+  cur === "USD" ? "Export, no GST" : g.igstMinor ? `IGST ${m(g.igstMinor, cur)}` : g.cgstMinor ? `CGST+SGST ${m(g.cgstMinor + g.sgstMinor, cur)}` : NONE;
 
 const WORK: Record<View, WorkLink[]> = {
   payments: [{ label: "Orders and refunds", href: "/admin/orders" }],
@@ -43,13 +45,13 @@ const WORK: Record<View, WorkLink[]> = {
 const PAYMENTS: Column<PaymentRow>[] = [
   { header: "Company", cell: (r) => who(r.company, r.candidates) },
   { header: "Type", cell: (r) => TYPE[r.type] },
-  { header: "Channel", cell: (r) => (r.channel ? CHANNEL[r.channel] : "None") },
+  { header: "Channel", cell: (r) => (r.channel ? CHANNEL[r.channel] : NONE) },
   { header: "Amount", numeric: true, cell: (r) => m(r.amountMinor, r.currency) },
-  { header: "Promo", cell: (r) => (r.promo?.codeLabel ? `${r.promo.codeLabel}${r.promo.discountMinor ? ` · −${m(r.promo.discountMinor, r.currency)}` : ""}` : "None") },
+  { header: "Promo", cell: (r) => (r.promo?.codeLabel ? `${r.promo.codeLabel}${r.promo.discountMinor ? ` · −${m(r.promo.discountMinor, r.currency)}` : ""}` : NONE) },
   { header: "GST", numeric: true, cell: (r) => gstText(r.gst, r.currency) },
-  { header: "Refunded", numeric: true, cell: (r) => (r.refundedMinor ? m(r.refundedMinor, r.currency) : "None") },
-  { header: "Invoice", cell: (r) => r.invoice?.number ?? "None" },
-  { header: "Status", cell: (r) => (r.state === "paid" ? "Paid" : <span className="text-text-subtle">Pending</span>) },
+  { header: "Refunded", numeric: true, cell: (r) => (r.refundedMinor ? m(r.refundedMinor, r.currency) : NONE) },
+  { header: "Invoice", cell: (r) => r.invoice?.number ?? NONE },
+  { header: "Status", cell: (r) => (r.state === "paid" ? <StatusBadge tone="success" label="Paid" /> : <StatusBadge tone="warning" label="Pending" />) },
   { header: "Date", cell: (r) => formatDate(r.at) },
 ];
 const SURPLUS: Column<SurplusRow>[] = [
@@ -58,28 +60,28 @@ const SURPLUS: Column<SurplusRow>[] = [
   { header: "Hours paid / worked", numeric: true, cell: (r) => `${r.hoursPaid} / ${r.hoursWorked}` },
   { header: "Surplus", numeric: true, cell: (r) => m(r.amountMinor, r.currency) },
   { header: "GST inside", numeric: true, cell: (r) => m(r.gstMinor, r.currency) },
-  { header: "Status", cell: (r) => SURPLUS_STATUS[r.status] },
+  { header: "Status", cell: (r) => <StatusBadge tone={r.status === "pending" ? "warning" : "neutral"} label={SURPLUS_STATUS[r.status]} /> },
 ];
 const REFUNDS: Column<EmployerRefundRow>[] = [
   { header: "Company", cell: (r) => who(r.companyName, `Order ${r.orderId}`) },
   { header: "Amount", numeric: true, cell: (r) => m(r.amountMinor, r.currency) },
   { header: "How", cell: (r) => (r.source === "manual" ? "Manual (NEFT / SWIFT)" : "Razorpay") },
-  { header: "Reference", cell: (r) => r.reference ?? "None" },
-  { header: "Reason", cell: (r) => r.reason ?? "None" },
+  { header: "Reference", cell: (r) => r.reference ?? NONE },
+  { header: "Reason", cell: (r) => r.reason ?? NONE },
   { header: "Date", cell: (r) => formatDate(r.at) },
 ];
 type ProRow = Awaited<ReturnType<typeof loadEmployerPro>>["rows"][number];
 const PRO: Column<ProRow>[] = [
   { header: "Company", cell: (r) => who(r.company, r.email) },
-  { header: "Status", cell: (r) => (r.renewal ? "Renewal due" : r.active ? "Active" : r.status === "expiring" ? "Expiring" : "Expired") },
+  { header: "Status", cell: (r) => (r.renewal ? <StatusBadge tone="warning" label="Renewal due" /> : r.active ? <StatusBadge tone="success" label="Active" /> : r.status === "expiring" ? <StatusBadge tone="warning" label="Expiring" /> : <StatusBadge tone="danger" label="Expired" />) },
   { header: "Ends", cell: (r) => formatDate(r.endsAt) },
-  { header: "Days left", numeric: true, cell: (r) => (r.daysLeft ?? "None") },
+  { header: "Days left", numeric: true, cell: (r) => (r.daysLeft ?? NONE) },
   { header: "Paid (no GST)", numeric: true, cell: (r) => (r.feeExGstMinor == null ? "Granted" : m(r.feeExGstMinor, r.currency ?? "INR")) },
-  { header: "GST", numeric: true, cell: (r) => (r.gstMinor ? m(r.gstMinor, r.currency ?? "INR") : "None") },
+  { header: "GST", numeric: true, cell: (r) => (r.gstMinor ? m(r.gstMinor, r.currency ?? "INR") : NONE) },
 ];
 const COMPANIES: Column<CompanyRow>[] = [
   { header: "Company", cell: (r) => who(r.company, `${r.orders} ${r.orders === 1 ? "order" : "orders"}`) },
-  { header: "Pays in", cell: (r) => r.currencies.join(" + ") || "None" },
+  { header: "Pays in", cell: (r) => r.currencies.join(" + ") || NONE },
   { header: "Paid", numeric: true, cell: (r) => both(r.paid) },
   { header: "Together (₹100 = $1)", numeric: true, cell: (r) => m(r.combinedMinor, "INR") },
   { header: "Refunded", numeric: true, cell: (r) => both(r.refunded) },
@@ -104,7 +106,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
         {...common}
         failed={!r}
         pills={[pillRow("status", "Status", r?.facets.status, SURPLUS_STATUS), currency(r?.facets.currency)]}
-        finding={r ? `${r.summary.counts.pending} to decide (${both(r.summary.pending)}) · ${r.summary.counts.rolledOver} rolled over (${both(r.summary.rolledOver)})` : undefined}
+        stats={r ? [{ label: "To decide", value: both(r.summary.pending), sub: count(r.summary.counts.pending, "credit"), attention: r.summary.counts.pending > 0 }, { label: "Rolled over", value: both(r.summary.rolledOver), sub: count(r.summary.counts.rolledOver, "credit") }] : undefined}
         noun="surplus credits"
         columns={SURPLUS}
         rows={page(r?.rows ?? [])}
@@ -120,7 +122,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
         {...common}
         failed={!r}
         pills={[currency(r?.facets.currency)]}
-        finding={r ? `${r.summary.count} refunds to ${r.summary.companies} ${r.summary.companies === 1 ? "company" : "companies"} · ${both(r.summary.total)}` : undefined}
+        stats={r ? [{ label: "Refunded", value: both(r.summary.total), sub: count(r.summary.count, "refund") }, { label: "Companies", value: r.summary.companies.toLocaleString("en-IN") }] : undefined}
         noun="refunds"
         columns={REFUNDS}
         rows={page(r?.rows ?? [])}
@@ -136,7 +138,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
         {...common}
         failed={!r}
         pills={[pillRow("status", "Status", r?.facets.status, PRO_STATUS), currency(r?.facets.currency)]}
-        finding={r ? `${r.summary.active} active · ${r.summary.renewals} renewals due · ${r.summary.expired} expired · paid ${both(r.summary.paid)}` : undefined}
+        stats={r ? [{ label: "Active", value: r.summary.active.toLocaleString("en-IN") }, { label: "Renewals due", value: r.summary.renewals.toLocaleString("en-IN"), attention: r.summary.renewals > 0 }, { label: "Expired", value: r.summary.expired.toLocaleString("en-IN") }, { label: "Paid (no GST)", value: both(r.summary.paid) }] : undefined}
         noun="subscriptions"
         columns={PRO}
         rows={page(r?.rows ?? [])}
@@ -152,7 +154,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
         {...common}
         failed={!r}
         pills={[currency(r?.facets.currency)]}
-        finding={r ? `${r.summary.companies} companies · paid ${both(r.summary.paid)} (${m(r.summary.paidCombined.minor, "INR")} together) · left on contracts ${both(r.summary.dues)}` : undefined}
+        stats={r ? [{ label: "Companies", value: r.summary.companies.toLocaleString("en-IN") }, { label: "Paid", value: both(r.summary.paid), sub: `${m(r.summary.paidCombined.minor, "INR")} together at ₹100 = $1` }, { label: "Left on contracts", value: both(r.summary.dues), attention: r.summary.dues.inr + r.summary.dues.usd > 0 }] : undefined}
         noun="companies"
         columns={COMPANIES}
         rows={page(r?.rows ?? [])}
@@ -167,7 +169,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
       {...common}
       failed={!r}
       pills={[pillRow("status", "Status", r?.facets.status, PAY_STATUS), pillRow("type", "Type", r?.facets.type), pillRow("channel", "Channel", r?.facets.channel), currency(r?.facets.currency)]}
-      finding={r ? `${r.summary.counts.paid} paid (${both(r.summary.paid)}) · ${r.summary.counts.pending} pending (${both(r.summary.pending)})` : undefined}
+      stats={r ? [{ label: "Paid", value: both(r.summary.paid), sub: count(r.summary.counts.paid, "payment") }, { label: "Pending", value: both(r.summary.pending), sub: count(r.summary.counts.pending, "payment"), attention: r.summary.counts.pending > 0 }] : undefined}
       noun="payments"
       columns={PAYMENTS}
       rows={page(r?.rows ?? [])}

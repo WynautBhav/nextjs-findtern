@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
-import { pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
+import { NONE, pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
+import { StatusBadge } from "@/components/admin/status-badge";
 import type { Column } from "@/components/admin/data-table";
 import { VIEWS } from "@/lib/admin/finance/contract";
 import type { BonusRow, CollegeOrderView, ListFilter, RequestRow } from "@/lib/admin/finance/colleges";
@@ -20,7 +21,7 @@ const who = (name: string, sub?: string | null) => (
     {sub ? <span className="block truncate text-xs text-text-subtle">{sub}</span> : null}
   </span>
 );
-const state = (s: string) => <span className={s === "completed" ? "text-foreground" : "text-text-subtle"}>{(STATUS as Record<string, string>)[s] ?? "Other"}</span>;
+const state = (s: string) => <StatusBadge tone={s === "completed" ? "success" : s === "pending" ? "warning" : "neutral"} label={(STATUS as Record<string, string>)[s] ?? "Other"} />;
 
 const WORK: Record<View, WorkLink[]> = {
   orders: [{ label: "College billing", href: "/admin/billing?tab=college" }],
@@ -31,10 +32,10 @@ const WORK: Record<View, WorkLink[]> = {
 const ORDERS: Column<CollegeOrderView>[] = [
   { header: "College", cell: (r) => who(r.collegeName, r.invoiceNumber ? `Invoice ${r.invoiceNumber}` : null) },
   { header: "Seats bought / issued / used", numeric: true, cell: (r) => `${r.seatsBought} / ${r.seatsIssued} / ${r.seatsRedeemed}` },
-  { header: "Paid", numeric: true, cell: (r) => (r.feePaidMinor ? inr(r.feePaidMinor) : "None") },
-  { header: "Pending", numeric: true, cell: (r) => (r.pendingMinor ? inr(r.pendingMinor) : "None") },
-  { header: "GST", numeric: true, cell: (r) => (r.gst.igstMinor ? `IGST ${inr(r.gst.igstMinor)}` : r.gst.cgstMinor ? `CGST+SGST ${inr(r.gst.cgstMinor + r.gst.sgstMinor)}` : "None") },
-  { header: "College code", cell: (r) => (r.codeAudit.codeLabel ? `${r.codeAudit.codeLabel} · ${r.codeAudit.unredeemed} unused` : "None") },
+  { header: "Paid", numeric: true, cell: (r) => (r.feePaidMinor ? inr(r.feePaidMinor) : NONE) },
+  { header: "Pending", numeric: true, cell: (r) => (r.pendingMinor ? inr(r.pendingMinor) : NONE) },
+  { header: "GST", numeric: true, cell: (r) => (r.gst.igstMinor ? `IGST ${inr(r.gst.igstMinor)}` : r.gst.cgstMinor ? `CGST+SGST ${inr(r.gst.cgstMinor + r.gst.sgstMinor)}` : NONE) },
+  { header: "College code", cell: (r) => (r.codeAudit.codeLabel ? `${r.codeAudit.codeLabel} · ${r.codeAudit.unredeemed} unused` : NONE) },
   { header: "Status", cell: (r) => state(r.state) },
   { header: "Date", cell: (r) => formatDate(r.paidAt ?? r.createdAt) },
 ];
@@ -49,8 +50,8 @@ const REQUESTS: Column<RequestRow>[] = [
   { header: "College", cell: (r) => who(r.collegeName, r.lines.length ? `${r.lines.length} ${r.lines.length === 1 ? "intern" : "interns"}` : null) },
   { header: "Kind", cell: (r) => (r.kind === "withdrawal" ? "Withdrawal" : "Rollover") },
   { header: "Amount", numeric: true, cell: (r) => inr(r.amountMinor) },
-  { header: "Made of", cell: (r) => <span className="text-xs text-text-subtle">{r.lines.map((l) => `${l.name} ${inr(l.allocatedMinor)}`).join(", ") || "None"}</span> },
-  { header: "Reference", cell: (r) => r.referenceId ?? "None" },
+  { header: "Made of", cell: (r) => <span className="text-xs text-text-subtle">{r.lines.map((l) => `${l.name} ${inr(l.allocatedMinor)}`).join(", ") || NONE}</span> },
+  { header: "Reference", cell: (r) => r.referenceId ?? NONE },
   { header: "Status", cell: (r) => state(r.state) },
   { header: "Asked", cell: (r) => formatDate(r.requestedAt) },
 ];
@@ -69,11 +70,11 @@ export default async function FinanceCollegesPage({ searchParams }: { searchPara
   if (view === "bonuses") {
     const r = await loadCollegeBonusesView(f).catch(fail);
     const sum = r?.rows.reduce((s, x) => s + x.bonusMinor, 0) ?? 0;
-    return <SectionView {...common} failed={!r} pills={pills(r?.counts)} finding={r ? `${r.rows.length} bonuses · ${inr(sum)}` : undefined} noun="bonuses" columns={BONUSES} rows={page(r?.rows ?? [])} total={r?.rows.length ?? 0} rowKey={(x) => x.id} />;
+    return <SectionView {...common} failed={!r} pills={pills(r?.counts)} stats={r ? [{ label: "Bonuses", value: r.rows.length.toLocaleString("en-IN") }, { label: "Total", value: inr(sum) }] : undefined} noun="bonuses" columns={BONUSES} rows={page(r?.rows ?? [])} total={r?.rows.length ?? 0} rowKey={(x) => x.id} />;
   }
   if (view === "requests") {
     const r = await loadCollegeRequestsView(f).catch(fail);
-    return <SectionView {...common} failed={!r} pills={pills(r?.counts)} finding={r ? `${r.counts.pending} waiting · ${inr(r.pendingMinor)} to pay` : undefined} noun="requests" columns={REQUESTS} rows={page(r?.rows ?? [])} total={r?.rows.length ?? 0} rowKey={(x) => x.id} />;
+    return <SectionView {...common} failed={!r} pills={pills(r?.counts)} stats={r ? [{ label: "Waiting", value: r.counts.pending.toLocaleString("en-IN"), attention: r.counts.pending > 0 }, { label: "To pay", value: inr(r.pendingMinor) }] : undefined} noun="requests" columns={REQUESTS} rows={page(r?.rows ?? [])} total={r?.rows.length ?? 0} rowKey={(x) => x.id} />;
   }
   const r = await loadCollegeOrdersView(f).catch(fail);
   return (
@@ -81,7 +82,16 @@ export default async function FinanceCollegesPage({ searchParams }: { searchPara
       {...common}
       failed={!r}
       pills={pills(r?.counts)}
-      finding={r ? `${r.rows.length} orders · ${inr(r.totals.feePaidMinor)} paid · ${inr(r.totals.pendingMinor)} pending · ${r.totals.seatsBought} seats bought, ${r.totals.seatsRedeemed} used` : undefined}
+      stats={
+        r
+          ? [
+              { label: "Orders", value: r.rows.length.toLocaleString("en-IN") },
+              { label: "Paid", value: inr(r.totals.feePaidMinor) },
+              { label: "Pending", value: inr(r.totals.pendingMinor), attention: r.totals.pendingMinor > 0 },
+              { label: "Seats bought", value: r.totals.seatsBought.toLocaleString("en-IN"), sub: `${r.totals.seatsRedeemed.toLocaleString("en-IN")} used` },
+            ]
+          : undefined
+      }
       noun="seat orders"
       columns={ORDERS}
       rows={page(r?.rows ?? [])}

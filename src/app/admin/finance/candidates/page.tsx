@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
-import { pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
+import { NONE, pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
+import { StatusBadge } from "@/components/admin/status-badge";
 import type { Column } from "@/components/admin/data-table";
 import { VIEWS } from "@/lib/admin/finance/contract";
 import { parseCandidateFilters, type BonusViewRow, type FeeRow, type GuaranteeViewRow, type PayoutRow, type RefundViewRow, type ViewResult } from "@/lib/admin/finance/candidates";
@@ -21,7 +22,9 @@ const who = (name: string, sub: string | null | undefined) => (
     {sub ? <span className="block truncate text-xs text-text-subtle">{sub}</span> : null}
   </span>
 );
-const state = (s: string | null) => <span className={s === "completed" ? "text-foreground" : "text-text-subtle"}>{s ? (STATUS as Record<string, string>)[s] ?? s : "Not eligible"}</span>;
+const TONE = { completed: "success", due: "warning", pending: "neutral" } as const;
+const state = (s: string | null) =>
+  s ? <StatusBadge tone={(TONE as Record<string, "success" | "warning" | "neutral">)[s] ?? "neutral"} label={(STATUS as Record<string, string>)[s] ?? s} /> : <StatusBadge tone="neutral" dot={false} label="Not eligible" />;
 
 const WORK: Record<View, WorkLink[]> = {
   fees: [{ label: "Intern invoices", href: "/admin/intern-invoices" }],
@@ -34,28 +37,28 @@ const WORK: Record<View, WorkLink[]> = {
 const FEES: Column<FeeRow>[] = [
   { header: "Student", cell: (r) => who(r.internName, r.email) },
   { header: "Route", cell: (r) => (r.route ? ROUTE_LABEL[r.route] : "Not settled") },
-  { header: "Code / college", cell: (r) => r.promo?.codeLabel ?? r.collegeName ?? "None" },
-  { header: "Discount", numeric: true, cell: (r) => (r.promo?.discountMinor ? `${inr(r.promo.discountMinor)}${r.promo.discountPercent != null ? ` (${Math.round(r.promo.discountPercent)}%)` : ""}` : "None") },
+  { header: "Code / college", cell: (r) => r.promo?.codeLabel ?? r.collegeName ?? NONE },
+  { header: "Discount", numeric: true, cell: (r) => (r.promo?.discountMinor ? `${inr(r.promo.discountMinor)}${r.promo.discountPercent != null ? ` (${Math.round(r.promo.discountPercent)}%)` : ""}` : NONE) },
   { header: "Paid (with GST)", numeric: true, cell: (r) => inr(r.amountMinor) },
-  { header: "GST", numeric: true, cell: (r) => (r.gst.igstMinor ? `IGST ${inr(r.gst.igstMinor)}` : r.gst.cgstMinor ? `CGST+SGST ${inr(r.gst.cgstMinor + r.gst.sgstMinor)}` : "None") },
-  { header: "Invoice", cell: (r) => r.invoiceNumber ?? "None" },
+  { header: "GST", numeric: true, cell: (r) => (r.gst.igstMinor ? `IGST ${inr(r.gst.igstMinor)}` : r.gst.cgstMinor ? `CGST+SGST ${inr(r.gst.cgstMinor + r.gst.sgstMinor)}` : NONE) },
+  { header: "Invoice", cell: (r) => r.invoiceNumber ?? NONE },
   { header: "Status", cell: (r) => state(r.status) },
   { header: "Date", cell: (r) => formatDate(r.paidAt ?? r.createdAt) },
 ];
 const PAYOUTS: Column<PayoutRow>[] = [
   { header: "Intern", cell: (r) => who(r.internName, r.companyName) },
-  { header: "Project", cell: (r) => r.projectName ?? "None" },
+  { header: "Project", cell: (r) => r.projectName ?? NONE },
   { header: "Amount", numeric: true, cell: (r) => inr(r.amountMinor) },
-  { header: "Reference", cell: (r) => r.referenceId ?? "None" },
+  { header: "Reference", cell: (r) => r.referenceId ?? NONE },
   { header: "Status", cell: (r) => state(r.status) },
   { header: "Due / paid", cell: (r) => formatDate(r.paidAt ?? r.scheduledFor ?? r.createdAt) },
 ];
 const BONUSES: Column<BonusViewRow>[] = [
   { header: "Intern", cell: (r) => who(r.internName, r.companyName) },
-  { header: "Band", cell: (r) => r.bandLabel ?? "None" },
+  { header: "Band", cell: (r) => r.bandLabel ?? NONE },
   { header: "Bonus", numeric: true, cell: (r) => `${inr(r.amountMinor)}${r.estimated ? " (estimate)" : ""}` },
   { header: "Completed", cell: (r) => formatDate(r.completedAt) },
-  { header: "Reference", cell: (r) => r.referenceId ?? "None" },
+  { header: "Reference", cell: (r) => r.referenceId ?? NONE },
   { header: "Status", cell: (r) => state(r.status) },
 ];
 const GUARANTEE: Column<GuaranteeViewRow>[] = [
@@ -69,8 +72,8 @@ const GUARANTEE: Column<GuaranteeViewRow>[] = [
 const REFUNDS: Column<RefundViewRow>[] = [
   { header: "Student", cell: (r) => who(r.internName, r.email) },
   { header: "Amount", numeric: true, cell: (r) => inr(r.amountMinor) },
-  { header: "Reason", cell: (r) => r.reason ?? "None" },
-  { header: "Gateway refund", cell: (r) => r.gatewayRefundId ?? "None" },
+  { header: "Reason", cell: (r) => r.reason ?? NONE },
+  { header: "Gateway refund", cell: (r) => r.gatewayRefundId ?? NONE },
   { header: "Status", cell: (r) => state(r.status) },
   { header: "Date", cell: (r) => formatDate(r.createdAt) },
 ];
@@ -104,14 +107,20 @@ export default async function FinanceCandidatesPage({ searchParams }: { searchPa
     ...(view === "fees" ? [pillRow("route", "Paid by", s?.pills.route)] : []),
     pillRow("status", "Status", s?.pills.status, STATUS),
   ];
-  const finding = s ? `${result!.total} of ${s.all} · ${inr(s.completedMinor)} completed · ${inr(s.pendingMinor)} still to move` : undefined;
+  const stats = s
+    ? [
+        { label: "In this list", value: result!.total.toLocaleString("en-IN"), sub: `of ${s.all.toLocaleString("en-IN")}` },
+        { label: "Completed", value: inr(s.completedMinor) },
+        { label: "Still to move", value: inr(s.pendingMinor), attention: s.pendingMinor > 0 },
+      ]
+    : undefined;
   const common = {
     section: "candidates" as const,
     view,
     views: VIEWS.candidates.map((k) => ({ key: k, count: summary?.counts[k] })),
     params,
     pills,
-    finding,
+    stats,
     total: result?.total ?? 0,
     page: req.page,
     perPage: req.perPage,

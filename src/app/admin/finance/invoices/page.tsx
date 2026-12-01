@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
-import { pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
+import { NONE, pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
+import { StatusBadge } from "@/components/admin/status-badge";
 import type { Column } from "@/components/admin/data-table";
 import { FILTERS, VIEWS } from "@/lib/admin/finance/contract";
 import type { DocumentRow } from "@/lib/admin/finance/documents";
@@ -33,8 +34,8 @@ const COLUMNS: Column<DocumentRow>[] = [
   { header: "Document", cell: (r) => (FILTERS.doc as Record<string, string>)[r.kind] ?? r.kind },
   { header: "To", cell: (r) => <span className="block min-w-0"><span className="block truncate text-sm text-foreground">{r.partyName}</span><span className="block text-xs text-text-subtle">{PARTY[r.party] ?? r.party}</span></span> },
   { header: "Amount", numeric: true, cell: (r) => `${r.kind === "credit-note" ? "−" : ""}${m(r.amountMinor, r.currency)}` },
-  { header: "GST", numeric: true, cell: (r) => (!r.gst ? "Not a tax document" : r.currency === "USD" ? "Export, no GST" : r.gst.igstMinor ? `IGST ${m(r.gst.igstMinor, r.currency)}` : r.gst.cgstMinor ? `CGST+SGST ${m(r.gst.cgstMinor + r.gst.sgstMinor, r.currency)}` : "None") },
-  { header: "Status", cell: (r) => r.status },
+  { header: "GST", numeric: true, cell: (r) => (!r.gst ? "Not a tax document" : r.currency === "USD" ? "Export, no GST" : r.gst.igstMinor ? `IGST ${m(r.gst.igstMinor, r.currency)}` : r.gst.cgstMinor ? `CGST+SGST ${m(r.gst.cgstMinor + r.gst.sgstMinor, r.currency)}` : NONE) },
+  { header: "Status", cell: (r) => <StatusBadge value={r.status} /> },
   { header: "Date", cell: (r) => formatDate(r.date) },
 ];
 
@@ -67,7 +68,15 @@ export default async function FinanceInvoicesPage({ searchParams }: { searchPara
       views={VIEWS.invoices.map((k) => ({ key: k, count: all ? (k === "all" ? all.length : all.filter((r) => r.kind === (k === "manual" ? "manual" : "credit-note")).length) : undefined }))}
       params={params}
       pills={[...(fixedDoc ? [] : [pillRow("doc", "Document", docCounts)]), pillRow("currency", "Currency", curCounts)]}
-      finding={all ? `${rows.length} documents · ${m(sum("INR"), "INR")}${usd ? ` + ${m(usd, "USD")}` : ""} (credit notes subtracted)` : undefined}
+      stats={
+        all
+          ? [
+              { label: "Documents", value: rows.length.toLocaleString("en-IN") },
+              { label: "Total in ₹", value: m(sum("INR"), "INR"), sub: "Credit notes subtracted" },
+              ...(usd ? [{ label: "Total in $", value: m(usd, "USD"), sub: "Credit notes subtracted" }] : []),
+            ]
+          : undefined
+      }
       columns={COLUMNS}
       rows={rows.slice(req.offset, req.offset + req.perPage)}
       total={rows.length}
