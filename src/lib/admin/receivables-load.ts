@@ -7,8 +7,9 @@ import { getInternActivationFeeMinor, getPerHireFeeSetting } from "@/lib/platfor
 import { SETTLED_STATUSES } from "@/lib/refund-accounting";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
 import { computeReceivables } from "@/lib/admin/receivables";
-import { refundedInrMinorWithin } from "@/lib/admin/refund-window";
-import { inrMinorSql, meaningfulProfile, realEmployerId, realEmployers } from "@/lib/admin/scope";
+import type { Money } from "@/lib/admin/billing/currency";
+import { refundedWithin } from "@/lib/admin/refund-window";
+import { meaningfulProfile, realEmployerId, realEmployers } from "@/lib/admin/scope";
 import { istDayKeys, istDayStart, istKeySql, istMonthKeys, istMonthStart, DRIVE_WAIVER_GATEWAY, isMoneyReceived, PAID_STATUS, receivedAtSql, revenueAmountSql, utcSql, type Bucket } from "@/lib/admin/revenue";
 
 export type MoneyFilter = "both" | "company" | "candidate";
@@ -137,48 +138,52 @@ export async function loadReceivables(
 // ----------------------------------------------------------------------
 // The one money layer, over the database (definitions: lib/admin/revenue.ts).
 
-/** Receipts (isReceipt in revenue.ts): every paid, non-waiver, above-₹0 employer order (a refunded one stays: the refund is a separate contra record), intern fee and college seat batch as (source, inr_minor, received_at); test employers excluded. */
+/** Receipts (isReceipt in revenue.ts): every paid, non-waiver, above-₹0 employer order (a refunded one stays: the refund is a separate contra record), intern fee and college seat batch as (source, amount_minor, currency, received_at), each in its own currency (never converted); test employers excluded. */
 function paidReceipts(): SQL {
   const ep = schema.employerPayments;
   const ip = schema.internPayments;
   const csb = schema.collegeSeatBatches;
   return sql`(
-    SELECT 'employer' AS source, ${inrMinorSql(revenueAmountSql(ep.amountMinor, ep.raw), ep.currency)} AS inr_minor, ${receivedAtSql(ep.paidAt, ep.createdAt)} AS received_at
+    SELECT 'employer' AS source, ${revenueAmountSql(ep.amountMinor, ep.raw)} AS amount_minor, upper(coalesce(${ep.currency}, 'INR')) AS currency, ${receivedAtSql(ep.paidAt, ep.createdAt)} AS received_at
       FROM ${ep} WHERE ${ep.status} IN (${sql.join(SETTLED_STATUSES.map((x) => sql`${x}`), sql`, `)}) AND ${realEmployerId(ep.employerId)} AND ${ep.gateway} <> ${WAIVER_GATEWAY} AND ${ep.amountMinor} > 0
     UNION ALL
-    SELECT 'intern', ${inrMinorSql(ip.amountMinor, ip.currency)}, ${receivedAtSql(ip.paidAt, ip.createdAt)}
+    SELECT 'intern', ${ip.amountMinor}, upper(coalesce(${ip.currency}, 'INR')), ${receivedAtSql(ip.paidAt, ip.createdAt)}
       FROM ${ip} WHERE ${ip.status} = ${PAID_STATUS} AND ${ip.gateway} <> ${DRIVE_WAIVER_GATEWAY} AND ${ip.gateway} <> ${WAIVER_GATEWAY} AND ${ip.amountMinor} > 0
     UNION ALL
-    SELECT 'college', ${csb.amountMinor}, ${receivedAtSql(csb.paidAt, csb.createdAt)}
+    SELECT 'college', ${csb.amountMinor}, 'INR', ${receivedAtSql(csb.paidAt, csb.createdAt)}
       FROM ${csb} WHERE ${csb.status} = ${PAID_STATUS} AND ${csb.amountMinor} > 0
   ) receipts`;
 }
 
 const within = (since: Date | null, until: Date | null): SQL => sql`${since ? sql`received_at >= ${utcSql(since)}` : sql`true`} AND ${until ? sql`received_at < ${utcSql(until)}` : sql`true`}`;
 
-export type Collected = { receivedMinor: number; receivedCount: number; employerMinor: number; internMinor: number; collegeMinor: number };
+/** Money received, rupees and dollars apart (a total never mixes them), in all and by source. */
+export type Collected = { received: Money; receivedCount: number; employer: Money; intern: Money; college: Money };
 
-/** Money received (paid rows, INR) with received_at in [since, until); null bounds are open. */
+const sumBy = (source: string | null, currency: "INR" | "USD") =>
+  sql.raw(`coalesce(sum(amount_minor) FILTER (WHERE ${source ? `source = '${source}' AND ` : ""}currency = '${currency}'), 0)::bigint`);
+
+/** Money received (paid rows) with received_at in [since, until); null bounds are open. */
 export async function loadCollected(range: { since?: Date | null; until?: Date | null } = {}): Promise<Collected> {
-  const { rows } = await getDb().execute<{ total: string | number; n: string | number; employer: string | number; intern: string | number; college: string | number }>(sql`
-    SELECT coalesce(sum(inr_minor), 0)::bigint AS total,
-           count(*)::int AS n,
-           coalesce(sum(inr_minor) FILTER (WHERE source = 'employer'), 0)::bigint AS employer,
-           coalesce(sum(inr_minor) FILTER (WHERE source = 'intern'), 0)::bigint AS intern,
-           coalesce(sum(inr_minor) FILTER (WHERE source = 'college'), 0)::bigint AS college
+  const { rows } = await getDb().execute<Record<string, string | number>>(sql`
+    SELECT ${sumBy(null, "INR")} AS inr, ${sumBy(null, "USD")} AS usd, count(*)::int AS n,
+           ${sumBy("employer", "INR")} AS employer_inr, ${sumBy("employer", "USD")} AS employer_usd,
+           ${sumBy("intern", "INR")} AS intern_inr, ${sumBy("intern", "USD")} AS intern_usd,
+           ${sumBy("college", "INR")} AS college_inr
       FROM ${paidReceipts()} WHERE ${within(range.since ?? null, range.until ?? null)}`);
-  const r = rows[0];
-  return { receivedMinor: Number(r?.total ?? 0), receivedCount: Number(r?.n ?? 0), employerMinor: Number(r?.employer ?? 0), internMinor: Number(r?.intern ?? 0), collegeMinor: Number(r?.college ?? 0) };
+  const r = rows[0] ?? {};
+  const m = (inr: string, usd?: string): Money => ({ inr: Number(r[inr] ?? 0), usd: usd ? Number(r[usd] ?? 0) : 0 });
+  return { received: m("inr", "usd"), receivedCount: Number(r.n ?? 0), employer: m("employer_inr", "employer_usd"), intern: m("intern_inr", "intern_usd"), college: m("college_inr") };
 }
 
-/** Employer money refunded (INR minor) with the refund dated in [since, until): the contra to loadCollected, which stays gross. Test employers excluded. */
-export async function loadRefundedWithin(range: { since?: Date | null; until?: Date | null } = {}): Promise<number> {
+/** Employer money refunded (rupees and dollars apart) with the refund dated in [since, until): the contra to loadCollected, which stays gross. Test employers excluded. */
+export async function loadRefundedWithin(range: { since?: Date | null; until?: Date | null } = {}): Promise<Money> {
   const ep = schema.employerPayments;
   const rows = await getDb()
     .select({ status: ep.status, amountMinor: ep.amountMinor, currency: ep.currency, raw: ep.raw, paidAt: ep.paidAt })
     .from(ep)
     .where(sql`${ep.status} IN (${sql.join(SETTLED_STATUSES.map((x) => sql`${x}`), sql`, `)}) AND ${realEmployerId(ep.employerId)} AND (${ep.status} <> 'paid' OR jsonb_array_length(coalesce(${ep.raw}->'refunds', '[]'::jsonb)) > 0)`);
-  return refundedInrMinorWithin(rows, range);
+  return refundedWithin(rows, range);
 }
 
 /** Received in the last `days` India days including today (the "last 7 days" window). */
@@ -186,30 +191,34 @@ export function loadCollectedLastDays(days: number, now: Date = new Date()): Pro
   return loadCollected({ since: istDayStart(istDayKeys(now, days)[0]) });
 }
 
-/** The same window, gross and net: what came in, what went back, and the difference (the dashboard's tile). */
-export async function loadNetCollectedLastDays(days: number, now: Date = new Date()): Promise<{ grossMinor: number; refundedMinor: number; netMinor: number }> {
+/** The same window, gross and net, each in rupees and dollars apart: what came in, what went back, and the difference (the dashboard's tile). */
+export async function loadNetCollectedLastDays(days: number, now: Date = new Date()): Promise<{ gross: Money; refunded: Money; net: Money }> {
   const since = istDayStart(istDayKeys(now, days)[0]);
   const [gross, refunded] = await Promise.all([loadCollected({ since }), loadRefundedWithin({ since })]);
-  return { grossMinor: gross.receivedMinor, refundedMinor: refunded, netMinor: gross.receivedMinor - refunded };
+  return { gross: gross.received, refunded, net: { inr: gross.received.inr - refunded.inr, usd: gross.received.usd - refunded.usd } };
 }
 
-/** Received per India month / day, as maps keyed `YYYY-MM` / `YYYY-MM-DD`. */
-export async function loadReceiptBuckets(unit: "month" | "day", count: number, now: Date = new Date()): Promise<Map<string, Bucket>> {
+/**
+ * Received per India month / day in ONE currency, as maps keyed `YYYY-MM` / `YYYY-MM-DD`. A chart plots rupees; the
+ * dollar series is read with currency "USD" and shown beside it, never added in.
+ */
+export async function loadReceiptBuckets(unit: "month" | "day", count: number, now: Date = new Date(), currency: "INR" | "USD" = "INR"): Promise<Map<string, Bucket>> {
   const keys = unit === "month" ? istMonthKeys(now, count) : istDayKeys(now, count);
   const since = unit === "month" ? istMonthStart(keys[0]) : istDayStart(keys[0]);
   const { rows } = await getDb().execute<{ key: string; total: string | number; n: string | number }>(sql`
-    SELECT ${istKeySql(sql`received_at`, unit)} AS key, coalesce(sum(inr_minor), 0)::bigint AS total, count(*)::int AS n
-      FROM ${paidReceipts()} WHERE ${within(since, null)} GROUP BY 1`);
+    SELECT ${istKeySql(sql`received_at`, unit)} AS key, coalesce(sum(amount_minor), 0)::bigint AS total, count(*)::int AS n
+      FROM ${paidReceipts()} WHERE ${within(since, null)} AND currency = ${currency} GROUP BY 1`);
   return new Map(rows.map((r) => [r.key, { totalMinor: Number(r.total), count: Number(r.n) }]));
 }
 
-/** Payouts to interns (settled and pending) plus paid college withdrawals, INR. College requests still open are not counted: the wallet, not this ledger, holds them. */
+/** Payouts to interns (settled and pending, each currency apart) plus paid college withdrawals (rupees). College requests still open are not counted: the wallet, not this ledger, holds them. */
 export async function loadPayoutTotals() {
   const p = schema.internPayouts;
-  const { rows } = await getDb().execute<{ paid: string | number; paid_n: string | number; pending: string | number; pending_n: string | number; n: string | number }>(sql`
-    SELECT coalesce(sum(${inrMinorSql(p.amountMinor, p.currency)}) FILTER (WHERE ${p.status} = ${PAID_STATUS}), 0)::bigint AS paid,
+  const sum = (status: string, currency: string) => sql`coalesce(sum(${p.amountMinor}) FILTER (WHERE ${p.status} = ${status} AND upper(coalesce(${p.currency}, 'INR')) = ${currency}), 0)::bigint`;
+  const { rows } = await getDb().execute<{ paid_inr: string | number; paid_usd: string | number; paid_n: string | number; pending_inr: string | number; pending_usd: string | number; pending_n: string | number; n: string | number }>(sql`
+    SELECT ${sum(PAID_STATUS, "INR")} AS paid_inr, ${sum(PAID_STATUS, "USD")} AS paid_usd,
            count(*) FILTER (WHERE ${p.status} = ${PAID_STATUS})::int AS paid_n,
-           coalesce(sum(${inrMinorSql(p.amountMinor, p.currency)}) FILTER (WHERE ${p.status} = 'pending'), 0)::bigint AS pending,
+           ${sum("pending", "INR")} AS pending_inr, ${sum("pending", "USD")} AS pending_usd,
            count(*) FILTER (WHERE ${p.status} = 'pending')::int AS pending_n,
            count(*)::int AS n
       FROM ${p}`);
@@ -218,13 +227,15 @@ export async function loadPayoutTotals() {
   const cp = schema.collegePayouts;
   const { rows: cRows } = await getDb().execute<{ paid: string | number; n: string | number }>(sql`
     SELECT coalesce(sum(${cp.amountMinor}), 0)::bigint AS paid, count(*)::int AS n FROM ${cp} WHERE ${cp.status} = ${PAID_STATUS}`);
+  const internPaid: Money = { inr: Number(r?.paid_inr ?? 0), usd: Number(r?.paid_usd ?? 0) };
+  const collegePaid: Money = { inr: Number(cRows[0]?.paid ?? 0), usd: 0 };
   return {
-    // The two parts of paidOutMinor, so a screen that lists only intern payouts can say what the total includes.
-    internPaidOutMinor: Number(r?.paid ?? 0),
-    collegePaidOutMinor: Number(cRows[0]?.paid ?? 0),
-    paidOutMinor: Number(r?.paid ?? 0) + Number(cRows[0]?.paid ?? 0),
+    // The two parts of paidOut, so a screen that lists only intern payouts can say what the total includes.
+    internPaidOut: internPaid,
+    collegePaidOut: collegePaid,
+    paidOut: { inr: internPaid.inr + collegePaid.inr, usd: internPaid.usd + collegePaid.usd },
     paidOutCount: Number(r?.paid_n ?? 0) + Number(cRows[0]?.n ?? 0),
-    pendingMinor: Number(r?.pending ?? 0),
+    pending: { inr: Number(r?.pending_inr ?? 0), usd: Number(r?.pending_usd ?? 0) },
     pendingCount: Number(r?.pending_n ?? 0),
     totalCount: Number(r?.n ?? 0) + Number(cRows[0]?.n ?? 0),
   };

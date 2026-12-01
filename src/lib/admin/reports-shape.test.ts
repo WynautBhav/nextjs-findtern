@@ -45,19 +45,26 @@ test("funnelRows: shares, step loss and the single biggest drop", () => {
 test("monthlyFlows counts only received and paid cash, zero-filling gaps", () => {
   const pts = monthlyFlows(
     [
-      { date: "2026-08-30", status: "received", inrMinor: 100 },
-      { date: "2026-10-02", status: "received", inrMinor: 50 },
-      { date: "2026-10-09", status: "due", inrMinor: 999 },
+      { date: "2026-08-30", status: "received", amountMinor: 100 },
+      { date: "2026-10-02", status: "received", amountMinor: 50 },
+      { date: "2026-10-09", status: "due", amountMinor: 999 },
     ],
     [
-      { date: "2026-09-10", status: "paid", inrMinor: 30 },
-      { date: "2026-11-01", status: "pending", inrMinor: 999 },
+      { date: "2026-09-10", status: "paid", amountMinor: 30 },
+      { date: "2026-11-01", status: "pending", amountMinor: 999 },
     ],
   );
   assert.deepEqual(pts.map((p) => [p.key, p.inMinor, p.outMinor]), [["2026-08", 100, 0], ["2026-09", 0, 30], ["2026-10", 50, 0]]);
   assert.equal(pts[0].label, "Aug 26");
   assert.deepEqual(monthlyFlows([], []), []);
-  assert.equal(monthlyFlows([{ date: "2024-01-05", status: "received", inrMinor: 1 }, { date: "2026-10-05", status: "received", inrMinor: 1 }], [], 6).length, 6);
+  // Rupees and dollars are two charts: a dollar row never lands in the rupee line, nor the other way round.
+  const mixed = [
+    { date: "2026-10-02", status: "received", amountMinor: 700, currency: "INR" },
+    { date: "2026-10-03", status: "received", amountMinor: 20, currency: "USD" },
+  ];
+  assert.deepEqual(monthlyFlows(mixed, []).map((p) => p.inMinor), [700]);
+  assert.deepEqual(monthlyFlows(mixed, [], 24, "USD").map((p) => p.inMinor), [20]);
+  assert.equal(monthlyFlows([{ date: "2024-01-05", status: "received", amountMinor: 1 }, { date: "2026-10-05", status: "received", amountMinor: 1 }], [], 6).length, 6);
 });
 
 test("activePeriod: custom wins, then the URL value, then the page default", () => {

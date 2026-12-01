@@ -17,6 +17,7 @@ import {
   topRecords,
   totalOf,
   totalOwed,
+  offerAmount,
   truncate,
 } from "./dashboard-queues-pure.ts";
 import type { QueueGroup, QueueRecord } from "./dashboard-queues.types.ts";
@@ -167,13 +168,22 @@ test("topRecords orders then caps at 6, and copes with zero records", () => {
   assert.equal(many[0].ageDays, 0);
 });
 
-test("totalOwed sums priced offers and counts unparseable ones", () => {
-  assert.deepEqual(totalOwed([{ amountMinorInr: 1000 }, { amountMinorInr: null }, { amountMinorInr: 250 }]), {
-    owedByEmployersMinor: 1250,
-    employerOfferCount: 3,
+test("totalOwed sums priced offers per currency (rupees and dollars apart) and counts unparseable ones", () => {
+  const inr = (minor: number) => ({ amountMinorInr: minor, amount: { minor, currency: "INR" } });
+  const usd = (cents: number) => ({ amountMinorInr: cents * 100, amount: { minor: cents, currency: "USD" } });
+  assert.deepEqual(totalOwed([inr(1000), { amountMinorInr: null, amount: null }, inr(250), usd(300), usd(200)]), {
+    owedByEmployers: { inr: 1250, usd: 500 },
+    employerOfferCount: 5,
   });
-  assert.deepEqual(totalOwed([]), { owedByEmployersMinor: 0, employerOfferCount: 0 });
-  assert.deepEqual(totalOwed([{ amountMinorInr: null }]), { owedByEmployersMinor: 0, employerOfferCount: 1 });
+  const zero = { inr: 0, usd: 0 };
+  assert.deepEqual(totalOwed([]), { owedByEmployers: zero, employerOfferCount: 0 });
+  assert.deepEqual(totalOwed([{ amountMinorInr: null, amount: null }]), { owedByEmployers: zero, employerOfferCount: 1 });
+});
+
+test("offerAmount prices an offer in its own currency, never converted", () => {
+  assert.deepEqual(offerAmount({ monthlyAmount: 10000, duration: "1m" }, "INR")?.currency, "INR");
+  assert.equal(offerAmount({ monthlyAmount: 100, duration: "1m" }, "USD")?.currency, "USD");
+  assert.equal(offerAmount({}, "INR"), null);
 });
 
 test("groupByQueue keeps every queue present, in the rail's order", () => {

@@ -133,7 +133,6 @@ export async function GET(req: Request) {
     { header: "Source", value: (r) => payoutSourceLabel(r.source) },
     { header: "Amount", value: (r) => money(r.amountMinor) },
     { header: "Currency", value: (r) => r.currency },
-    { header: "INR value", value: (r) => money(r.inrMinor) },
     { header: "Status", value: (r) => r.status },
     { header: "Method", value: (r) => r.method ?? "" },
     { header: "Reference", value: (r) => r.referenceId ?? "" },

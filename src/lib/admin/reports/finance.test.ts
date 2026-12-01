@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ledgerTotals, netMinor, type LedgerRow } from "../revenue.ts";
-import { moneyTotals, type MoneyRow } from "../receivables.ts";
-import { gstInclusive, isWaivedOrder, shapeFinance, shapePayouts, type PayGroup } from "./finance.ts";
+import { ledgerTotals, type LedgerRow } from "../revenue.ts";
+import { moneyTotalsSplit } from "../receivables-split.ts";
+import { gstOf } from "../gst-split.ts";
+import { isWaivedOrder, shapeFinance, shapeGst, shapePayouts, type GstRow, type PayGroup } from "./finance.ts";
 
 /** One payment as the database holds it, before grouping. */
 type Row = { id: string; kind: "employer" | "intern"; status: string; currency: string; gateway: string; method?: string; amountMinor: number; discountMinor?: number; promo?: boolean; refundedMinor?: number; test?: boolean };
@@ -61,109 +62,121 @@ test("isWaivedOrder works whether or not the flag exists: only a string compare,
   assert.equal(isWaivedOrder({ gateway: " PROMO_FULL_WAIVER ", amountMinor: 0 }), true);
 });
 
-test("collected, discount and refunds equal the existing ledgerTotals over the same rows (employer side)", () => {
+test("collected, discount and refunds equal the existing ledgerTotals over the same rows (employer side), per currency", () => {
   const employerRows = FIXTURE.filter((r) => r.kind === "employer");
   const ledger = ledgerTotals(employerRows.map(toLedger), new Set(employerRows.filter((r) => r.test).map((r) => r.id)));
-  const f = shapeFinance(group(employerRows), { refundedMinor: 400_000 });
+  const f = shapeFinance(group(employerRows), { refunded: { inr: 400_000, usd: 0 } });
   // value reconciles exactly; the count excludes waived rows, which ledgerTotals counts (they are paid rows of value 0)
-  assert.equal(f.employer.collected.inrMinor, ledger.collectedMinor);
+  assert.deepEqual(f.employer.collected.money, ledger.collected);
   assert.equal(f.employer.collected.count + f.waived.employer, ledger.collectedCount);
-  assert.equal(f.discountMinor.employer, ledger.discountMinor);
-  assert.equal(f.refundedMinor, ledger.refundedMinor);
-  assert.equal(f.netCollectedMinor, ledger.netCollectedMinor);
-  assert.equal(f.employer.notCollected.inrMinor, ledger.notCollectedMinor);
+  assert.deepEqual(f.discount.employer, ledger.discount);
+  assert.deepEqual(f.refunded, ledger.refunded);
+  assert.deepEqual(f.employer.notCollected.money, ledger.notCollected);
   assert.equal(f.employer.notCollected.count, ledger.notCollectedCount);
+  // Dollars stay dollars: the $200 order is not ₹20,000 inside the rupee figure.
+  assert.deepEqual(f.collected, { inr: 2_200_000, usd: 20_000 });
 });
 
-test("the whole-tab collected equals employer ledger + intern ledger (activation fees, drive waivers out), as the Money report's Received", () => {
+test("the whole-tab collected equals employer ledger + intern ledger (activation fees, drive waivers out), per currency", () => {
   const employer = ledgerTotals(FIXTURE.filter((r) => r.kind === "employer").map(toLedger), new Set(["e10"]));
   // Intern fees: status paid, not a college-drive waiver (receivables-load paidReceipts)
   const internPaid = FIXTURE.filter((r) => r.kind === "intern" && r.status === "paid" && r.gateway !== "college_drive").map(toLedger);
   const intern = ledgerTotals(internPaid);
-  const f = shapeFinance(group(FIXTURE), { refundedMinor: 0 });
-  assert.equal(f.collectedMinor, employer.collectedMinor + intern.collectedMinor);
-  assert.equal(f.intern.collected.inrMinor, intern.collectedMinor);
+  const f = shapeFinance(group(FIXTURE), { refunded: { inr: 0, usd: 0 } });
+  assert.deepEqual(f.collected, { inr: employer.collected.inr + intern.collected.inr, usd: employer.collected.usd + intern.collected.usd });
+  assert.deepEqual(f.intern.collected.money, intern.collected);
 
   // Money in/out "Received" is the same rows as receivable rows with status "received": reuse its own totals function.
-  const asReceived: MoneyRow[] = [
-    ...FIXTURE.filter((r) => !r.test && ["paid", "refunded", "partially_refunded"].includes(r.status) && !(r.kind === "intern" && r.gateway === "college_drive") && (r.kind === "employer" || r.status === "paid")).map((r) => ({ id: r.id, inrMinor: r.currency === "USD" ? r.amountMinor * 100 : r.amountMinor, status: "received" as const })),
-  ] as unknown as MoneyRow[];
-  assert.equal(f.collectedMinor, moneyTotals(asReceived, []).receivedMinor);
+  const asReceived = FIXTURE.filter((r) => !r.test && ["paid", "refunded", "partially_refunded"].includes(r.status) && !(r.kind === "intern" && r.gateway === "college_drive") && (r.kind === "employer" || r.status === "paid")).map((r) => ({ status: "received" as const, source: "company" as const, amountMinor: r.amountMinor, currency: r.currency }));
+  assert.deepEqual(f.collected, moneyTotalsSplit(asReceived, []).received);
 });
 
 test("waived is its own figure and never in collected", () => {
-  const f = shapeFinance(group(FIXTURE), { refundedMinor: 0 });
+  const f = shapeFinance(group(FIXTURE), { refunded: { inr: 0, usd: 0 } });
   assert.equal(f.waived.count, 2); // e6 (legacy free) + e7 (promo_full_waiver); i3 is a college waiver, shown apart
   assert.equal(f.waived.employer, 2);
-  assert.equal(f.waived.listInrMinor, 250_000 + 600_000); // what they would have cost: amount 0 + discount
+  assert.deepEqual(f.waived.list, { inr: 250_000 + 600_000, usd: 0 }); // what they would have cost: amount 0 + discount
   assert.equal(f.waived.collegeDrive, 1);
-  const withoutWaived = shapeFinance(group(FIXTURE.filter((r) => !isWaived(r))), { refundedMinor: 0 });
-  assert.equal(f.collectedMinor, withoutWaived.collectedMinor);
+  const withoutWaived = shapeFinance(group(FIXTURE.filter((r) => !isWaived(r))), { refunded: { inr: 0, usd: 0 } });
+  assert.deepEqual(f.collected, withoutWaived.collected);
 });
 
 test("waived list value is null when a waived order recorded no discount (count only)", () => {
-  const f = shapeFinance(group([{ id: "x", kind: "employer", status: "paid", currency: "INR", gateway: "promo_full_waiver", amountMinor: 0, promo: true }]), { refundedMinor: 0 });
+  const f = shapeFinance(group([{ id: "x", kind: "employer", status: "paid", currency: "INR", gateway: "promo_full_waiver", amountMinor: 0, promo: true }]), { refunded: { inr: 0, usd: 0 } });
   assert.equal(f.waived.count, 1);
-  assert.equal(f.waived.listInrMinor, null);
+  assert.equal(f.waived.list, null);
 });
 
-test("by currency: INR count and value, USD count, dollar value and INR equivalent at 100 per dollar; waivers and unpaid are not transactions", () => {
-  const f = shapeFinance(group(FIXTURE), { refundedMinor: 0 });
+test("by currency: INR count and value, USD count and dollar value, never converted; waivers and unpaid are not transactions", () => {
+  const f = shapeFinance(group(FIXTURE), { refunded: { inr: 0, usd: 0 } });
   // INR paid/settled money rows: e1 e2 e4 e5 (employer) + i1 i2 (intern); waived e6 e7 and drive i3 are not transactions
   assert.equal(f.currency.INR.count, 6);
   assert.equal(f.currency.INR.minor, 1_000_000 + 500_000 + 300_000 + 400_000 + 249_900 + 199_900);
   assert.equal(f.currency.USD.count, 2);
   assert.equal(f.currency.USD.minor, 20_000 + 3_000);
-  assert.equal(f.currency.USD.inrEquivalentMinor, (20_000 + 3_000) * 100);
-  assert.equal(f.currency.INR.minor + f.currency.USD.inrEquivalentMinor, f.collectedMinor);
+  assert.deepEqual(f.collected, { inr: f.currency.INR.minor, usd: f.currency.USD.minor });
 });
 
 test("order status split: paid, refunded, partly refunded, unpaid, failed", () => {
-  const f = shapeFinance(group(FIXTURE), { refundedMinor: 0 });
+  const f = shapeFinance(group(FIXTURE), { refunded: { inr: 0, usd: 0 } });
   const s = f.employer.byStatus;
   assert.equal(s.paid.count, 5); // e1 e2 e3 + the two waived (still paid rows)
   assert.equal(s.refunded.count, 1);
   assert.equal(s.partially_refunded.count, 1);
   assert.equal(s.unpaid.count, 1);
   assert.equal(s.failed.count, 1);
-  assert.equal(s.failed.inrMinor, 800_000);
+  assert.deepEqual(s.failed.money, { inr: 800_000, usd: 0 });
   assert.equal(f.employer.orders.count, 9); // every non-test employer row
 });
 
-test("GST: ₹ amounts are 18% inclusive, dollar orders are an export with none; the figure is derived per row", () => {
-  assert.equal(gstInclusive(118_000, "INR"), 18_000);
-  assert.equal(gstInclusive(249_900, "INR"), 249_900 - Math.round(249_900 / 1.18));
-  assert.equal(gstInclusive(20_000, "USD"), 0);
-  assert.equal(gstInclusive(0, "INR"), 0);
-  const f = shapeFinance(group(FIXTURE), { refundedMinor: 0 });
-  assert.ok(f.gstMinor > 0);
-  // collected INR only
-  const inrCollected = [1_000_000, 500_000, 300_000, 400_000, 249_900, 199_900].reduce((s, a) => s + gstInclusive(a, "INR"), 0);
-  assert.equal(f.gstMinor, inrCollected);
+test("GST collected splits by each row's own buyer: Rajasthan CGST+SGST, other states IGST, dollars an export, college seats included", () => {
+  const rows: GstRow[] = [
+    { amountMinor: 118_000, currency: "INR", buyer: { state: "Rajasthan" } }, // employer in Jaipur
+    { amountMinor: 118_000, currency: "INR", buyer: { gstin: "29AAAAA0000A1Z5" } }, // employer in Karnataka
+    { amountMinor: 249_900, currency: "INR", buyer: { state: "Maharashtra", pincode: "400001" } }, // intern in Mumbai
+    { amountMinor: 249_900, currency: "INR", buyer: { pincode: "302001" } }, // intern in Jaipur by PIN
+    { amountMinor: 2_400_000, currency: "INR", buyer: { gstin: "08AAAAA0000A1Z5" } }, // college seats, Rajasthan
+    { amountMinor: 20_000, currency: "USD", buyer: { state: "Rajasthan" } }, // export
+  ];
+  const g = shapeGst(rows);
+  const expected = rows.map((r) => gstOf(r.amountMinor, r.currency, r.buyer));
+  const inrOnly = expected.filter((e) => e.mode !== "export");
+  assert.equal(g.totals.cgstMinor, inrOnly.reduce((s, e) => s + e.cgstMinor, 0));
+  assert.equal(g.totals.sgstMinor, inrOnly.reduce((s, e) => s + e.sgstMinor, 0));
+  assert.equal(g.totals.igstMinor, inrOnly.reduce((s, e) => s + e.igstMinor, 0));
+  // The parts add up to the GST in the rupee amounts, and a hardcoded 18% over the lot would not see the split.
+  assert.equal(g.totals.cgstMinor + g.totals.sgstMinor + g.totals.igstMinor, g.totals.totalMinor);
+  assert.ok(g.totals.cgstMinor > 0 && g.totals.sgstMinor > 0 && g.totals.igstMinor > 0);
+  assert.equal(g.exportCount, 1);
+  assert.equal(g.rupeeCount, 5);
+  const inrTotal = rows.filter((r) => r.currency === "INR").reduce((s, r) => s + r.amountMinor, 0);
+  assert.ok(Math.abs(g.totals.totalMinor - (inrTotal - Math.round(inrTotal / 1.18))) <= rows.length, "within a paisa per row of 18% inclusive");
+  // College seats at 24,00,000 (Rajasthan) are in: their CGST+SGST is in the totals.
+  assert.ok(g.totals.cgstMinor >= gstOf(2_400_000, "INR", { gstin: "08AAAAA0000A1Z5" }).cgstMinor);
+  assert.deepEqual(shapeGst([]).totals, { cgstMinor: 0, sgstMinor: 0, igstMinor: 0, totalMinor: 0 });
 });
 
 test("nothing in, zeros out", () => {
-  const f = shapeFinance([], { refundedMinor: 0 });
-  assert.equal(f.collectedMinor, 0);
+  const f = shapeFinance([], { refunded: { inr: 0, usd: 0 } });
+  assert.deepEqual(f.collected, { inr: 0, usd: 0 });
   assert.equal(f.currency.USD.count, 0);
-  assert.equal(f.waived.listInrMinor, 0);
-  assert.equal(f.netCollectedMinor, 0);
+  assert.deepEqual(f.waived.list, { inr: 0, usd: 0 });
+  assert.deepEqual(f.netCollected, { inr: 0, usd: 0 });
 });
 
-test("payouts: stipends and completion bonuses by status, INR equivalent, reconciling with the Payouts totals (paid + pending)", () => {
+test("payouts: stipends and completion bonuses by status, each currency apart, reconciling with the Payouts totals (paid + pending)", () => {
   const p = shapePayouts([
     { kind: "stipend", status: "paid", currency: "INR", count: 3, amountMinor: 3_000_000 },
+    { kind: "stipend", status: "paid", currency: "USD", count: 1, amountMinor: 40_000 },
     { kind: "stipend", status: "pending", currency: "INR", count: 2, amountMinor: 1_600_000 },
     { kind: "stipend", status: "failed", currency: "INR", count: 1, amountMinor: 800_000 },
     { kind: "completion_bonus", status: "paid", currency: "INR", count: 1, amountMinor: 100_000 },
   ]);
-  assert.deepEqual(p.stipend.paid, { count: 3, inrMinor: 3_000_000 });
-  assert.deepEqual(p.stipend.pending, { count: 2, inrMinor: 1_600_000 });
-  assert.deepEqual(p.stipend.failed, { count: 1, inrMinor: 800_000 });
-  assert.deepEqual(p.completionBonus.paid, { count: 1, inrMinor: 100_000 });
+  assert.deepEqual(p.stipend.paid, { count: 4, money: { inr: 3_000_000, usd: 40_000 } });
+  assert.deepEqual(p.stipend.pending, { count: 2, money: { inr: 1_600_000, usd: 0 } });
+  assert.deepEqual(p.stipend.failed, { count: 1, money: { inr: 800_000, usd: 0 } });
+  assert.deepEqual(p.completionBonus.paid, { count: 1, money: { inr: 100_000, usd: 0 } });
   // loadPayoutTotals: paid = status paid (all kinds), pending = status pending (all kinds)
-  assert.equal(p.paidOutMinor, 3_100_000);
-  assert.equal(p.pendingMinor, 1_600_000);
-  // The Money report's net uses the same paidOut and owed
-  assert.equal(netMinor({ receivedMinor: 5_000_000, paidOutMinor: p.paidOutMinor, owedMinor: p.pendingMinor }), 300_000);
+  assert.deepEqual(p.paidOut, { inr: 3_100_000, usd: 40_000 });
+  assert.deepEqual(p.pending, { inr: 1_600_000, usd: 0 });
 });

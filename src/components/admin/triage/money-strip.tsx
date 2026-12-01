@@ -2,7 +2,7 @@ import type { MoneyStuck } from "@/lib/admin/dashboard-queues.types";
 import { collectedCaption } from "@/lib/admin/collected-caption";
 import { ADMIN_SURFACE } from "@/components/admin/surface";
 import { cn } from "@/lib/utils";
-import { plural } from "./format";
+import { moneyPair, plural } from "./format";
 import { TickCount } from "./tick-count";
 
 /**
@@ -15,19 +15,19 @@ export function MoneyStrip({ money }: { money: MoneyStuck }) {
     {
       key: "owed",
       label: "With employers",
-      value: money.owedByEmployersMinor,
+      value: money.owedByEmployers,
       caption: `${money.employerOfferCount} accepted ${plural(money.employerOfferCount, "offer", "offers")}, unpaid`,
     },
     {
       key: "due",
       label: "Due to interns",
-      value: money.dueToInternsMinor,
+      value: money.dueToInterns,
       caption: `${money.payoutCount} ${plural(money.payoutCount, "payout", "payouts")}, due now or within 3 days`,
     },
     {
       key: "collected",
       label: "Collected, net of refunds",
-      value: money.collectedWeekMinor,
+      value: money.collectedWeek,
       caption: collectedCaption(money),
       testId: "collected-week",
     },
@@ -39,7 +39,9 @@ export function MoneyStrip({ money }: { money: MoneyStuck }) {
         <div key={c.key} className={cn(ADMIN_SURFACE, "min-w-0 p-[var(--admin-pad-panel)]")}>
           <dt className="text-sm font-medium text-text-subtle">{c.label}</dt>
           <dd data-testid={c.testId} className="nums mt-2 text-[2rem] font-semibold leading-none tracking-[-0.03em] text-foreground">
-            <TickCount value={c.value} kind="money" />
+            {/* Rupees tick up; dollars (when there are any) sit beside them, never added in. */}
+            {c.value.usd > 0 && c.value.inr === 0 ? null : <TickCount value={c.value.inr} kind="money" />}
+            {c.value.usd > 0 ? <>{c.value.inr === 0 ? "" : " + "}{moneyPair({ inr: 0, usd: c.value.usd })}</> : null}
           </dd>
           <dd className="nums mt-2 text-sm text-text-subtle">{c.caption}</dd>
         </div>

@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from "drizzle-orm
 import { alias } from "drizzle-orm/pg-core";
 
 import { getDb, schema } from "@/lib/db";
+import { addMoney, NO_MONEY } from "@/lib/admin/billing/currency";
 import { hiredWhere, inrMinorSql } from "@/lib/admin/scope";
 import { WAIVER_GATEWAY, waiverFlagOf } from "@/lib/full-waiver";
 import { orderProposalIds } from "@/lib/order-ids";
@@ -127,6 +128,8 @@ export async function loadPayouts(
       )
       .leftJoin(payoutProject, eq(payoutProject.id, payoutProposal.projectId));
 
+  const sumWhere = (status: string, kind: string | null, usd: boolean) =>
+    sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = ${status}${kind ? sql` AND ${schema.internPayouts.kind} = ${kind}` : sql``} AND (upper(coalesce(${schema.internPayouts.currency}, 'INR')) = 'USD') = ${usd} THEN ${schema.internPayouts.amountMinor} END), 0)::bigint`;
   const ordered = () => base().where(where).orderBy(...payoutSort(page.sort, page.dir));
   const [rows, [totals]] = await Promise.all([
     page.limit === null ? ordered().offset(page.offset) : ordered().limit(page.limit).offset(page.offset),
@@ -135,9 +138,13 @@ export async function loadPayouts(
         count: sql<number>`count(*)::int`,
         // Stipends and Findtern-paid completion bonuses are summed apart: the run desk's flow
         // (billed, owed, paid) is stipend-only, so a bonus must never inflate "paid out".
-        paidMinor: sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = 'paid' AND ${schema.internPayouts.kind} = 'stipend' THEN ${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)} END), 0)::bigint`,
-        bonusPaidMinor: sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = 'paid' AND ${schema.internPayouts.kind} = 'completion_bonus' THEN ${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)} END), 0)::bigint`,
-        pendingMinor: sql<number>`coalesce(sum(CASE WHEN ${schema.internPayouts.status} = 'pending' THEN ${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)} END), 0)::bigint`,
+        // Each sum once per currency: rupees and dollars are never added.
+        paidInr: sumWhere("paid", "stipend", false),
+        paidUsd: sumWhere("paid", "stipend", true),
+        bonusPaidInr: sumWhere("paid", "completion_bonus", false),
+        bonusPaidUsd: sumWhere("paid", "completion_bonus", true),
+        pendingInr: sumWhere("pending", null, false),
+        pendingUsd: sumWhere("pending", null, true),
         paidCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'paid')::int`,
         pendingCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'pending')::int`,
         failedCount: sql<number>`count(*) FILTER (WHERE ${schema.internPayouts.status} = 'failed')::int`,
@@ -164,9 +171,9 @@ export async function loadPayouts(
       };
     }),
     total: Number(totals?.count ?? 0),
-    paidMinor: Number(totals?.paidMinor ?? 0),
-    bonusPaidMinor: Number(totals?.bonusPaidMinor ?? 0),
-    pendingMinor: Number(totals?.pendingMinor ?? 0),
+    paid: { inr: Number(totals?.paidInr ?? 0), usd: Number(totals?.paidUsd ?? 0) },
+    bonusPaid: { inr: Number(totals?.bonusPaidInr ?? 0), usd: Number(totals?.bonusPaidUsd ?? 0) },
+    pending: { inr: Number(totals?.pendingInr ?? 0), usd: Number(totals?.pendingUsd ?? 0) },
     paidCount: Number(totals?.paidCount ?? 0),
     pendingCount: Number(totals?.pendingCount ?? 0),
     failedCount: Number(totals?.failedCount ?? 0),
@@ -219,17 +226,21 @@ export function filterDues(rows: PlacementDueRow[], filter: DueFilter, q: string
   });
 }
 
+/**
+ * Totals over the visible placements. The stipend columns are what Findtern pays the intern, in rupees; what the
+ * employer still owes is in the employer's own currency, so it is a `Money` (rupees and dollars apart).
+ */
 export function duesTotals(rows: PlacementDueRow[]) {
   return rows.reduce(
     (t, d) => ({
       totalMinor: t.totalMinor + d.totalShareMinor,
       paidMinor: t.paidMinor + d.paidMinor,
       dueMinor: t.dueMinor + d.remainingMinor,
-      employerDueInrMinor: t.employerDueInrMinor + (d.employer?.dueInrMinor ?? 0),
+      employerDue: d.employer ? addMoney(t.employerDue, d.employer.dueMinor, d.employer.currency) : t.employerDue,
       active: t.active + (d.remainingMonths > 0 ? 1 : 0),
       completed: t.completed + (d.remainingMonths <= 0 ? 1 : 0),
     }),
-    { totalMinor: 0, paidMinor: 0, dueMinor: 0, employerDueInrMinor: 0, active: 0, completed: 0 },
+    { totalMinor: 0, paidMinor: 0, dueMinor: 0, employerDue: NO_MONEY, active: 0, completed: 0 },
   );
 }
 

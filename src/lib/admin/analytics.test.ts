@@ -5,7 +5,7 @@ import { computeAnalytics, filterCompanies, filterHires, isHire, type AnalyticsI
 
 const d = (s: string) => new Date(s);
 
-test("rates, funnel and INR revenue from a small dataset", () => {
+test("rates, funnel and per-currency revenue from a small dataset", () => {
   const input: AnalyticsInput = {
     since: d("2026-01-01"),
     until: d("2026-04-01"),
@@ -30,7 +30,8 @@ test("rates, funnel and INR revenue from a small dataset", () => {
   const a = computeAnalytics(input);
   assert.equal(a.totals.signups, 2);
   assert.equal(a.totals.hires, 1);
-  assert.equal(a.totals.revenueMinor, 4_000_000 + 249_900);
+  // The $400 order stays in dollars; it is not ₹40,000 added to the ₹2,499 fee.
+  assert.deepEqual(a.totals.revenue, { inr: 249_900, usd: 40_000 });
   assert.equal(a.rates.successRate, 50);
   assert.equal(a.rates.interviewRate, 50);
   assert.equal(a.rates.avgHireTimeDays, 10);
@@ -295,7 +296,7 @@ test("revenue counts a refunded or partly refunded order gross, as Collected doe
     ],
     internPayments: [],
   };
-  assert.equal(computeAnalytics(input).totals.revenueMinor, 170_000);
+  assert.deepEqual(computeAnalytics(input).totals.revenue, { inr: 170_000, usd: 0 });
 });
 
 // Hire types and the Top Companies split (Reports > Companies, Interns > Hired interns).
@@ -355,14 +356,14 @@ test("the hired list carries status, college and amount billed, and filters by t
   const a = computeAnalytics(
     hireInput({
       collegeOf: new Map([["a", { id: "c1", name: "JKLU" }], ["b", { id: "c1", name: "JKLU" }], ["d", { id: "c2", name: "Poornima" }]]),
-      billedInrMinor: new Map([["h1", 5_000_00], ["h3", 9_000_00]]),
+      billed: new Map([["h1", { minor: 5_000_00, currency: "INR" }], ["h3", { minor: 900_00, currency: "USD" }]]),
     }),
   );
   const row = (id: string) => a.hiredList.find((h) => h.proposalId === id)!;
-  assert.deepEqual([row("h1").collegeName, row("h1").billedInrMinor, row("h1").status], ["JKLU", 500_000, "hired"]);
+  assert.deepEqual([row("h1").collegeName, row("h1").billed, row("h1").status], ["JKLU", { minor: 500_000, currency: "INR" }, "hired"]);
   assert.equal(row("h2").status, "completed");
-  assert.deepEqual([row("h3").collegeName, row("h3").billedInrMinor], [null, 900_000]); // not in a college
-  assert.equal(row("h2").billedInrMinor, null); // nothing recorded
+  assert.deepEqual([row("h3").collegeName, row("h3").billed], [null, { minor: 90_000, currency: "USD" }]); // not in a college
+  assert.equal(row("h2").billed, null); // nothing recorded
   const f = (patch: Partial<Parameters<typeof filterHires>[1]>) => filterHires(a.hiredList, { type: "", from: "", to: "", q: "", college: "", ...patch }).map((h) => h.proposalId).sort();
   assert.deepEqual(f({ type: "internship" }), ["h1", "h2", "h6"]);
   assert.deepEqual(f({ type: "full-time" }), ["h3", "h4", "h5"]); // PPO is full-time
@@ -378,4 +379,21 @@ test("the hire date filter reads the India day: 01:30 IST on 5 March is 4 March 
   const on = (from: string, to: string) => filterHires(a.hiredList, { type: "", from, to, q: "", college: "" }).length;
   assert.equal(on("2026-03-05", "2026-03-05"), 1);
   assert.equal(on("2026-03-04", "2026-03-04"), 0);
+});
+
+test("analytics revenue keeps rupees and dollars apart, by who paid, and never adds them", () => {
+  const input = {
+    ...hireInput({}),
+    employerPayments: [
+      { amountMinor: 100_000, currency: "INR", status: "paid", paidAt: d("2026-02-01"), createdAt: null },
+      { amountMinor: 3_000, currency: "USD", status: "paid", paidAt: d("2026-02-02"), createdAt: null },
+    ],
+    internPayments: [{ amountMinor: 249_900, currency: "INR", status: "paid", paidAt: d("2026-02-03"), createdAt: null }],
+    collegeBatches: [{ amountMinor: 800_000, status: "paid", paidAt: d("2026-02-04"), createdAt: null }],
+  } as never;
+  const t = computeAnalytics(input).totals;
+  assert.deepEqual(t.revenueEmployers, { inr: 100_000, usd: 3_000 });
+  assert.deepEqual(t.revenueInterns, { inr: 249_900, usd: 0 });
+  assert.deepEqual(t.revenueColleges, { inr: 800_000, usd: 0 });
+  assert.deepEqual(t.revenue, { inr: 1_149_900, usd: 3_000 });
 });

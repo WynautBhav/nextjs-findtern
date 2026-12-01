@@ -6,12 +6,14 @@ import { AlertTriangle, RefreshCw } from "lucide-react";
 import { DataTable, IdentityCell, parseSort, type Column } from "@/components/admin/data-table";
 import { AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel";
 import { PayoutEditor } from "@/components/admin/payout-editor";
+import { RowInvoiceButton } from "@/components/admin/row-invoice-button";
 import { AdminTabs } from "@/components/admin/admin-tabs";
 import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { ButtonLink } from "@/components/ui/button";
 import { DateRangeForm } from "@/components/admin/date-range-form";
 import { PayoutRunDesk } from "@/components/admin/payouts/payout-run-desk";
 import { StatCard } from "@/components/admin/stat-card";
+import { formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { HeatGuide } from "@/components/admin/heat/heat-guide";
 import { HeatMark } from "@/components/admin/heat/heat-mark";
@@ -60,6 +62,8 @@ export const metadata: Metadata = { title: "Payouts" };
 const BASE = "/admin/payouts";
 
 const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: "₹0" });
+/** Rupees and dollars side by side, never one converted total. */
+const pair = (m: Money) => formatMoneyTotal(m, "split");
 
 /** The Heat filter, the same on both tabs. */
 const HEAT_FILTER = {
@@ -109,6 +113,7 @@ function TileRow({ cols, children }: { cols: 3 | 5; children: React.ReactNode })
 }
 
 const linkClass = "rounded-sm underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const ADVICE_LINK = "inline-flex items-center gap-1 whitespace-nowrap rounded-sm text-sm font-medium text-brand-700 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11";
 const dash = <span className="text-text-subtle">-</span>;
 
 /**
@@ -179,7 +184,7 @@ async function RunDesk() {
       loadPlacementDues(),
       loadPayouts({}, { offset: 0, limit: 1, sort: "scheduled", dir: "desc" }),
     ]);
-    run = buildPayoutRun(dues, istDayKey(now), ledger.paidMinor);
+    run = buildPayoutRun(dues, istDayKey(now), ledger.paid.inr);
   } catch (e) {
     console.error("[admin/payouts run]", e);
   }
@@ -265,7 +270,6 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
         </>
       ),
     },
-    { header: "INR value", numeric: true, className: "whitespace-nowrap", cell: (r) => inr(r.inrMinor) },
     {
       header: "Status",
       cell: (r) => (
@@ -307,18 +311,23 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
     {
       header: <span className="sr-only">Action</span>,
       pin: "end",
-      cell: (r) =>
-        canPay ? (
-          <PayoutEditor
-            payoutId={r.id}
-            status={r.status}
-            initialReference={r.referenceId}
-            initialNote={r.opsNote}
-            summary={`${formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: "₹0" })} ${payoutKindLabel(r.kind).toLowerCase()} to ${r.internName || "the candidate"}`}
-          />
-        ) : (
-          dash
-        ),
+      cell: (r) => (
+        <div className="flex flex-col items-end gap-0.5">
+          {/* The payment advice the intern downloads, opened here with Download PDF (one builder: lib/payout-receipt payoutReceiptOf). */}
+          {r.status === "paid" ? <RowInvoiceButton link={{ kind: "payout", id: r.id }} label={`${r.internName || "payout"} ${r.id.slice(-6)}`} text="Payment advice" className={ADVICE_LINK} /> : null}
+          {canPay ? (
+            <PayoutEditor
+              payoutId={r.id}
+              status={r.status}
+              initialReference={r.referenceId}
+              initialNote={r.opsNote}
+              summary={`${formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: "₹0" })} ${payoutKindLabel(r.kind).toLowerCase()} to ${r.internName || "the candidate"}`}
+            />
+          ) : r.status === "paid" ? null : (
+            dash
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -328,12 +337,12 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
       <TileRow cols={5}>
         <StatCard
           label="Paid"
-          value={inr(tiles.paidMinor)}
-          hint={data.bonusPaidMinor > 0 ? `${tiles.paidCount.toLocaleString("en-IN")} transactions, ${inr(data.bonusPaidMinor)} of it bonuses` : `${tiles.paidCount.toLocaleString("en-IN")} transactions`}
+          value={pair(tiles.paid)}
+          hint={data.bonusPaid.inr > 0 || data.bonusPaid.usd > 0 ? `${tiles.paidCount.toLocaleString("en-IN")} transactions, ${pair(data.bonusPaid)} of it bonuses` : `${tiles.paidCount.toLocaleString("en-IN")} transactions`}
         />
-        <StatCard featured label="Pending" value={inr(tiles.pendingMinor)} hint={`${tiles.pendingCount.toLocaleString("en-IN")} transactions`} />
-        <StatCard label="Total INR" value={inr(tiles.totalMinor)} hint="Paid plus pending, USD at ₹100/$" />
-        <StatCard label="Total records" value={tiles.total.toLocaleString("en-IN")} hint={filtered ? "Matching the filters" : "All statuses"} />
+        <StatCard featured label="Pending" value={pair(tiles.pending)} hint={`${tiles.pendingCount.toLocaleString("en-IN")} transactions`} />
+        <StatCard label="Total" value={pair(tiles.total)} hint="Paid plus pending, rupees and dollars apart" />
+        <StatCard label="Total records" value={tiles.totalCount.toLocaleString("en-IN")} hint={filtered ? "Matching the filters" : "All statuses"} />
         <StatCard
           label="Failed transfers"
           value={tiles.failedCount.toLocaleString("en-IN")}
@@ -477,7 +486,14 @@ async function BonusesView({ params }: { params: Record<string, string> }) {
       pin: "end",
       cell: (r) => {
         const s = bonusStatusOf(r.payoutStatus);
-        if (s === "paid") return r.referenceId ? <span className="nums break-all text-xs text-text-subtle">{r.referenceId}</span> : dash;
+        if (s === "paid") {
+          return (
+            <div className="flex flex-col items-end gap-0.5">
+              {r.referenceId ? <span className="nums break-all text-xs text-text-subtle">{r.referenceId}</span> : dash}
+              {r.payoutId ? <RowInvoiceButton link={{ kind: "payout", id: r.payoutId }} label={`${r.internName} bonus`} text="Payment advice" className={ADVICE_LINK} /> : null}
+            </div>
+          );
+        }
         if (!canPay) return dash;
         if (s === "pending" && r.payoutId) {
           return (
@@ -675,7 +691,7 @@ async function DuesView({ params }: { params: Record<string, string> }) {
         <StatCard label="Completed" value={totals.completed.toLocaleString("en-IN")} hint="Fully paid" />
         <StatCard featured label="Total due" value={inr(totals.dueMinor)} hint={filtered ? "Outstanding, matching the filters" : "Outstanding amount"} tone={totals.dueMinor > 0 ? "warning" : "neutral"} />
         <StatCard label="Paid against placements" value={inr(totals.paidMinor)} hint={`Payouts linked to these placements, of ${inr(totals.totalMinor)}`} />
-        <StatCard label="Employers still owe" value={inr(totals.employerDueInrMinor)} hint="Stipend base, before fee and GST · USD at ₹100/$" />
+        <StatCard label="Employers still owe" value={pair(totals.employerDue)} hint="Stipend base, before fee and GST, in each employer's own currency" />
       </TileRow>
 
       <HeatGuide guide={PAYOUT_HEAT_GUIDE} />

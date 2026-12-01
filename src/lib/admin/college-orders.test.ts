@@ -71,7 +71,7 @@ test("the ledger counts add up across a mix of orders: paid + pending + failed =
   assert.equal(t.collectedCount, 4);
   assert.equal(t.notCollectedCount, 2);
   assert.equal(t.collectedCount + t.notCollectedCount, rows.length);
-  assert.equal(t.collectedMinor, 80_000_00 + 40_000_00 + 0 + 80_000_00);
+  assert.deepEqual(t.collected, { inr: 80_000_00 + 40_000_00 + 0 + 80_000_00, usd: 0 });
   assert.equal(rows.filter(isInvoiceRow).length, 3);
   assert.deepEqual(filterInvoiceRows(rows, invoiceFilters({ status: "refunded" }), "FT-COL").map((r) => r.id), ["d"]);
   assert.equal(filterInvoiceRows(rows, invoiceFilters({ q: "tpo@jklu" }), "FT-COL").length, rows.length); // the college's contact email is searched like any party email

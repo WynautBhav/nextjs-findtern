@@ -1,3 +1,4 @@
+import type { Money } from "./billing/currency.ts";
 /**
  * The contract between the dashboard's data loader (lib/admin/dashboard-queues.ts)
  * and its triage UI (components/admin/triage/*). Plain serialisable data only:
@@ -17,6 +18,8 @@ export type QueueRecord = {
   subtitle: string;
   /** Rupees at stake in minor units (paise), converted to INR; null when the record is not money. */
   amountMinorInr: number | null;
+  /** The same amount in its own currency, for display (never converted); `amountMinorInr` is for ordering only. */
+  amount?: { minor: number; currency: string } | null;
   /** Whole days since the item became actionable (due date passed, offer accepted, signup finished); null when unknown. */
   ageDays: number | null;
   /** ISO timestamp the row is about (an interview slot, a due date); null when none. */
@@ -50,19 +53,20 @@ export type QueueGroup = {
   error?: boolean;
 };
 
+/** Every figure keeps rupees and dollars apart (owner, 1 Dec 2026): a tile shows "₹x + $y", never one summed number. */
 export type MoneyStuck = {
-  /** Sum of the offer value of accepted offers still awaiting employer payment, in INR minor units. */
-  owedByEmployersMinor: number;
+  /** Offer value of accepted offers still awaiting employer payment, per currency (minor units). */
+  owedByEmployers: Money;
   employerOfferCount: number;
-  /** Sum of pending stipend payouts due now or within 3 days, in INR minor units. */
-  dueToInternsMinor: number;
+  /** Pending stipend payouts due now or within 3 days, per currency (minor units). */
+  dueToInterns: Money;
   payoutCount: number;
   /** Collected in the last 7 India days NET of refunds made in the same window (gross - refunded), the dashboard's headline. */
-  collectedWeekMinor: number;
+  collectedWeek: Money;
   /** The gross part: money received in the window. */
-  collectedGrossWeekMinor: number;
+  collectedGrossWeek: Money;
   /** The refunds made in the window. */
-  refundedWeekMinor: number;
+  refundedWeek: Money;
 };
 
 export type DashboardQueues = {

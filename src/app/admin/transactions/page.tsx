@@ -16,9 +16,15 @@ import { orderRefunds } from "@/lib/refund-accounting";
 import { orderReview } from "@/lib/payment-flags";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 import { fillBuckets, istDayKeys, istMonthKeys, istMonthLabel, istWeekdayLabel } from "@/lib/admin/revenue";
+import { formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
+import { gstLine, gstSegmentsLine, gstTaxMinor } from "@/lib/admin/gst-split";
+import { auditEntries, promoAuditLine } from "@/lib/admin/payment-audit";
+import { loadGstRows } from "@/lib/admin/reports/finance-load";
+import { shapeGst } from "@/lib/admin/reports/finance";
+import { RowInvoiceButton } from "@/components/admin/row-invoice-button";
 import { loadCollected, loadPayoutTotals, loadReceiptBuckets, loadRefundedWithin } from "@/lib/admin/receivables-load";
 import { loadTransactionCounts, loadTransactions } from "@/lib/admin/transactions/load";
-import { parseTxFilters, parseView, rowNumber, totalTransactions, txStatusLabel, txType, type TxRow, type TxSource, type TxView } from "@/lib/admin/transactions/model";
+import { parseTxFilters, parseView, rowNumber, totalTransactions, txAudit, txGst, txStatusLabel, txType, type TxRow, type TxSource, type TxView } from "@/lib/admin/transactions/model";
 import { PayoutEditor } from "@/components/admin/payout-editor";
 import { getSession } from "@/lib/auth";
 import { allows } from "@/lib/admin/permissions";
@@ -35,30 +41,41 @@ import { TransactionDetails, type TxDetail } from "./transaction-details";
 
 const money = (minor: number, currency: string) => formatMoney(minor, currency === "USD" ? "USD" : "INR", { zeroLabel: false });
 
+const split = (m: Money) => formatMoneyTotal(m, "split");
+
 async function loadMetrics() {
   // Received = paid rows (employer orders + intern fees + college seats), outflow = settled payouts; one definition in lib/admin/revenue.
-  const [collected, payouts, refundedMinor, counts] = await Promise.all([loadCollected(), loadPayoutTotals(), loadRefundedWithin(), loadTransactionCounts()]);
+  // Every figure is rupees and dollars apart (never one summed number); GST is the split of each received payment by its own buyer.
+  const [collected, payouts, refunded, counts, gstRows] = await Promise.all([loadCollected(), loadPayoutTotals(), loadRefundedWithin(), loadTransactionCounts(), loadGstRows({ since: null, until: null })]);
   return {
-    refundedMinor,
-    inflowMinor: collected.receivedMinor,
+    refunded,
+    received: collected.received,
     inflowCount: collected.receivedCount,
-    outflowMinor: payouts.paidOutMinor,
-    outflowInternMinor: payouts.internPaidOutMinor,
-    outflowCollegeMinor: payouts.collegePaidOutMinor,
+    outflow: payouts.paidOut,
+    outflowIntern: payouts.internPaidOut,
+    outflowCollege: payouts.collegePaidOut,
     outflowPaid: payouts.paidOutCount,
     outflowTotal: payouts.totalCount,
     pendingPayouts: payouts.pendingCount,
+    gst: shapeGst(gstRows).totals,
     counts,
   };
 }
 
-/** Monthly collected revenue (6 India months) and daily paid volume (7 India days). */
-async function loadCharts(): Promise<{ revenue: RevenuePoint[]; volume: VolumePoint[] }> {
+/** Monthly collected revenue (6 India months) and daily paid volume (7 India days), the charts in rupees; dollars are named beside them. */
+async function loadCharts(): Promise<{ revenue: RevenuePoint[]; volume: VolumePoint[]; usdMonthlyMinor: number }> {
   const now = new Date();
-  const [monthly, daily] = await Promise.all([loadReceiptBuckets("month", 6, now), loadReceiptBuckets("day", 7, now)]);
+  const [monthly, daily, monthlyUsd, dailyUsd] = await Promise.all([
+    loadReceiptBuckets("month", 6, now),
+    loadReceiptBuckets("day", 7, now),
+    loadReceiptBuckets("month", 6, now, "USD"),
+    loadReceiptBuckets("day", 7, now, "USD"),
+  ]);
   return {
     revenue: fillBuckets(istMonthKeys(now, 6), monthly).map((b) => ({ label: istMonthLabel(b.key), totalMinor: b.totalMinor })),
-    volume: fillBuckets(istDayKeys(now, 7), daily).map((b) => ({ label: istWeekdayLabel(b.key), count: b.count, totalMinor: b.totalMinor })),
+    // Volume counts every paid payment, whatever its currency; only the money plotted is rupees.
+    volume: fillBuckets(istDayKeys(now, 7), daily).map((b, i) => ({ label: istWeekdayLabel(b.key), count: b.count + (fillBuckets(istDayKeys(now, 7), dailyUsd)[i]?.count ?? 0), totalMinor: b.totalMinor })),
+    usdMonthlyMinor: fillBuckets(istMonthKeys(now, 6), monthlyUsd).reduce((s, b) => s + b.totalMinor, 0),
   };
 }
 
@@ -89,8 +106,9 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
     );
   }
 
-  const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: "₹0" });
+  const rupees = (minor: number) => formatMoney(minor, "INR", { zeroLabel: false });
   const counts = metrics?.counts;
+  const net = metrics ? { inr: metrics.received.inr - metrics.refunded.inr, usd: metrics.received.usd - metrics.refunded.usd } : null;
 
   return (
     <div className="space-y-6 lg:space-y-8">
@@ -98,7 +116,7 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
         title="Transactions"
         subtitle={
           metrics
-            ? `${inr(metrics.inflowMinor)} received (employer orders, intern fees and college seats), ${inr(metrics.outflowMinor)} paid out to interns and colleges, ${formatNumber(metrics.pendingPayouts)} ${metrics.pendingPayouts === 1 ? "payout" : "payouts"} waiting for a bank reference.`
+            ? `${split(metrics.received)} received (employer orders, intern fees and college seats), ${split(metrics.outflow)} paid out to interns and colleges, ${formatNumber(metrics.pendingPayouts)} ${metrics.pendingPayouts === 1 ? "payout" : "payouts"} waiting for a bank reference.`
             : "Money in from employers, interns and colleges, and money out to interns and colleges."
         }
         action={
@@ -108,16 +126,18 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
         }
       />
 
-      {metrics ? (
+      {metrics && net ? (
         <StatGrid cols={3}>
-          <StatCard label="Total revenue" featured value={inr(metrics.inflowMinor - metrics.refundedMinor)} hint="All time: received minus refunds" />
+          <StatCard label="Total revenue" fit featured value={split(net)} hint="All time: received minus refunds · ₹ and $ kept apart" />
           <StatCard label="Total transactions" value={formatNumber(totalTransactions(metrics.counts))} hint="All payment records, any status" />
           <StatCard
             label="Received"
-            value={inr(metrics.inflowMinor)}
-            hint={`${formatNumber(metrics.inflowCount)} paid receipts · gross · USD at ₹100/$${metrics.refundedMinor > 0 ? ` · ${inr(metrics.refundedMinor)} refunded, net ${inr(metrics.inflowMinor - metrics.refundedMinor)}` : ""}`}
+            fit
+            value={split(metrics.received)}
+            hint={`${formatNumber(metrics.inflowCount)} paid receipts · gross${metrics.refunded.inr > 0 || metrics.refunded.usd > 0 ? ` · ${split(metrics.refunded)} refunded, net ${split(net)}` : ""}`}
           />
-          <StatCard label="Paid out" value={inr(metrics.outflowMinor)} hint={`${inr(metrics.outflowInternMinor)} to interns · ${inr(metrics.outflowCollegeMinor)} to colleges`} />
+          <StatCard label="GST in received" fit value={rupees(metrics.gst.totalMinor)} hint={`${gstSegmentsLine(metrics.gst, rupees)} · dollar payments are exports, no GST`} />
+          <StatCard label="Paid out" fit value={split(metrics.outflow)} hint={`${split(metrics.outflowIntern)} to interns · ${split(metrics.outflowCollege)} to colleges`} />
           <StatCard label="Payouts pending" value={formatNumber(metrics.pendingPayouts)} hint="Waiting for a bank reference" href="/admin/transactions?view=payouts&status=pending" />
           <StatCard
             label="Settlement rate"
@@ -133,7 +153,7 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
 
       <div className="grid gap-[var(--admin-gap)] lg:grid-cols-2">
         <Panel>
-          <PanelHeader title="Revenue overview" description="Monthly revenue trend, last 6 months" />
+          <PanelHeader title="Revenue overview" description={charts?.usdMonthlyMinor ? `Monthly revenue in rupees, last 6 months. Dollar receipts in the same months: ${formatMoney(charts.usdMonthlyMinor, "USD", { zeroLabel: false })}, not in the line.` : "Monthly revenue in rupees, last 6 months"} />
           <PanelBody>{charts ? <RevenueChart data={charts.revenue} /> : <ChartError />}</PanelBody>
         </Panel>
         <Panel>
@@ -159,6 +179,8 @@ export default async function AdminTransactionsPage({ searchParams }: { searchPa
     </div>
   );
 }
+
+const ROW_LINK = "inline-flex items-center gap-1 whitespace-nowrap px-2 text-sm font-medium text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:min-h-11";
 
 function ChartError() {
   return <p className="py-12 text-center text-sm font-medium text-danger">This chart couldn&apos;t be loaded. The tables below are unaffected.</p>;
@@ -188,9 +210,11 @@ function companyHref(r: TxRow): string | null {
   return r.source === "college" ? `/admin/colleges/${r.companyId}` : `/admin/companies/${r.companyId}`;
 }
 
-type Shown = TxRow & { refundedMinor: number; needsReview: boolean; shownStatus: string; invoice: TxDetail["invoice"] };
+type Shown = TxRow & { refundedMinor: number; needsReview: boolean; shownStatus: string; invoice: TxDetail["invoice"]; audit: ReturnType<typeof txAudit>; gst: ReturnType<typeof txGst> };
 
 function detailOf(r: Shown): TxDetail {
+  const audit = txAudit(r);
+  const gst = txGst(r);
   const sign = txType(r) === "credit" ? "+" : "−";
   return {
     amount: `${sign}${money(r.amountMinor, r.currency)}`,
@@ -207,6 +231,9 @@ function detailOf(r: Shown): TxDetail {
     description: r.description,
     company: r.company || "-",
     intern: r.source === "intern" || r.source === "payout" ? r.person : null,
+    kind: r.meta?.kind ?? null,
+    channel: r.meta?.channel ?? null,
+    audit: audit && gst ? auditEntries(audit, gst, (m) => money(m, r.currency)) : null,
     method: r.source === "college" ? (r.method ? r.method.toUpperCase() : "-") : r.source === "payout" ? (r.method ? r.method.toUpperCase() : "-") : gatewayLabel(r.method),
     invoice: r.invoice,
   };
@@ -227,11 +254,13 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
       needsReview: r.source === "employer" && orderReview(r.raw).flagged,
       shownStatus: r.source === "employer" ? displayStatus({ status: r.status, amountMinor: r.amountMinor, refundedMinor }) : r.status,
       invoice: invoiceOf(r),
+      audit: txAudit(r),
+      gst: txGst(r),
     };
   });
 
   const showCompany = view !== "intern";
-  const filtersOn = Boolean(f.q || f.company || f.currency || f.status || f.from || f.to || (view === "all" && f.src));
+  const filtersOn = Boolean(f.q || f.company || f.currency || f.status || f.type || f.channel || f.paid || f.from || f.to || (view === "all" && f.src));
   const basePath = view === "all" ? "/admin/transactions" : `/admin/transactions?view=${view}`;
 
   return (
@@ -251,6 +280,7 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
       extraControls={
         <TransactionControls
           params={params}
+          showTypes={view === "all" || view === "employer"}
           showCompany={showCompany}
           showCurrency={view !== "college"}
           showSource={view === "all"}
@@ -269,7 +299,7 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
       }
       columns={[
         { header: <><span className="sr-only">Row number</span><span aria-hidden>#</span></>, cell: (_row, index) => <span className="nums text-text-subtle">{rowNumber(index, req.offset)}</span> },
-        { header: "Transaction ID", cell: (row) => <span title={row.txId} className="nums block max-w-[10rem] truncate text-[0.8125rem] text-text-subtle max-lg:max-w-none">{row.txId}</span> },
+        { header: "Transaction ID", cell: (row) => <span title={row.txId} className="nums block max-w-[7.5rem] truncate text-[0.8125rem] text-text-subtle max-lg:max-w-none">{row.txId}</span> },
         {
           header: "Date & Time",
           cell: (row) => (
@@ -285,6 +315,8 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
             <>
               <span className="block truncate font-medium">{row.description}</span>
               {row.person && (row.source === "intern" || row.source === "payout") ? <span className="block truncate text-xs text-text-subtle">{row.person}</span> : null}
+              {/* What the payment is and how its hires came (lib/admin/payment-kind), under the description. */}
+              {row.meta ? <span className="block truncate text-xs text-text-subtle">{[row.meta.kind, row.meta.channel].filter(Boolean).join(" · ")}</span> : null}
             </>
           ),
         },
@@ -294,11 +326,11 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
             const href = companyHref(row);
             if (!row.company) return <span className="text-text-subtle">-</span>;
             return href ? (
-              <Link href={href} className="block max-w-[11rem] truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:max-w-none">
+              <Link href={href} className="block max-w-[9rem] truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:max-w-none">
                 {row.company}
               </Link>
             ) : (
-              <span className="block max-w-[11rem] truncate max-lg:max-w-none">{row.company}</span>
+              <span className="block max-w-[9rem] truncate max-lg:max-w-none">{row.company}</span>
             );
           },
         },
@@ -313,8 +345,24 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
               </span>
               {row.refundedMinor > 0 ? <span className="nums block text-xs font-normal text-text-subtle">refunded {money(row.refundedMinor, row.currency)}</span> : null}
               {row.source === "payout" ? <span className={row.detail === "completion_bonus" ? "block text-xs font-semibold text-foreground" : "block text-xs font-normal text-text-subtle"}>{payoutKindLabel(row.detail)}</span> : null}
+              {/* The promo audit rides under the amount: code, percent off and the discount (the amount is the net payable). */}
+              {row.audit?.codeLabel ? <span className="nums block max-w-[10rem] text-xs font-normal text-text-subtle" title={promoAuditLine(row.audit, (m) => money(m, row.currency))}>{row.audit.codeLabel}{row.audit.recorded ? ` · ${row.audit.discountPercent != null ? `${row.audit.discountPercent}% · ` : ""}−${money(row.audit.discountMinor, row.currency)}` : " · not recorded"}</span> : null}
             </>
           ),
+        },
+        {
+          header: "GST",
+          numeric: true,
+          cell: (row) => {
+            if (!row.gst) return <span className="text-text-subtle">-</span>;
+            if (row.gst.mode === "export") return <span className="text-xs font-normal text-text-subtle">Export</span>;
+            return (
+              <div className="ml-auto max-w-[8.5rem] font-normal">
+                <span className="block">{money(gstTaxMinor(row.gst), row.currency)}</span>
+                <span className="block text-xs text-text-subtle">{gstLine(row.gst, (m) => money(m, row.currency))}</span>
+              </div>
+            );
+          },
         },
         {
           header: "Status",
@@ -332,11 +380,16 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
           cell: (row) => (
             <div className="flex flex-wrap items-center justify-end gap-x-1 gap-y-1 max-lg:justify-start">
               <TransactionDetails tx={detailOf(row)} />
-              {row.invoice?.href ? (
-                <a href={row.invoice.href} className="whitespace-nowrap px-2 text-sm font-medium text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:inline-flex max-lg:min-h-11 max-lg:items-center">
+              {/* The same document the customer holds, opened here with Download PDF (the Billing invoice route). */}
+              {row.invoice?.href && (row.source === "employer" || row.source === "intern") && !(row.source === "employer" && isManualInvoiceRaw(row.raw)) ? (
+                <RowInvoiceButton link={{ kind: row.source, id: row.id }} label={row.txId} text="View invoice" className={ROW_LINK} />
+              ) : row.invoice?.href ? (
+                <a href={row.invoice.href} className={ROW_LINK}>
                   View invoice
                 </a>
               ) : null}
+              {row.source === "payout" && row.status === "paid" ? <RowInvoiceButton link={{ kind: "payout", id: row.id }} label={row.txId} text="Payment advice" className={ROW_LINK} /> : null}
+              {row.source === "college" && row.invoiceNumber ? <RowInvoiceButton link={{ kind: "college", id: row.id }} label={row.txId} text="View invoice" className={ROW_LINK} /> : null}
               {canPay && row.source === "payout" && row.status === "pending" ? <PayoutEditor payoutId={row.id} initialReference={row.reference || null} status={row.status} /> : null}
             </div>
           ),

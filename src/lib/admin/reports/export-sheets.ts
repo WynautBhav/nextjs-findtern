@@ -1,4 +1,5 @@
 import type { Analytics } from "../analytics.ts";
+import { gstCsvCells } from "../gst-split.ts";
 import { MONEY_SOURCE_LABEL, MONEY_STATUS_LABEL, type MoneyRow, type Receivables } from "../receivables.ts";
 import type { Cell, XlsxSheet } from "../../xlsx.ts";
 import { hiredCsvColumns } from "./hired.ts";
@@ -7,16 +8,18 @@ const major = (minor: number) => Math.round(minor) / 100;
 
 /** The hired CSV's columns as sheet rows: the workbook and the table's CSV can never name or order them differently. */
 function hiredRows(list: Analytics["hiredList"]): Cell[][] {
-  return [hiredCsvColumns.map((c) => c.header), ...list.map((r) => hiredCsvColumns.map((c) => (c.header === "Amount billed (INR)" && r.billedInrMinor != null ? major(r.billedInrMinor) : (c.value(r) as Cell))))];
+  return [hiredCsvColumns.map((c) => c.header), ...list.map((r) => hiredCsvColumns.map((c) => (c.header === "Amount billed" && r.billed != null ? major(r.billed.minor) : (c.value(r) as Cell))))];
 }
 
 const moneyRow = (r: MoneyRow) => ({
   Date: r.date, Source: MONEY_SOURCE_LABEL[r.source], Description: r.description, Candidate: r.candidateName ?? "", Company: r.companyName ?? "",
-  Amount: major(r.amountMinor), Status: MONEY_STATUS_LABEL[r.status], College: r.collegeName ?? "", Reference: r.reference ?? "", Currency: r.currency, "Amount (INR)": major(r.inrMinor),
+  Amount: major(r.amountMinor), Status: MONEY_STATUS_LABEL[r.status], College: r.collegeName ?? "", Reference: r.reference ?? "", Currency: r.currency,
+  // The GST inside a received row, by its buyer (a dollar row is an export: 0.00); blank for rows not received.
+  ...(r.gst ? { CGST: gstCsvCells(r.gst).cgst, SGST: gstCsvCells(r.gst).sgst, IGST: gstCsvCells(r.gst).igst, "Total GST": gstCsvCells(r.gst).total, "GST type": gstCsvCells(r.gst).type } : { CGST: "", SGST: "", IGST: "", "Total GST": "", "GST type": "" }),
 });
 
 function moneySheet(name: string, head: (keyof ReturnType<typeof moneyRow>)[], rows: MoneyRow[]): XlsxSheet {
-  const money = head.map((h, i) => (h === "Amount" || h === "Amount (INR)" ? i : -1)).filter((i) => i >= 0);
+  const money = head.map((h, i) => (h === "Amount" ? i : -1)).filter((i) => i >= 0);
   return { name, moneyCols: money, rows: [head as string[], ...rows.map((r) => head.map((h) => moneyRow(r)[h]))] };
 }
 
@@ -50,7 +53,7 @@ export function reportSheets({
         ["Companies (all)", t.totalCompanies], ["New companies", t.companies],
         ["Active projects", t.activeProjects], ["New projects", t.projects],
         ["Completed hires", t.hires], ["Internship hires", t.internshipHires], ["Full-time hires (PPO included)", t.fullTimeHires], ["of which PPO", t.ppoHires],
-        ["Revenue (INR)", inr(t.revenueMinor)], ["Revenue from employers (INR)", inr(t.revenueEmployersMinor)], ["Revenue from interns (INR)", inr(t.revenueInternsMinor)], ["Revenue from colleges (INR)", inr(t.revenueCollegesMinor)],
+        ["Revenue (INR)", inr(t.revenue.inr)], ["Revenue (USD)", inr(t.revenue.usd)], ["Revenue from employers (INR)", inr(t.revenueEmployers.inr)], ["Revenue from employers (USD)", inr(t.revenueEmployers.usd)], ["Revenue from interns (INR)", inr(t.revenueInterns.inr)], ["Revenue from interns (USD)", inr(t.revenueInterns.usd)], ["Revenue from colleges (INR)", inr(t.revenueColleges.inr)],
         ["Success rate (%)", r.successRate], ["Avg hire time (days)", r.avgHireTimeDays ?? ""], ["Interview rate (%)", r.interviewRate], ["App success (%)", r.applicationSuccessRate],
         ["Avg proposals per intern", r.avgAppsPerUser],
       ],
@@ -76,14 +79,14 @@ export function reportSheets({
     },
     { name: "Application status", rows: [["Status", "Offers"], ...a.applicationStatus.map((x) => [x.name, x.value])] },
     { name: "Conversion funnel", rows: [["Step", "Interns", "Share of signups (%)"], ...a.funnel.map((f) => [f.stage, f.value, f.percentage])] },
-    moneySheet("Receivables", ["Date", "Source", "Description", "Candidate", "Company", "Amount", "Status", "College", "Reference", "Currency", "Amount (INR)"], money.receivables),
-    moneySheet("Payables", ["Date", "Candidate", "Reference", "Amount", "Status", "Description", "College", "Currency", "Amount (INR)"], money.payables),
+    moneySheet("Receivables", ["Date", "Source", "Description", "Candidate", "Company", "Amount", "Status", "College", "Reference", "Currency", "CGST", "SGST", "IGST", "Total GST", "GST type"], money.receivables),
+    moneySheet("Payables", ["Date", "Candidate", "Reference", "Amount", "Status", "Description", "College", "Currency"], money.payables),
     {
       name: "Refunds",
-      moneyCols: [2, 4, 5],
+      moneyCols: [2, 4],
       rows: [
-        ["Date", "Company", "Refunded", "Currency", "Refunded (INR)", "GST inside (INR)", "Credit note", "Reference"],
-        ...money.refunds.map((x) => [x.date, x.companyName ?? "", major(x.amountMinor), x.currency, major(x.inrMinor), major(x.gstInrMinor), x.creditNote ?? (x.creditNoteNeeded ? "Credit note needed" : ""), x.reference ?? ""]),
+        ["Date", "Company", "Refunded", "Currency", "GST inside (INR)", "Credit note", "Reference"],
+        ...money.refunds.map((x) => [x.date, x.companyName ?? "", major(x.amountMinor), x.currency, major(x.gstInrMinor), x.creditNote ?? (x.creditNoteNeeded ? "Credit note needed" : ""), x.reference ?? ""]),
       ],
     },
   ];

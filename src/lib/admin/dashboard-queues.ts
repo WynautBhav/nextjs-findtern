@@ -9,6 +9,7 @@ import { formatMoney, shortDate, shortDateTime } from "@/lib/format";
 import { formatPeriodDays } from "@/lib/timesheet-days";
 import { acceptedUnpaidWhere, AI_INTERVIEW_EMAIL, inrMinorSql, realEmployerId, TEST_EMPLOYER_ID } from "@/lib/admin/scope";
 import { loadNetCollectedLastDays } from "@/lib/admin/receivables-load";
+import { NO_MONEY, type Money } from "@/lib/admin/billing/currency";
 import { meetingsNoLinkWhere } from "@/lib/admin/meetings-load";
 import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
 import { renewalRecord, renewalRows } from "@/lib/subscription/renewal";
@@ -23,6 +24,7 @@ import {
   fullName,
   isoOrNull,
   joinParts,
+  offerAmount,
   offerAmountMinorInr,
   overdueDays,
   QUEUE_ORDER,
@@ -144,7 +146,7 @@ const payoutEmployer = alias(schema.employers, "dq_payout_employer");
 const scheduledRaw = sql`coalesce(nullif(${schema.internPayouts.raw}->>'scheduledFor', ''), '0000-01-01')`;
 const scheduledShown = sql<string | null>`nullif(coalesce(${schema.internPayouts.raw}->>'scheduledFor', ${schema.internPayouts.raw}->>'scheduled_for'), '')`;
 
-type PayoutsResult = Result & { dueToInternsMinor: number };
+type PayoutsResult = Result & { dueToInterns: Money };
 
 async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
   const db = getDb();
@@ -157,7 +159,8 @@ async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
       .select({
         value: count(),
         fresh: sql<number>`count(*) filter (where ${p.createdAt} >= ${weekAgo})`,
-        inr: sql<number>`coalesce(sum(${inrMinorSql(p.amountMinor, p.currency)}), 0)::bigint`,
+        inr: sql<number>`coalesce(sum(${p.amountMinor}) filter (where upper(coalesce(${p.currency}, 'INR')) <> 'USD'), 0)::bigint`,
+        usd: sql<number>`coalesce(sum(${p.amountMinor}) filter (where upper(coalesce(${p.currency}, 'INR')) = 'USD'), 0)::bigint`,
       })
       .from(p)
       .where(due),
@@ -200,6 +203,7 @@ async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
         title: name,
         subtitle: joinParts(company, dueOn ? `due ${dueOn}` : "") || "Stipend payout",
         amountMinorInr: Math.round(num(r.inrMinor)),
+        amount: { minor: r.amountMinor, currency: r.currency },
         ageDays: overdueDays(r.scheduled, now),
         when: dueOn ? new Date(`${dueDay(r.scheduled)}T00:00:00+05:30`).toISOString() : null,
         href: r.email ? `/admin/payouts?status=pending&q=${encodeURIComponent(r.email)}` : `/admin/interns/${r.internId}`,
@@ -215,7 +219,7 @@ async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
     })
     .sort(comparePayouts);
 
-  return { count: num(agg?.value), fresh: num(agg?.fresh), records, dueToInternsMinor: num(agg?.inr) };
+  return { count: num(agg?.value), fresh: num(agg?.fresh), records, dueToInterns: { inr: num(agg?.inr), usd: num(agg?.usd) } };
 }
 
 // ----------------------------------------------------------------- accepted
@@ -236,7 +240,7 @@ const OFFER_SLIM = sql`jsonb_build_object(
 /** A safety cap: accepted-and-unpaid offers are dozens in practice; the sum below is over what is loaded. */
 const ACCEPTED_LOAD_CAP = 500;
 
-async function loadAccepted(now: Date): Promise<Result & Pick<MoneyStuck, "owedByEmployersMinor" | "employerOfferCount">> {
+async function loadAccepted(now: Date): Promise<Result & Pick<MoneyStuck, "owedByEmployers" | "employerOfferCount">> {
   const feeSetting = await getPerHireFeeSetting();
   const pr = schema.proposals;
   const rows = await getDb()
@@ -261,6 +265,7 @@ async function loadAccepted(now: Date): Promise<Result & Pick<MoneyStuck, "owedB
 
   const all = rows.map((r) => {
     const name = fullName(r.first, r.last);
+    const amount = offerAmount(r.offer, r.currency, feeSetting);
     const amountMinorInr = offerAmountMinorInr(r.offer, r.currency, feeSetting);
     const company = (r.company ?? "").trim();
     const role = typeof r.offer?.roleTitle === "string" ? r.offer.roleTitle.trim() : "";
@@ -270,11 +275,12 @@ async function loadAccepted(now: Date): Promise<Result & Pick<MoneyStuck, "owedB
       title: name,
       subtitle: joinParts(company, role) || "Accepted offer",
       amountMinorInr,
+      amount,
       ageDays: ageInDays(r.acceptedAt, now),
       when: isoOrNull(r.acceptedAt),
       href: `/admin/interns/${r.internId}`,
       props: [
-        { label: "Offer value", value: amountMinorInr == null ? "Not priced" : formatMoney(amountMinorInr, "INR", { zeroLabel: false }) },
+        { label: "Offer value", value: amount == null ? "Not priced" : formatMoney(amount.minor, amount.currency, { zeroLabel: false }) },
         { label: "Accepted", value: r.acceptedAt ? shortDate(r.acceptedAt, { day: "numeric", month: "short", year: "numeric" }) : "Not recorded" },
         { label: "Candidate", value: name },
         { label: "Company", value: company || "Not recorded" },
@@ -568,14 +574,14 @@ async function loadCalendar(): Promise<Result> {
 export async function loadDashboardQueues(now: Date = new Date()): Promise<DashboardQueues> {
   const weekAgo = new Date(now.getTime() - WEEK_MS);
 
-  let payoutMoney = { dueToInternsMinor: 0, payoutCount: 0 };
-  let acceptedMoney = { owedByEmployersMinor: 0, employerOfferCount: 0 };
+  let payoutMoney: Pick<MoneyStuck, "dueToInterns" | "payoutCount"> = { dueToInterns: NO_MONEY, payoutCount: 0 };
+  let acceptedMoney: Pick<MoneyStuck, "owedByEmployers" | "employerOfferCount"> = { owedByEmployers: NO_MONEY, employerOfferCount: 0 };
 
   const [calendar, payouts, surplus, nolink, unscored, messages, accepted, sheets, renewals, collected] = await Promise.all([
     settle("calendar", loadCalendar),
     settle("payouts", async () => {
       const r = await loadPayouts(now, weekAgo);
-      payoutMoney = { dueToInternsMinor: r.dueToInternsMinor, payoutCount: r.count };
+      payoutMoney = { dueToInterns: r.dueToInterns, payoutCount: r.count };
       return r;
     }),
     settle("surplus", () => loadSurplus(now, weekAgo)),
@@ -584,7 +590,7 @@ export async function loadDashboardQueues(now: Date = new Date()): Promise<Dashb
     settle("messages", () => loadMessages(now, weekAgo)),
     settle("accepted", async () => {
       const r = await loadAccepted(now);
-      acceptedMoney = { owedByEmployersMinor: r.owedByEmployersMinor, employerOfferCount: r.employerOfferCount };
+      acceptedMoney = { owedByEmployers: r.owedByEmployers, employerOfferCount: r.employerOfferCount };
       return r;
     }),
     settle("sheets", () => loadSheets(now, weekAgo)),
@@ -593,7 +599,7 @@ export async function loadDashboardQueues(now: Date = new Date()): Promise<Dashb
     // Net of refunds (money back in the same week), with both parts kept so the tile can label them.
     loadNetCollectedLastDays(7, now).catch((error) => {
       console.error("[admin/dashboard] collected failed", error);
-      return { grossMinor: 0, refundedMinor: 0, netMinor: 0 };
+      return { gross: NO_MONEY, refunded: NO_MONEY, net: NO_MONEY };
     }),
   ]);
 
@@ -601,7 +607,7 @@ export async function loadDashboardQueues(now: Date = new Date()): Promise<Dashb
   const groups = QUEUE_ORDER.map((k) => byKey[k]);
   return {
     groups,
-    money: { ...acceptedMoney, ...payoutMoney, collectedWeekMinor: collected.netMinor, collectedGrossWeekMinor: collected.grossMinor, refundedWeekMinor: collected.refundedMinor },
+    money: { ...acceptedMoney, ...payoutMoney, collectedWeek: collected.net, collectedGrossWeek: collected.gross, refundedWeek: collected.refunded },
     ...totalOf(groups),
   };
 }

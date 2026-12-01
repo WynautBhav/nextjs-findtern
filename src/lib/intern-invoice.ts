@@ -38,6 +38,7 @@ export function internInvoiceRow(inv: InternPaymentRecord): AdminInvoiceRow {
     partyName: name,
     partyEmail: inv.email || "-",
     promoCode: promo.code,
+    collegePromo: inv.raw?.collegePromo === true,
     discountMinor: promo.discountMinor,
     discountLabel: discountLabel(promo, inv.amountMinor),
     orderId: inv.orderId,

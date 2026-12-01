@@ -3,6 +3,9 @@ import { NextResponse } from "next/server";
 import { analyticsRange } from "@/lib/admin/analytics-load";
 import { toCsv } from "@/lib/admin/csv";
 import { loadReceivables, moneyFilter } from "@/lib/admin/receivables-load";
+import { gstCsvCells, GST_CSV_HEADERS } from "@/lib/admin/gst-split";
+import { withGst } from "@/lib/admin/receivables-split";
+import { loadGstRows } from "@/lib/admin/reports/finance-load";
 import { moneyRowFilter, narrowReceivables, type MoneyRow } from "@/lib/admin/receivables";
 import { exportRange } from "@/lib/admin/reports/window";
 import { isSessionRevoked } from "@/lib/account-status";
@@ -21,7 +24,10 @@ export async function GET(req: Request) {
     payables: moneyFilter(params.payables),
   });
   // The same company / candidate / status filters as the page (ADM-15).
-  const data = narrowReceivables(loaded, moneyRowFilter(params));
+  const narrowed = narrowReceivables(loaded, moneyRowFilter(params));
+  // The GST inside every received row, split by that payment's own buyer: the same split the page shows.
+  const buyers = new Map((await loadGstRows(range)).map((g) => [g.rowId, g.buyer]));
+  const data = { ...narrowed, receivables: withGst(narrowed.receivables, (id) => buyers.get(id)) };
   if (params.format !== "csv") return NextResponse.json(data);
 
   const rows = [
@@ -44,8 +50,12 @@ export async function GET(req: Request) {
     { header: "College", value: (r) => r.collegeName ?? "" },
     { header: "Amount", value: (r) => (r.amountMinor / 100).toFixed(2) },
     { header: "Currency", value: (r) => r.currency },
-    { header: "Amount (INR)", value: (r) => (r.inrMinor / 100).toFixed(2) },
     { header: "Reference", value: (r) => r.reference ?? "" },
+    // GST inside a received row (rupee rows: CGST + SGST or IGST; a dollar row is an export with none). Other rows are blank.
+    ...GST_CSV_HEADERS.map((header, i) => ({
+      header,
+      value: (r: MoneyRow & { kind: string }) => (r.gst ? Object.values(gstCsvCells(r.gst))[i] : ""),
+    })),
   ]);
   return new Response(csv, {
     headers: {

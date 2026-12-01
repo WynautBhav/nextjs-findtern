@@ -1,10 +1,11 @@
 import { StatStrip } from "@/components/admin/reports/stat-strip";
-import { formatMoney, formatNumber } from "@/lib/format";
+import { formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
+import { formatNumber } from "@/lib/format";
 
 import { analyticsOrNull, windowWord } from "./analytics-section";
 import type { TabProps } from "./types";
 
-const inr = (m: number) => formatMoney(m, "INR", { zeroLabel: "₹0" });
+const money = (m: Money) => formatMoneyTotal(m, "split");
 
 /** The five tiles above the tabs, as the old report had them. Revenue says who paid: employers, interns, colleges. */
 export default async function TopTiles({ window: w }: TabProps) {
@@ -20,7 +21,7 @@ export default async function TopTiles({ window: w }: TabProps) {
         { label: "Companies", value: formatNumber(t.totalCompanies), note: `+${formatNumber(t.companies)} new ${label}` },
         { label: "Active projects", value: formatNumber(t.activeProjects), note: `+${formatNumber(t.projects)} new ${label}` },
         { label: "Completed hires", value: formatNumber(t.hires), note: `Total placements ${label}`, accent: true },
-        { label: "Revenue", value: inr(t.revenueMinor), note: `Employer ${inr(t.revenueEmployersMinor)} · Intern ${inr(t.revenueInternsMinor)} · College ${inr(t.revenueCollegesMinor)}` },
+        { label: "Revenue", value: money(t.revenue), note: `Employer ${money(t.revenueEmployers)} · Intern ${money(t.revenueInterns)} · College ${money(t.revenueColleges)}` },
       ]}
     />
   );

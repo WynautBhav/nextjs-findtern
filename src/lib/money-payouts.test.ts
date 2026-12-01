@@ -267,6 +267,16 @@ test("duesTotals = sum of the visible rows (owed, paid, total) and total = paid 
   assert.equal(owedMinor(dues, 0), t.dueMinor, "the Interns table's 'left to pay' equals the Payouts page 'owed'");
 });
 
+test("duesTotals: what employers still owe is rupees and dollars apart, never one converted figure", () => {
+  const dues = stipendDues(
+    [hired("p1", sentOffer(7)), hired("p2", sentOffer(9))],
+    [],
+    7,
+  ).map((d, i) => ({ ...d, internId: "i", internName: "n", companyName: "c", projectName: "p", employer: { ...(d.employer as object), currency: i === 0 ? "INR" : "USD", dueMinor: i === 0 ? 500_000 : 30_000, dueInrMinor: i === 0 ? 500_000 : 3_000_000 } as never }));
+  const t = duesTotals(dues);
+  assert.deepEqual(t.employerDue, { inr: 500_000, usd: 30_000 });
+});
+
 test("OBSERVATION: a paid payout with no placement link counts against a month only when amount AND month date match", () => {
   // Rows with no proposalId (legacy) are matched by amount and date (ADP-18). A payout paid for the right amount but
   // scheduled a few days off the month date is not matched, so 'Owed to interns' stays at the full balance although

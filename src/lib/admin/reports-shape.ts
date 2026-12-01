@@ -67,7 +67,8 @@ export function funnelRows(steps: { label: string; count: number }[]): FunnelRow
   return rows;
 }
 
-export type FlowRow = { date: string; status: string; inrMinor: number };
+/** A cash row in its own currency (a missing currency is rupees). */
+export type FlowRow = { date: string; status: string; amountMinor: number; currency?: string };
 export type FlowPoint = { key: string; label: string; inMinor: number; outMinor: number };
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -82,14 +83,16 @@ export function monthLabel(key: string): string {
  * Money actually moved per month: `received` receivables in, `paid` payables
  * out (rows still due, upcoming, pending or unpaid are not cash). Months run
  * unbroken from the first to the last month with cash, so the line has no
- * gaps; at most the last `max` months are kept.
+ * gaps; at most the last `max` months are kept. One currency per call (rupees by default): a dollar series is a
+ * second call, never added in.
  */
-export function monthlyFlows(receivables: FlowRow[], payables: FlowRow[], max = 24): FlowPoint[] {
+export function monthlyFlows(receivables: FlowRow[], payables: FlowRow[], max = 24, currency: "INR" | "USD" = "INR"): FlowPoint[] {
   const inBy = new Map<string, number>();
   const outBy = new Map<string, number>();
   const add = (m: Map<string, number>, r: FlowRow) => {
     const k = r.date.slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(k)) m.set(k, (m.get(k) ?? 0) + r.inrMinor);
+    if ((String(r.currency ?? "INR").toUpperCase() === "USD" ? "USD" : "INR") !== currency) return;
+    if (/^\d{4}-\d{2}$/.test(k)) m.set(k, (m.get(k) ?? 0) + r.amountMinor);
   };
   for (const r of receivables) if (r.status === "received") add(inBy, r);
   for (const r of payables) if (r.status === "paid") add(outBy, r);

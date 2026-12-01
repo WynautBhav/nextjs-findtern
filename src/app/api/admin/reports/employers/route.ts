@@ -37,7 +37,8 @@ export async function GET(req: Request) {
     { header: "Withdrawn", value: (r) => r.withdrawn },
     { header: "Interviews", value: (r) => r.interviews },
     { header: "Hires", value: (r) => r.hires },
-    { header: "Paid (INR, gross)", value: (r) => (r.paidMinor / 100).toFixed(2) },
+    { header: "Paid (INR, gross)", value: (r) => (r.paid.inr / 100).toFixed(2) },
+    { header: "Paid (USD, gross)", value: (r) => (r.paid.usd / 100).toFixed(2) },
     { header: "Joined (IST)", value: (r) => day(r.joined) },
   ]);
   return new Response(csv, {

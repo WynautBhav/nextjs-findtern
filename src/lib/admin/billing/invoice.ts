@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { taxInvoiceHtml } from "@/lib/invoice";
-import { payoutReceiptHtml, payoutReceiptNumber } from "@/lib/payout-receipt";
+import { payoutReceiptOf } from "@/lib/payout-receipt";
 import { seatInvoiceInput, seatInvoiceState } from "@/lib/college/seat-invoice";
 import { adminInvoiceInput } from "@/lib/admin/invoice-print";
 import { hasTaxInvoice } from "@/lib/admin/invoice-rows";
@@ -52,17 +52,6 @@ export async function loadInvoice(kind: InvoiceKind, id: string): Promise<Invoic
     .where(eq(schema.internPayouts.id, id))
     .limit(1);
   if (!row || row.p.status !== "paid") return null;
-  const raw = (row.p.raw ?? {}) as { paymentId?: unknown };
-  const html = payoutReceiptHtml({
-    id: row.p.id,
-    internName: `${row.firstName ?? ""} ${row.lastName ?? ""}`.trim() || "Candidate",
-    amountMinor: row.p.amountMinor,
-    currency: row.p.currency,
-    paidAt: row.p.paidAt ?? row.p.createdAt ?? new Date(),
-    referenceId: row.p.referenceId,
-    paymentId: typeof raw.paymentId === "string" ? raw.paymentId : null,
-    label: row.p.kind === "completion_bonus" ? "Completion bonus" : "Stipend",
-    sellerName: seller.name,
-  });
-  return { html, fileName: `${payoutReceiptNumber(row.p.id)}.pdf`, number: payoutReceiptNumber(row.p.id) };
+  const { html, fileName, number } = payoutReceiptOf(row.p, `${row.firstName ?? ""} ${row.lastName ?? ""}`, seller.name);
+  return { html, fileName, number };
 }

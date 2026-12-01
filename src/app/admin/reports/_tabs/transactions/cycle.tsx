@@ -2,10 +2,11 @@ import { Panel, PanelHeader } from "@/components/admin/panel";
 import { SimpleTable } from "@/components/admin/reports/simple-table";
 import { financeFor } from "@/lib/admin/reports/finance-load";
 import type { OrderStatusKey } from "@/lib/admin/reports/finance";
+import type { Money } from "@/lib/admin/billing/currency";
 import { formatMoney, formatNumber } from "@/lib/format";
 
 import type { TabProps } from "../types";
-import { inr } from "./glance";
+import { inr, split } from "./glance";
 
 const STATUS: [OrderStatusKey, string][] = [["paid", "Paid"], ["partially_refunded", "Partly refunded"], ["refunded", "Refunded"], ["unpaid", "Not paid yet"], ["failed", "Failed"]];
 
@@ -14,7 +15,7 @@ export default async function Cycle({ window: w }: TabProps) {
   const d = await financeFor(w);
   const f = d.figures;
   const p = d.payouts;
-  const cell = (c: { count: number; inrMinor: number }) => (c.count ? `${formatNumber(c.count)} · ${inr(c.inrMinor)}` : "-");
+  const cell = (c: { count: number; money: Money }) => (c.count ? `${formatNumber(c.count)} · ${split(c.money)}` : "-");
   const orderRows = (side: "employer" | "intern") => {
     const s = f[side];
     const rows = STATUS.map(([k, label]) => [label, cell(s.byStatus[k])]);
@@ -26,14 +27,14 @@ export default async function Cycle({ window: w }: TabProps) {
     <div className="space-y-5 lg:space-y-6" data-rp="finance-cycle">
       <div className="grid gap-5 lg:grid-cols-2 lg:gap-6">
         <Panel>
-          <PanelHeader title="From employers" description="Orders placed by companies (test employers excluded). Count and value in rupees." />
+          <PanelHeader title="From employers" description="Orders placed by companies (test employers excluded). Count and value, rupees and dollars apart." />
           <SimpleTable caption="Employer orders by status" head={["Order status", "Orders"]} right={[1]} minWidth="" maxHeight="max-h-none" rows={[...orderRows("employer"), ["All orders", cell(f.employer.orders)]]} empty={{ title: "No orders", body: "No employer order in this period." }} />
-          <p className="nums px-[var(--admin-pad-panel)] pb-4 pt-2 text-sm text-text-subtle">Collected {inr(f.employer.collected.inrMinor)} from {formatNumber(f.employer.collected.count)} orders.</p>
+          <p className="nums px-[var(--admin-pad-panel)] pb-4 pt-2 text-sm text-text-subtle">Collected {split(f.employer.collected.money)} from {formatNumber(f.employer.collected.count)} orders.</p>
         </Panel>
         <Panel>
           <PanelHeader title="From interns" description="Activation fees paid by interns. College-drive waivers are not money and are not counted." />
           <SimpleTable caption="Intern activation fees by status" head={["Fee status", "Fees"]} right={[1]} minWidth="" maxHeight="max-h-none" rows={[...orderRows("intern"), ["All fees", cell(f.intern.fees)]]} empty={{ title: "No fees", body: "No intern activation fee in this period." }} />
-          <p className="nums px-[var(--admin-pad-panel)] pb-4 pt-2 text-sm text-text-subtle">Received {inr(f.intern.collected.inrMinor)} from {formatNumber(f.intern.collected.count)} interns{f.waived.collegeDrive ? ` · ${formatNumber(f.waived.collegeDrive)} fees covered by a college drive` : ""}.</p>
+          <p className="nums px-[var(--admin-pad-panel)] pb-4 pt-2 text-sm text-text-subtle">Received {split(f.intern.collected.money)} from {formatNumber(f.intern.collected.count)} interns{f.waived.collegeDrive ? ` · ${formatNumber(f.waived.collegeDrive)} fees covered by a college drive` : ""}.</p>
         </Panel>
         <Panel className="lg:col-span-2">
           <PanelHeader title="To interns" description="Payouts to interns: stipends and completion bonuses, by status." />
@@ -49,23 +50,22 @@ export default async function Cycle({ window: w }: TabProps) {
             ]}
             empty={{ title: "No payouts", body: "No payout to an intern in this period." }}
           />
-          <p className="nums px-[var(--admin-pad-panel)] pb-4 pt-2 text-sm text-text-subtle">Paid out {inr(p.paidOutMinor)} · pending {inr(p.pendingMinor)}. Same as the Payouts page.</p>
+          <p className="nums px-[var(--admin-pad-panel)] pb-4 pt-2 text-sm text-text-subtle">Paid out {split(p.paidOut)} · pending {split(p.pending)}. Same as the Payouts page.</p>
         </Panel>
       </div>
 
       <div className="grid gap-5 lg:gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Panel>
-          <PanelHeader title="By currency" description="Money actually received: employer orders and intern fees. Dollar payments are also shown in rupees at ₹100 per $1." />
+          <PanelHeader title="By currency" description="Money actually received: employer orders and intern fees. Rupees and dollars are never converted or added together." />
           <SimpleTable
             caption="Transactions by currency"
-            head={["Currency", "Transactions", "Value", "In rupees"]}
-            right={[1, 2, 3]}
+            head={["Currency", "Transactions", "Value"]}
+            right={[1, 2]}
             minWidth=""
             maxHeight="max-h-none"
             rows={[
-              ["Rupees (INR)", formatNumber(f.currency.INR.count), formatMoney(f.currency.INR.minor, "INR", { zeroLabel: "₹0" }), inr(f.currency.INR.minor)],
-              ["Dollars (USD)", formatNumber(f.currency.USD.count), formatMoney(f.currency.USD.minor, "USD", { zeroLabel: "$0" }), inr(f.currency.USD.inrEquivalentMinor)],
-              ["Both", formatNumber(f.currency.INR.count + f.currency.USD.count), "", inr(f.currency.INR.minor + f.currency.USD.inrEquivalentMinor)],
+              ["Rupees (INR)", formatNumber(f.currency.INR.count), formatMoney(f.currency.INR.minor, "INR", { zeroLabel: "₹0" })],
+              ["Dollars (USD)", formatNumber(f.currency.USD.count), formatMoney(f.currency.USD.minor, "USD", { zeroLabel: "$0" })],
             ]}
             empty={{ title: "No transactions", body: "No payment received in this period." }}
           />
@@ -83,7 +83,7 @@ export default async function Cycle({ window: w }: TabProps) {
             </div>
             <div>
               <dt className="text-text-subtle">Value waived</dt>
-              <dd className="nums mt-0.5 text-2xl font-semibold text-foreground">{f.waived.listInrMinor === null ? "Not recorded" : inr(f.waived.listInrMinor)}</dd>
+              <dd className="nums mt-0.5 text-2xl font-semibold text-foreground">{f.waived.list === null ? "Not recorded" : split(f.waived.list)}</dd>
               <dd className="text-xs text-text-subtle">what they would have cost</dd>
             </div>
           </dl>

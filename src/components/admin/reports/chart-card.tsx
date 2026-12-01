@@ -17,12 +17,13 @@ export type ChartView = {
   note: string;
   /** What the vertical axis measures, written above it. */
   unit: string;
-  format: "inr" | "count";
+  format: "inr" | "usd" | "count";
   series: LineDuoSeries[];
 };
 
 const FORMAT = {
   inr: (n: number) => formatMoney(n, "INR", { short: true, zeroLabel: false }),
+  usd: (n: number) => formatMoney(n, "USD", { short: true, zeroLabel: false }),
   count: (n: number) => String(Math.round(n)),
 };
 

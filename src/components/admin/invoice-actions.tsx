@@ -16,15 +16,17 @@ import {
   displayInvoiceNumber,
   displayStatus,
   gatewayLabel,
+  gstOfRow,
   hasInvoiceDoc,
   INVOICE_KINDS,
   PAID_BY_LABEL,
+  promoAuditOfRow,
   type AdminInvoiceRow,
   type InvoiceKind,
   type InvoiceLayout,
 } from "@/lib/admin/invoice-rows";
 import { formatDate, formatMoney } from "@/lib/format";
-import { placeOfSupply, splitGst } from "@/lib/gst";
+import { auditEntries } from "@/lib/admin/payment-audit";
 import { taxInvoiceHtml, type InvoiceSeller } from "@/lib/invoice";
 import { adminInvoiceInput } from "@/lib/admin/invoice-print";
 import { isSettledStatus } from "@/lib/refund-accounting";
@@ -42,7 +44,6 @@ export const PILL_QUIET = cn(PILL, "hover:bg-[color:var(--admin-panel-2)]");
  * is rendered in the browser. A college order's invoice is the seat batch's, fetched from the Billing invoice route.
  */
 
-const gstBase = (r: AdminInvoiceRow) => splitGst(r.amountMinor, placeOfSupply({ ...r.buyer, currency: r.currency })).baseMinor;
 const money = (minor: number, currency: string) => formatMoney(minor, currency === "USD" ? "USD" : "INR", { zeroLabel: false });
 const failure = "The invoice could not be loaded. Try again.";
 
@@ -164,9 +165,14 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
             <Detail label="Payment ID">
               <span className="nums text-xs break-all">{row.paymentId || "Not captured"}</span>
             </Detail>
-            <Detail label="GST included">
-              <span className="nums">{money(row.amountMinor - gstBase(row), row.currency)}</span>
-            </Detail>
+            {/* Promo audit and the GST on the discounted net, the same rows every payment view shows (lib/admin/payment-audit). */}
+            {auditEntries(promoAuditOfRow(row), gstOfRow(row), (m) => money(m, row.currency)).map((e) => (
+              <Detail key={e.label} label={e.label}>
+                <span className="nums">{e.value}</span>
+              </Detail>
+            ))}
+            {row.kind ? <Detail label="Type">{row.kind}</Detail> : null}
+            {row.channel ? <Detail label="Channel">{row.channel}</Detail> : null}
             {(row.creditMinor ?? 0) > 0 ? (
               <Detail label="Credit from bonus">
                 <span className="nums">−{money(row.creditMinor ?? 0, row.currency)}</span>
@@ -187,14 +193,6 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
             {row.reviewReasons?.length ? (
               <Detail label="Needs review">
                 <span className="text-danger">{row.reviewReasons.join(". ")}</span>
-              </Detail>
-            ) : null}
-            {row.promoCode || (row.discountMinor ?? 0) > 0 ? (
-              <Detail label="Discount">
-                <span className="nums">
-                  {(row.discountMinor ?? 0) > 0 ? `− ${money(row.discountMinor ?? 0, row.currency)}` : "Amount not recorded"}
-                  {row.promoCode ? ` · ${row.promoCode}` : ""}
-                </span>
               </Detail>
             ) : null}
           </dl>

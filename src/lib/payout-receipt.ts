@@ -66,3 +66,31 @@ export function payoutReceiptHtml(r: PayoutReceiptInput): string {
 </body>
 </html>`;
 }
+
+/**
+ * The advice for one paid payout, with its file name: the intern's Earnings page and the admin row (Billing, Payouts,
+ * Transactions) both build it here, from the payout row, so the two copies are one document.
+ */
+export function payoutReceiptOf(
+  p: { id: string; amountMinor: number | null; currency: string | null; paidAt: Date | null; createdAt: Date | null; referenceId: string | null; kind?: string | null; raw?: unknown },
+  internName: string,
+  sellerName: string,
+): { html: string; fileName: string; number: string } {
+  const paymentId = (p.raw as { paymentId?: unknown } | null | undefined)?.paymentId;
+  const number = payoutReceiptNumber(p.id);
+  return {
+    html: payoutReceiptHtml({
+      id: p.id,
+      internName: internName.trim() || "Candidate",
+      amountMinor: p.amountMinor ?? 0,
+      currency: p.currency,
+      paidAt: p.paidAt ?? p.createdAt ?? new Date(),
+      referenceId: p.referenceId,
+      paymentId: typeof paymentId === "string" ? paymentId : null,
+      label: p.kind === "completion_bonus" ? "Completion bonus" : "Stipend",
+      sellerName,
+    }),
+    fileName: `${number}.pdf`,
+    number,
+  };
+}

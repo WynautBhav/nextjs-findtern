@@ -237,3 +237,49 @@ test("fee segments: counts and money per segment, rupees and dollars apart, part
   assert.equal(total, rows.filter((r) => r.status === "paid" && r.paidBy).length);
   assert.equal(feeSegments(rows).map((s) => s.key).join(), "self,promo,college_code,college_other,waived");
 });
+
+test("Type, Channel and Paid filters keep exactly the rows they name, and the groups add up", () => {
+  const rows = [
+    row({ id: "1", kind: "Internship", channel: "Normal", paidState: "Paid" }),
+    row({ id: "2", kind: "Internship", channel: "Drive", paidState: "Paid" }),
+    row({ id: "3", kind: "Full-time", channel: "Drive", paidState: "Pending", status: "created" }),
+    row({ id: "4", kind: "Mixed", channel: "Mixed", paidState: "Paid" }),
+    row({ id: "5", kind: "Pro subscription", channel: null, paidState: "Pending", status: "failed" }),
+    row({ id: "6", kind: "Other", channel: null, paidState: "Paid" }),
+  ];
+  const ids = (params: Record<string, string>) => filterInvoiceRows(rows, invoiceFilters(params), "INV").map((r) => r.id);
+  assert.deepEqual(ids({ type: "internship" }), ["1", "2"]);
+  assert.deepEqual(ids({ type: "fulltime" }), ["3"]);
+  assert.deepEqual(ids({ type: "pro" }), ["5"]);
+  assert.deepEqual(ids({ channel: "drive" }), ["2", "3"]);
+  assert.deepEqual(ids({ channel: "normal" }), ["1"]);
+  assert.deepEqual(ids({ channel: "mixed" }), ["4"]);
+  assert.deepEqual(ids({ paid: "pending" }), ["3", "5"]);
+  assert.deepEqual(ids({ type: "internship", channel: "drive", paid: "paid" }), ["2"]);
+  // Paid + Pending is every row; a bad value is ignored, not a filter that empties the list.
+  assert.equal(ids({ paid: "paid" }).length + ids({ paid: "pending" }).length, rows.length);
+  assert.equal(ids({ type: "nonsense", channel: "x", paid: "y" }).length, rows.length);
+});
+
+test("a row with no paid state reads it from its status", () => {
+  const rows = [row({ id: "a", status: "paid" }), row({ id: "b", status: "refunded" }), row({ id: "c", status: "created" })];
+  assert.deepEqual(filterInvoiceRows(rows, invoiceFilters({ paid: "paid" }), "INV").map((r) => r.id), ["a", "b"]);
+});
+
+test("ledgerGst adds CGST, SGST and IGST over the received rows only, apart from each other, and skips exports and waivers", async () => {
+  const { ledgerGst } = await import("./invoice-rows.ts");
+  const rows = [
+    row({ id: "raj", amountMinor: 118_000, buyer: { name: "A", state: "Rajasthan" } }),
+    row({ id: "ka1", amountMinor: 118_000, buyer: { name: "B", state: "Karnataka" } }),
+    row({ id: "ka2", amountMinor: 59_000, buyer: { name: "C", state: "Karnataka" } }),
+    row({ id: "usd", amountMinor: 50_000, currency: "USD", buyer: { name: "D", country: "United States" } }),
+    row({ id: "unpaid", status: "created", amountMinor: 118_000, buyer: { name: "E", state: "Rajasthan" } }),
+    row({ id: "test", amountMinor: 118_000, buyer: { name: "F", state: "Rajasthan" } }),
+    row({ id: "flag", amountMinor: 118_000, flagOnly: true, buyer: { name: "G", state: "Rajasthan" } }),
+    row({ id: "free", amountMinor: 0, gateway: "free", buyer: { name: "H", state: "Rajasthan" } }),
+    row({ id: "waiver", amountMinor: 0, gateway: "promo_full_waiver", buyer: { name: "I", state: "Rajasthan" } }),
+  ];
+  const t = ledgerGst(rows, new Set(["test"]));
+  assert.deepEqual(t, { cgstMinor: 9_000, sgstMinor: 9_000, igstMinor: 27_000, totalMinor: 45_000 });
+  assert.equal(t.cgstMinor + t.sgstMinor + t.igstMinor, t.totalMinor);
+});

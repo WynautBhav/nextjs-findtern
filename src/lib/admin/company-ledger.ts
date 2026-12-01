@@ -5,6 +5,7 @@ import type { PerHireFeeSetting } from "../per-hire-fee.ts";
 import { isSettledStatus, orderRefunds, settledOrders } from "../refund-accounting.ts";
 import { isActiveHire } from "../hire-status.ts";
 import { orderProposalIds } from "../order-ids.ts";
+import { addMoney, NO_MONEY, type Money } from "./billing/currency.ts";
 import { toInrMinor } from "./money.ts";
 import { addMonthsIso } from "./stipend-dues.ts";
 
@@ -82,6 +83,8 @@ export type CompanyLedger = {
   payments: Map<string, PaymentLedger>;
   /** `paid` is as recorded, `refunded` the contra, `netPaid` = paid - refunded; billed = net paid + remaining. */
   totals: { billedInrMinor: number; paidInrMinor: number; refundedInrMinor: number; netPaidInrMinor: number; remainingInrMinor: number };
+  /** The same figures with rupees and dollars apart: what screens show. `totals` converts at the fixed rate and is for internal ordering only. */
+  totalsByCurrency: { billed: Money; paid: Money; refunded: Money; netPaid: Money; remaining: Money };
 };
 
 function notesOf(raw: unknown): { ids: string[]; dueIds: string[]; firstMonthIds: string[]; mode: string } {
@@ -232,5 +235,12 @@ export function companyLedger(
     hires,
     payments: paymentInfo,
     totals: { billedInrMinor: paidInr - refundedInr + remainingInr, paidInrMinor: paidInr, refundedInrMinor: refundedInr, netPaidInrMinor: paidInr - refundedInr, remainingInrMinor: remainingInr },
+    totalsByCurrency: (() => {
+      const paid = received.reduce((m, p) => addMoney(m, p.amountMinor, p.currency), NO_MONEY);
+      const refunded = received.reduce((m, p) => addMoney(m, refundOf.get(p.id)?.refundedMinor ?? 0, p.currency), NO_MONEY);
+      const remaining = hires.reduce((m, h) => addMoney(m, h.dueMinor, h.currency), NO_MONEY);
+      const netPaid = { inr: paid.inr - refunded.inr, usd: paid.usd - refunded.usd };
+      return { paid, refunded, netPaid, remaining, billed: { inr: netPaid.inr + remaining.inr, usd: netPaid.usd + remaining.usd } };
+    })(),
   };
 }

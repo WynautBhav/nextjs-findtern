@@ -3,6 +3,8 @@ import { acceptedLineCharge } from "../accepted-charge.ts";
 import { monthlyDues } from "../dues.ts";
 import { parseOffer } from "../offer.ts";
 import type { PerHireFeeSetting } from "../per-hire-fee.ts";
+import { addMoney, NO_MONEY, type Money } from "./billing/currency.ts";
+import type { GstSplit } from "../gst.ts";
 import { toInrMinor } from "./money.ts";
 import { isSettledStatus, orderRefunds, refundGstMinor, settledOrders } from "../refund-accounting.ts";
 import { WAIVER_GATEWAY, waiverFlagOf } from "../full-waiver.ts";
@@ -41,6 +43,8 @@ export type MoneyRow = {
   currency: string;
   inrMinor: number;
   reference: string | null;
+  /** The GST inside a RECEIVED row, split by its buyer (CGST + SGST, IGST or export); set by `withGst` (receivables-split.ts), absent otherwise. */
+  gst?: GstSplit;
 };
 
 /**
@@ -73,6 +77,9 @@ export type RefundFlag = {
   internNames: string[];
   refundedInrMinor: number;
   paidOutInrMinor: number;
+  /** The same two amounts in their own currencies, for display: the INR values above are only for ordering. */
+  refunded: Money;
+  paidOut: Money;
   payoutIds: string[];
 };
 
@@ -171,6 +178,8 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
       internNames: [...new Set(paidOuts.map((o) => input.internName(o.internId)))],
       refundedInrMinor: toInrMinor(view.refundedMinor, p.currency),
       paidOutInrMinor: paidOuts.reduce((s, o) => s + toInrMinor(o.amountMinor, o.currency), 0),
+      refunded: addMoney(NO_MONEY, view.refundedMinor, p.currency),
+      paidOut: paidOuts.reduce((m, o) => addMoney(m, o.amountMinor, o.currency), NO_MONEY),
       payoutIds: paidOuts.map((o) => o.id),
     });
   };
@@ -440,7 +449,7 @@ export function moneyTotals(receivables: MoneyRow[], payables: MoneyRow[]) {
 
 export type Receivables = ReturnType<typeof computeReceivables>;
 
-export type MoneyRowFilter = { company: string; candidate: string; college: string; status: string };
+export type MoneyRowFilter = { company: string; candidate: string; college: string; status: string; currency: "" | "INR" | "USD" };
 
 export const MONEY_STATUSES: MoneyRow["status"][] = ["received", "due", "upcoming", "unpaid", "paid", "pending"];
 
@@ -457,7 +466,8 @@ export function receivedBySource(rows: MoneyRow[]): { employerMinor: number; int
 /** Reads the report's row filters from the query (`company`, `candidate`, `college`, `status`). */
 export function moneyRowFilter(params: Record<string, string | undefined>): MoneyRowFilter {
   const status = MONEY_STATUSES.find((s) => s === params.status) ?? "";
-  return { company: (params.company ?? "").trim(), candidate: (params.candidate ?? "").trim(), college: (params.college ?? "").trim(), status };
+  const cur = (params.currency ?? "").toUpperCase();
+  return { company: (params.company ?? "").trim(), candidate: (params.candidate ?? "").trim(), college: (params.college ?? "").trim(), status, currency: cur === "INR" || cur === "USD" ? cur : "" };
 }
 
 /**
@@ -473,19 +483,20 @@ export function filterMoneyRows(rows: MoneyRow[], f: MoneyRowFilter): MoneyRow[]
       (!company || (r.companyName ?? "").toLowerCase().includes(company)) &&
       (!candidate || (r.candidateName ?? "").toLowerCase().includes(candidate)) &&
       (!college || (r.collegeName ?? "").toLowerCase() === college) &&
-      (!f.status || r.status === f.status),
+      (!f.status || r.status === f.status) &&
+      (!f.currency || String(r.currency).toUpperCase() === f.currency),
   );
 }
 
 /** Applies the row filters to a computed report and re-totals it. */
 export function narrowReceivables(data: Receivables, f: MoneyRowFilter): Receivables {
-  if (!f.company && !f.candidate && !f.college && !f.status) return data;
+  if (!f.company && !f.candidate && !f.college && !f.status && !f.currency) return data;
   const receivables = filterMoneyRows(data.receivables, f);
   const payables = filterMoneyRows(data.payables, f);
   const totals = moneyTotals(receivables, payables);
   // Refunds are company rows: a candidate, college or status filter hides them, a company filter narrows them by name.
   const company = f.company.toLowerCase();
-  const refunds = f.candidate || f.college || f.status ? [] : data.refunds.filter((r) => !company || (r.companyName ?? "").toLowerCase().includes(company));
+  const refunds = f.candidate || f.college || f.status ? [] : data.refunds.filter((r) => (!company || (r.companyName ?? "").toLowerCase().includes(company)) && (!f.currency || String(r.currency).toUpperCase() === f.currency));
   const shown = new Set(refunds.map((r) => r.orderId));
   return { receivables, payables, totals, refunds, refundFlags: data.refundFlags.filter((x) => shown.has(x.orderId)), refundTotals: refundTotalsOf(refunds, totals.receivedMinor), ...(data.waived ? { waived: data.waived } : {}) };
 }

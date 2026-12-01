@@ -21,7 +21,7 @@ function build() {
     proposals: [hire("h1", "e1", "a", INTERN, "2026-02-01"), hire("h2", "e1", "a", PPO, "2026-04-01"), hire("h3", "e2", "b", FT, "2026-03-09"), hire("h4", "e2", "c", INTERN, "2026-05-09")],
     interviews: [], employerPayments: [], internPayments: [],
     collegeOf: new Map([["a", { id: "c1", name: "JKLU" }]]),
-    billedInrMinor: new Map([["h1", 500_000]]),
+    billed: new Map([["h1", { minor: 500_000, currency: "INR" }]]),
   };
   const money = computeReceivables(
     {
@@ -43,7 +43,7 @@ test("the report workbook has a sheet for each old section, with the same rows a
   ]);
   const by = (n: string) => sheets.find((s) => s.name === n)!.rows;
   // Hired interns: header + one row per hire, PPO and college shown.
-  assert.deepEqual(by("Hired interns")[0], ["Intern", "College", "Company", "Type", "Status", "Hire date", "Amount billed (INR)"]);
+  assert.deepEqual(by("Hired interns")[0], ["Intern", "College", "Company", "Type", "Status", "Hire date", "Amount billed", "Currency"]);
   assert.equal(by("Hired interns").length, 1 + a.hiredList.length);
   assert.deepEqual(by("Hired interns").slice(1).map((r) => r[3]).sort(), ["Full-time", "Internship", "Internship", "PPO"]);
   // Top companies: internship + full-time = total in every row, and the rows add up to the hires.

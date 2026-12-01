@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 
 import { getDb, hasDb, schema } from "@/lib/db";
 import { isTestEmployer, TEST_EMPLOYER_ID } from "@/lib/admin/scope";
@@ -24,10 +24,10 @@ export async function loadSubscriptionRows(now: Date = new Date()): Promise<{ ro
   ]);
   const ids = [...new Set([...settled.map((p) => p.employerId), ...Object.keys(overrides)])];
   const employers = ids.length
-    ? await db.select({ id: schema.employers.id, name: schema.employers.companyName, companyEmail: schema.employers.companyEmail }).from(schema.employers).where(inArray(schema.employers.id, ids))
+    ? await db.select({ id: schema.employers.id, name: schema.employers.companyName, companyEmail: schema.employers.companyEmail, gstNumber: schema.employers.gstNumber, state: schema.employers.state, country: schema.employers.country, city: schema.employers.city, billingPincode: schema.employers.billingPincode }).from(schema.employers).where(inArray(schema.employers.id, ids))
     : [];
   const rows = buildSubscriptionRows({ employers, payments: settled, overrides, config, now });
   const testIds = new Set(employers.filter(isTestEmployer).map((e) => e.id));
   testIds.add(TEST_EMPLOYER_ID);
-  return { rows, enabled: config.enabled, summary: subscriptionSummary(rows, settled, now, testIds) };
+  return { rows, enabled: config.enabled, summary: subscriptionSummary(rows, settled, now, employers, testIds) };
 }

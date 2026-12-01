@@ -169,7 +169,7 @@ export async function loadAnalytics(range: { since: Date | null; until: Date | n
     internPayments: internPayments.filter(isMoneyReceived),
     collegeBatches,
     collegeOf: new Map(memberships.map((m) => [m.userId, { id: m.collegeId, name: m.name }])),
-    billedInrMinor: billedByHire(
+    billed: billedByHire(
       proposals.filter(isHire),
       employerPayments,
       feeSetting,

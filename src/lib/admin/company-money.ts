@@ -3,6 +3,7 @@ import { monthlyDues } from "../dues.ts";
 import { parseOffer } from "../offer.ts";
 import { isSettledStatus, orderRefunds, settledOrders } from "../refund-accounting.ts";
 import type { PerHireFeeSetting } from "../per-hire-fee.ts";
+import { addMoney, NO_MONEY, type Money } from "./billing/currency.ts";
 import { toInrMinor } from "./money.ts";
 import { addMonthsIso } from "./stipend-dues.ts";
 
@@ -29,6 +30,10 @@ export type CompanyMoney = {
   amountLeftInrMinor: number;
   /** Refunded to the company across its orders (a contra record; the payments above stay as recorded). */
   refundedInrMinor: number;
+  /** The same facts in their own currencies (what screens show); the INR fields above convert at the fixed rate, for ordering only. */
+  lastPayment: { minor: number; currency: string } | null;
+  amountLeft: Money;
+  refunded: Money;
 };
 
 const iso = (d: Date | string | null | undefined) => {
@@ -61,11 +66,14 @@ export function companyMoney(
     }
 
     let amountLeft = 0;
+    let leftBy: Money = NO_MONEY;
     const dueDates: string[] = [];
 
     for (const p of mine.filter((x) => x.status === "accepted" || x.status === "processing")) {
       const offer = parseOffer(p.offerDetails, p.currency);
-      amountLeft += toInrMinor(acceptedLineCharge(offer, "upfront", { feeSetting, bandScore: _scoreOf?.(p.internId) }).totalMinor, offer.currency);
+      const upfront = acceptedLineCharge(offer, "upfront", { feeSetting, bandScore: _scoreOf?.(p.internId) }).totalMinor;
+      amountLeft += toInrMinor(upfront, offer.currency);
+      leftBy = addMoney(leftBy, upfront, offer.currency);
       if (offer.startDate) dueDates.push(offer.startDate);
     }
 
@@ -75,6 +83,7 @@ export function companyMoney(
       const offer = parseOffer(p.offerDetails, p.currency);
       const instalment = acceptedLineCharge(offer, "monthly", { firstPayment: false }).totalMinor;
       amountLeft += toInrMinor(instalment * (d.months - d.monthsPaid), offer.currency);
+      leftBy = addMoney(leftBy, instalment * (d.months - d.monthsPaid), offer.currency);
       const next = d.plan === "postpaid" ? d.dueOn : addMonthsIso(offer.startDate, d.monthsPaid);
       if (next) dueDates.push(next);
     }
@@ -86,6 +95,9 @@ export function companyMoney(
       nextDueDate: dueDates[0] ?? null,
       amountLeftInrMinor: amountLeft,
       refundedInrMinor: refundedInr,
+      lastPayment: last ? { minor: last.amountMinor, currency: String(last.currency || "INR").toUpperCase() } : null,
+      amountLeft: leftBy,
+      refunded: received.reduce((m, p) => addMoney(m, orderRefunds(p).refundedMinor, p.currency), NO_MONEY),
     });
   }
   return out;

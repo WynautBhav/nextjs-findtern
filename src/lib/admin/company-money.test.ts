@@ -18,11 +18,18 @@ test("last payment, upfront charge for an accepted offer, remaining monthly inst
   // monthly: 2 later instalments × $100 → ₹20,000 (the fee was in the first)
   assert.equal(m.amountLeftInrMinor, 2_500_000 + 2_000_000);
   assert.equal(m.nextDueDate, "2026-10-15");
+  // The same facts in their own currencies: the $100 payment stays $100, the ₹25,000 and $200 left are not added.
+  assert.deepEqual(m.lastPayment, { minor: 10_000, currency: "USD" });
+  assert.deepEqual(m.amountLeft, { inr: 2_500_000, usd: 20_000 });
+  assert.deepEqual(m.refunded, { inr: 0, usd: 0 });
   assert.deepEqual(companyMoney(["e2"], proposals, payments, () => 7).get("e2"), {
     lastPaymentAt: null,
     lastPaymentInrMinor: null,
     nextDueDate: null,
     amountLeftInrMinor: 0,
     refundedInrMinor: 0,
+    lastPayment: null,
+    amountLeft: { inr: 0, usd: 0 },
+    refunded: { inr: 0, usd: 0 },
   });
 });

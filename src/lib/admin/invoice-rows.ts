@@ -1,8 +1,10 @@
-import { billingAddressProblem, type InvoiceBuyerProfile } from "../gst.ts";
+import { billingAddressProblem, type GstSplit, type InvoiceBuyerProfile } from "../gst.ts";
 import type { InvoiceLine } from "../invoice.ts";
 import type { StudentCohort } from "./billing/cohorts.ts";
+import { addGst, gstOf, NO_GST, type GstTotals } from "./gst-split.ts";
+import { promoAudit, type PromoAudit, type PromoTerms } from "./payment-audit.ts";
 import type { PaidState, PaymentChannel, PaymentKind } from "./payment-kind.ts";
-import { isMoneyReceived } from "./revenue.ts";
+import { isFullWaiverGateway, isMoneyReceived } from "./revenue.ts";
 
 /**
  * Employer orders and intern activation fees, as one row shape, plus the
@@ -23,6 +25,8 @@ export type AdminInvoiceRow = {
   invoiceLines?: InvoiceLine[];
   /** The promo note, from the same builder; `undefined` for rows that do not use it (intern fees). */
   invoicePromo?: { code: string; discountMinor: number | null } | null;
+  /** Credit used on the order, as the employer's invoice shows it. Employer rows only. */
+  invoiceCredits?: { label: string; minor: number }[];
   /** FY serial stored at payment ("021126-124", or "FT/2026-27/0001" before 2 Nov 2026); null for unpaid / legacy rows. */
   invoiceNumber?: string | null;
   orderId: string;
@@ -50,6 +54,10 @@ export type AdminInvoiceRow = {
   hiringFeeMinor?: number | null;
   paidState?: PaidState;
   promoCode?: string | null;
+  /** The code's own row (kind, value, college), for the percent and the "College code" label; null when the code no longer exists. */
+  promoTerms?: PromoTerms | null;
+  /** A college code paid this fee (raw.collegePromo). */
+  collegePromo?: boolean;
   /** Discount in minor units (0 = none recorded). */
   discountMinor?: number | null;
   /** Invoice line for the discount: the code, or legacy "Discount (10%)". */
@@ -80,6 +88,21 @@ export type AdminInvoiceRow = {
   seatsUsed?: number;
   creditMinor?: number;
 };
+
+/** The CGST / SGST / IGST of a row, on its own frozen buyer (a USD row is an export: no GST). The one split every screen and CSV reads. */
+export const gstOfRow = (r: Pick<AdminInvoiceRow, "amountMinor" | "currency" | "buyer">): GstSplit => gstOf(r.amountMinor, r.currency, r.buyer);
+
+/**
+ * The GST inside the money received over these rows, by segment: the rows the Paid tile counts (settled, not marked paid
+ * elsewhere, not a test employer, not a waiver), each on its own buyer's split. Exports add nothing.
+ */
+export function ledgerGst(rows: readonly AdminInvoiceRow[], uncounted?: ReadonlySet<string>): GstTotals {
+  return rows.reduce((t, r) => (r.flagOnly || uncounted?.has(r.id) || isFullWaiverGateway(r) || !RECEIVED_STATUSES.has(r.status) ? t : addGst(t, gstOfRow(r))), NO_GST);
+}
+
+/** The promo audit of a row: code applied, discount percent and amount, net payable (the GST on that net is `gstOfRow`). */
+export const promoAuditOfRow = (r: AdminInvoiceRow): PromoAudit =>
+  promoAudit({ code: r.promoCode ?? null, discountMinor: r.discountMinor ?? 0, amountMinor: r.amountMinor, collegePromo: r.collegePromo, terms: r.promoTerms, feeMinor: r.hiringFeeMinor ?? 0 });
 
 /** Who covered an intern's activation fee. */
 export const PAID_BY = ["self", "college", "promo", "waived"] as const;
@@ -177,6 +200,10 @@ export function displayInvoiceNumber(r: Pick<AdminInvoiceRow, "id" | "invoiceNum
   return hasTaxInvoice(r) ? `${prefix}-${r.id.slice(0, 8).toUpperCase()}` : null;
 }
 
+/** URL values of the Type filter and the PaymentKind each keeps. */
+export const KIND_KEY: Record<string, PaymentKind> = { internship: "Internship", fulltime: "Full-time", mixed: "Mixed", pro: "Pro subscription", other: "Other" };
+export const CHANNEL_KEY: Record<string, PaymentChannel> = { drive: "Drive", normal: "Normal", mixed: "Mixed" };
+
 export type InvoiceFilters = {
   q: string;
   status: string;
@@ -191,6 +218,12 @@ export type InvoiceFilters = {
   collegeRoute: string;
   /** "", or "missing": a paid rupee fee with no state or PIN to tax it on. */
   address: string;
+  /** Employer orders: "", or a key of KIND_KEY (what the payment is). */
+  type: string;
+  /** Employer orders: "", drive, normal or mixed (how its hires came). */
+  channel: string;
+  /** "", paid or pending (did the money arrive). */
+  paid: string;
   from: string;
   to: string;
 };
@@ -206,6 +239,9 @@ export function invoiceFilters(params: Record<string, string | undefined>): Invo
     paidBy: (PAID_BY as readonly string[]).includes(params.paidby ?? "") ? (params.paidby ?? "") : "",
     collegeRoute: params.collegeroute === "code" || params.collegeroute === "other" ? params.collegeroute : "",
     address: params.address === "missing" ? "missing" : "",
+    type: params.type && params.type in KIND_KEY ? params.type : "",
+    channel: params.channel && params.channel in CHANNEL_KEY ? params.channel : "",
+    paid: params.paid === "paid" || params.paid === "pending" ? params.paid : "",
     from: date(params.from),
     to: date(params.to),
   };
@@ -253,6 +289,9 @@ export function filterInvoiceRows(rows: AdminInvoiceRow[], f: InvoiceFilters, in
     if (f.paidBy && r.paidBy !== f.paidBy) return false;
     if (f.collegeRoute && (r.paidBy !== "college" || (r.collegeRoute ?? "other") !== f.collegeRoute)) return false;
     if (f.address === "missing" && !addressMissing(r)) return false;
+    if (f.type && r.kind !== KIND_KEY[f.type]) return false;
+    if (f.channel && r.channel !== CHANNEL_KEY[f.channel]) return false;
+    if (f.paid && (r.paidState ?? (RECEIVED_STATUSES.has(r.status) ? "Paid" : "Pending")) !== (f.paid === "paid" ? "Paid" : "Pending")) return false;
     return inDateRange(r.paidAt ?? r.createdAt, f.from, f.to);
   });
 }

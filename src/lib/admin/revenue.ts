@@ -3,6 +3,7 @@ import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { shortDate } from "../format.ts";
 import { WAIVER_GATEWAY } from "../full-waiver.ts";
 import { isSettledStatus } from "../refund-accounting.ts";
+import { addMoney, NO_MONEY, type Money } from "./billing/currency.ts";
 import { toInrMinor } from "./money.ts";
 
 /**
@@ -231,20 +232,20 @@ export type LedgerRow = {
 export const isPaid = (r: Pick<LedgerRow, "status">) => r.status === PAID_STATUS;
 
 /**
- * Collected, discounts and not-collected over invoice-style rows (Orders,
- * Intern invoices). `uncounted` are row ids that are listed but are not
- * customers' money (test employers).
+ * Collected, discounts and not-collected over invoice-style rows (Orders, Intern invoices, Employer invoices). Each
+ * figure is a `Money`: rupees and dollars side by side, never one blended number (owner, 1 Dec 2026). `uncounted` are
+ * row ids that are listed but are not customers' money (test employers).
  */
 export function ledgerTotals(rows: LedgerRow[], uncounted?: ReadonlySet<string>) {
-  let waivedMinor = 0;
+  let waived = NO_MONEY;
   let waivedCount = 0;
-  let collectedMinor = 0;
+  let collected = NO_MONEY;
   let collectedCount = 0;
-  let discountMinor = 0;
-  let notCollectedMinor = 0;
+  let discount = NO_MONEY;
+  let notCollected = NO_MONEY;
   let notCollectedCount = 0;
   let markedPaidCount = 0;
-  let refundedMinor = 0;
+  let refunded = NO_MONEY;
   for (const r of rows) {
     if (r.flagOnly) {
       markedPaidCount += 1;
@@ -254,7 +255,7 @@ export function ledgerTotals(rows: LedgerRow[], uncounted?: ReadonlySet<string>)
     // A full-waiver order is complimentary: not collected, not a paid order, not in the discount total; shown as its own figure.
     if (isFullWaiverGateway(r)) {
       if (isSettledStatus(r.status)) {
-        waivedMinor += toInrMinor(r.waivedMinor ?? 0, r.currency);
+        waived = addMoney(waived, r.waivedMinor ?? 0, r.currency);
         waivedCount += 1;
       }
       continue;
@@ -262,17 +263,18 @@ export function ledgerTotals(rows: LedgerRow[], uncounted?: ReadonlySet<string>)
     // Received money: paid, and the two refund labels (the order was paid first): the set Transactions counts.
     if (isSettledStatus(r.status)) {
       const revenue = Math.max(0, r.amountMinor - (r.passThroughMinor ?? 0));
-      collectedMinor += toInrMinor(revenue, r.currency);
-      discountMinor += toInrMinor(r.discountMinor ?? 0, r.currency);
+      collected = addMoney(collected, revenue, r.currency);
+      discount = addMoney(discount, r.discountMinor ?? 0, r.currency);
       collectedCount += 1;
-      refundedMinor += Math.min(toInrMinor(r.refundedMinor ?? 0, r.currency), toInrMinor(revenue, r.currency));
+      refunded = addMoney(refunded, Math.min(r.refundedMinor ?? 0, revenue), r.currency);
     } else {
-      notCollectedMinor += toInrMinor(r.amountMinor, r.currency);
+      notCollected = addMoney(notCollected, r.amountMinor, r.currency);
       notCollectedCount += 1;
     }
   }
-  // collectedMinor stays gross (what was received); refunds are a separate figure and net is their difference.
-  return { collectedMinor, collectedCount, discountMinor, notCollectedMinor, notCollectedCount, markedPaidCount, refundedMinor, netCollectedMinor: collectedMinor - refundedMinor, ...(waivedCount > 0 ? { waivedMinor, waivedCount } : {}) };
+  // `collected` stays gross (what was received); refunds are a separate figure and net is their difference, per currency.
+  const netCollected: Money = { inr: collected.inr - refunded.inr, usd: collected.usd - refunded.usd };
+  return { collected, collectedCount, discount, notCollected, notCollectedCount, markedPaidCount, refunded, netCollected, ...(waivedCount > 0 ? { waived, waivedCount } : {}) };
 }
 
 /** Net position: money received less money paid out and still owed to interns. */

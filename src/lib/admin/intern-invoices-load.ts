@@ -3,6 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import type { AdminInvoiceRow } from "@/lib/admin/invoice-rows";
 import { discountLabel, paymentPromo } from "@/lib/admin/payment-promo";
+import { loadPromoTerms } from "@/lib/admin/payment-audit-load";
 import { internInvoiceRow } from "@/lib/intern-invoice";
 import { legacyFeeFlagSql } from "@/lib/fee-paid-sql";
 
@@ -85,7 +86,8 @@ export async function loadInternInvoices(): Promise<AdminInvoiceRow[]> {
     });
 
   const rows: AdminInvoiceRow[] = rawInvoices.map(internInvoiceRow);
-
-  return [...rows, ...flagRows];
+  // Each code's own row: its percent, and whether it is a college's.
+  const terms = await loadPromoTerms([...rows, ...flagRows].map((r) => r.promoCode));
+  return [...rows, ...flagRows].map((r) => ({ ...r, promoTerms: r.promoCode ? (terms.get(r.promoCode.toLowerCase()) ?? null) : null }));
 }
 

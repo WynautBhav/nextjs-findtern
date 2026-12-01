@@ -3,6 +3,7 @@ import type { PerHireFeeSetting } from "../per-hire-fee.ts";
 import { shortDate } from "../format.ts";
 import { parseOffer } from "../offer.ts";
 import { attentionTotal } from "./dashboard.ts";
+import { addMoney, NO_MONEY, type Money } from "./billing/currency.ts";
 import { toInrMinor } from "./money.ts";
 import { istDayKey } from "./revenue.ts";
 import type { MoneyStuck, QueueGroup, QueueKey, QueueRecord } from "./dashboard-queues.types.ts";
@@ -83,13 +84,19 @@ export function isoOrNull(d: Date | null | undefined): string | null {
  * rate. Null when the offer carries no price (an unparseable or empty
  * `offerDetails`), never 0.
  */
-export function offerAmountMinorInr(offerDetails: unknown, currency?: string | null, feeSetting?: PerHireFeeSetting): number | null {
+export function offerAmount(offerDetails: unknown, currency?: string | null, feeSetting?: PerHireFeeSetting): { minor: number; currency: string } | null {
   if (!offerDetails || typeof offerDetails !== "object" || Array.isArray(offerDetails)) return null;
   const offer = parseOffer(offerDetails, currency);
   const priced = offer.fullTime ? (offer.fullTime.annualCtcMinor ?? 0) > 0 : (offer.totalMinor ?? 0) > 0 || (offer.monthlyMinor ?? 0) > 0;
   if (!priced) return null;
   const total = lineCharge(offer, 0, "upfront", { feeSetting }).totalMinor;
-  return total > 0 ? Math.round(toInrMinor(total, offer.currency)) : null;
+  return total > 0 ? { minor: Math.round(total), currency: String(offer.currency).toUpperCase() } : null;
+}
+
+/** The same charge converted to INR minor units, for ORDERING rows only (never shown as a total). */
+export function offerAmountMinorInr(offerDetails: unknown, currency?: string | null, feeSetting?: PerHireFeeSetting): number | null {
+  const a = offerAmount(offerDetails, currency, feeSetting);
+  return a ? Math.round(toInrMinor(a.minor, a.currency)) : null;
 }
 
 /** Most overdue first (unknown last), then the larger amount, then id so the order is stable. */
@@ -120,11 +127,11 @@ export function topRecords<T>(rows: T[], compare: (a: T, b: T) => number, cap = 
   return [...rows].sort(compare).slice(0, cap);
 }
 
-/** Owed by employers: sums the priced offers; unparseable ones are counted but add nothing. */
-export function totalOwed(offers: { amountMinorInr: number | null }[]): Pick<MoneyStuck, "owedByEmployersMinor" | "employerOfferCount"> {
-  let owed = 0;
-  for (const o of offers) if (o.amountMinorInr != null && Number.isFinite(o.amountMinorInr)) owed += Math.max(0, o.amountMinorInr);
-  return { owedByEmployersMinor: owed, employerOfferCount: offers.length };
+/** Owed by employers, rupees and dollars apart: sums the priced offers; unparseable ones are counted but add nothing. */
+export function totalOwed(offers: { amountMinorInr: number | null; amount?: { minor: number; currency: string } | null }[]): Pick<MoneyStuck, "owedByEmployers" | "employerOfferCount"> {
+  let owed: Money = NO_MONEY;
+  for (const o of offers) if (o.amount && Number.isFinite(o.amount.minor)) owed = addMoney(owed, Math.max(0, o.amount.minor), o.amount.currency);
+  return { owedByEmployers: owed, employerOfferCount: offers.length };
 }
 
 /** Records grouped by queue (every queue present), each id prefixed with its queue so it is unique across groups. */

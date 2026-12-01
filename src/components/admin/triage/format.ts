@@ -5,10 +5,14 @@
  */
 
 import { formatMoney, shortDateTime } from "../../../lib/format.ts";
+import { formatMoneyTotal, type Money } from "../../../lib/admin/billing/currency.ts";
 import type { MoneyStuck, QueueKey } from "@/lib/admin/dashboard-queues.types";
 
 /** Whole rupees from paise; a real zero prints "₹0". */
 export const rupees = (minor: number) => formatMoney(Math.round(minor), "INR", { decimals: 0, zeroLabel: false });
+
+/** Rupees and dollars side by side ("₹10,000 + $450"), whole units; never one summed figure. */
+export const moneyPair = (m: Money) => formatMoneyTotal({ inr: Math.round(m.inr), usd: Math.round(m.usd) }, "split");
 
 export const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
@@ -52,15 +56,15 @@ export function findingSentence(money: MoneyStuck, total: number, fresh: number)
   const payouts = money.payoutCount;
   if (offers > 0) {
     parts.push(
-      money.owedByEmployersMinor > 0
-        ? `${rupees(money.owedByEmployersMinor)} is waiting on employers across ${offers} accepted ${plural(offers, "offer", "offers")}`
+      money.owedByEmployers.inr > 0 || money.owedByEmployers.usd > 0
+        ? `${moneyPair(money.owedByEmployers)} is waiting on employers across ${offers} accepted ${plural(offers, "offer", "offers")}`
         : `${offers} accepted ${plural(offers, "offer is", "offers are")} waiting on employers`,
     );
   }
   if (payouts > 0) {
     parts.push(
-      money.dueToInternsMinor > 0
-        ? `${rupees(money.dueToInternsMinor)} is due to interns across ${payouts} stipend ${plural(payouts, "payout", "payouts")}`
+      money.dueToInterns.inr > 0 || money.dueToInterns.usd > 0
+        ? `${moneyPair(money.dueToInterns)} is due to interns across ${payouts} stipend ${plural(payouts, "payout", "payouts")}`
         : `${payouts} stipend ${plural(payouts, "payout is", "payouts are")} due to interns`,
     );
   }
@@ -121,7 +125,7 @@ const DEADLINE_QUEUES: ReadonlySet<QueueKey> = new Set<QueueKey>(["payouts", "no
  * payout's due date, an interview slot and a subscription's end date are deadlines; the rest say how long they have waited.
  */
 export function rowFigures(
-  r: { queue: QueueKey; amountMinorInr: number | null; ageDays: number | null; when: string | null },
+  r: { queue: QueueKey; amountMinorInr: number | null; amount?: { minor: number; currency: string } | null; ageDays: number | null; when: string | null },
   nowMs: number,
 ): { main: string | null; sub: string | null } {
   const deadline = DEADLINE_QUEUES.has(r.queue);
@@ -134,6 +138,8 @@ export function rowFigures(
         : ageLabel(r.ageDays)
     : null;
   const age = deadline ? ageLabel(r.ageDays) : waited;
+  // The amount in its own currency when the row has one; the converted figure only orders rows.
+  if (r.amount) return { main: formatMoney(Math.round(r.amount.minor), r.amount.currency, { decimals: 0, zeroLabel: false }), sub: distance ?? age };
   if (r.amountMinorInr != null) return { main: rupees(r.amountMinorInr), sub: distance ?? age };
   return { main: distance ?? age, sub: r.when && distance ? slotLabel(r.when) : r.when && !deadline ? slotLabel(r.when) : null };
 }

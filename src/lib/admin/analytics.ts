@@ -1,5 +1,6 @@
 import { isSettledStatus } from "../refund-accounting.ts";
 import { parseOffer } from "../offer.ts";
+import { addMoney, NO_MONEY, type Money } from "./billing/currency.ts";
 import { toInrMinor } from "./money.ts";
 import { istDayKey, revenueMinorOf } from "./revenue.ts";
 import { shortDateTime } from "../format.ts";
@@ -14,7 +15,7 @@ import { effectiveProposalStatus } from "../proposal-expiry.ts";
  * and the page and the JSON export cannot disagree.
  *
  * Differences from legacy, on purpose:
- *  - money is summed in INR (USD converted at the business rate), never
+ *  - money is summed per currency (rupees and dollars apart, never converted), never
  *    rupees and dollars added raw;
  *  - "hired" uses `hiredAt` (the moment the employer paid) instead of
  *    re-deriving it from order notes;
@@ -51,8 +52,8 @@ export type AnalyticsInput = {
   citiesTotal?: number;
   /** The college each intern belongs to now (an active college membership); an intern with none is not in the map. */
   collegeOf?: Map<string, { id: string; name: string }>;
-  /** What the employer was billed for each hire, in INR minor, by proposal id (companyLedger); a hire with none recorded is not in the map. */
-  billedInrMinor?: Map<string, number>;
+  /** What the employer was billed for each hire, in the hire's own currency, by proposal id (companyLedger); a hire with none recorded is not in the map. */
+  billed?: Map<string, { minor: number; currency: string }>;
 };
 
 /** How a hire is shown: an internship, a full-time job, or a full-time job that followed an internship (PPO). */
@@ -103,12 +104,12 @@ export function computeAnalytics(input: AnalyticsInput) {
   const companies = employersIn.length;
   const fullTimeProposals = proposalsIn.filter(isFullTime).length;
 
-  const sumInr = (rows: AnalyticsInput["employerPayments"]) =>
+  const sumMoney = (rows: AnalyticsInput["employerPayments"]): Money =>
     // Gross, like Collected (receivables-load paidReceipts): a refunded or partly refunded order was money received.
-    rows.filter((r) => isSettledStatus(r.status) && inRange(r.paidAt ?? r.createdAt)).reduce((s, r) => s + toInrMinor(revenueMinorOf(r), r.currency), 0);
-  const revenueEmployersMinor = sumInr(input.employerPayments);
-  const revenueInternsMinor = sumInr(input.internPayments);
-  const revenueCollegesMinor = sumInr((input.collegeBatches ?? []).map((b) => ({ ...b, currency: "INR" })));
+    rows.filter((r) => isSettledStatus(r.status) && inRange(r.paidAt ?? r.createdAt)).reduce((m, r) => addMoney(m, revenueMinorOf(r), r.currency), NO_MONEY);
+  const revenueEmployers = sumMoney(input.employerPayments);
+  const revenueInterns = sumMoney(input.internPayments);
+  const revenueColleges = sumMoney((input.collegeBatches ?? []).map((b) => ({ ...b, currency: "INR" })));
 
   const hireDays = hiresIn
     .map((p) => (p.createdAt && p.hiredAt ? (new Date(p.hiredAt).getTime() - new Date(p.createdAt).getTime()) / 86_400_000 : null))
@@ -158,10 +159,10 @@ export function computeAnalytics(input: AnalyticsInput) {
     internshipHires: hiresIn.length - hiresIn.filter(isFullTime).length,
     fullTimeHires: hiresIn.filter(isFullTime).length,
     ppoHires: hiresIn.filter((p) => hireTypeOf(p.offerDetails, p.currency) === "ppo").length,
-    revenueMinor: revenueEmployersMinor + revenueInternsMinor + revenueCollegesMinor,
-    revenueEmployersMinor,
-    revenueInternsMinor,
-    revenueCollegesMinor,
+    revenue: { inr: revenueEmployers.inr + revenueInterns.inr + revenueColleges.inr, usd: revenueEmployers.usd + revenueInterns.usd + revenueColleges.usd },
+    revenueEmployers,
+    revenueInterns,
+    revenueColleges,
   };
 
   const rates = {
@@ -310,7 +311,7 @@ export function computeAnalytics(input: AnalyticsInput) {
       hiredAt: p.hiredAt ? new Date(p.hiredAt).toISOString() : null,
       type: hireTypeOf(p.offerDetails, p.currency),
       status: p.status.trim().toLowerCase() === "completed" ? ("completed" as const) : ("hired" as const),
-      billedInrMinor: input.billedInrMinor?.get(p.id) ?? null,
+      billed: input.billed?.get(p.id) ?? null,
     }))
     .sort((a, b) => String(b.hiredAt).localeCompare(String(a.hiredAt)));
 
