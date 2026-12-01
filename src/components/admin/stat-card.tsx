@@ -62,6 +62,9 @@ export function StatCard({
   fit?: boolean;
 }) {
   const valueClass = statValueClass(fit, featured);
+  // A rupee + dollar figure (formatMoneyTotal "split": "₹4,25,747 + $370") keeps the rupee figure large and the dollar part
+  // smaller beside or under it, so a long pair never runs out of the tile. The two are never summed.
+  const pair = typeof value === "string" && /^[^+]+ \+ [−-]?\$[\d,.]+$/.test(value) ? (value.split(" + ") as [string, string]) : null;
   const deltaClass = featured ? "text-[color:var(--admin-tile-ink)]" : deltaTone(delta);
 
   return (
@@ -91,6 +94,11 @@ export function StatCard({
       <div className={cn("mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1", fit && "[container-type:inline-size]")}>
         {animate && typeof value === "number" ? (
           <Count value={value} className={valueClass} />
+        ) : pair ? (
+          <>
+            <span className={valueClass}>{pair[0]}</span>
+            <span className={cn("nums text-lg font-semibold leading-none", featured ? "text-[color:var(--admin-tile-ink)]" : "text-foreground")}>+ {pair[1]}</span>
+          </>
         ) : (
           <span className={valueClass}>{value}</span>
         )}

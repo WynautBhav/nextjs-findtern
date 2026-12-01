@@ -27,7 +27,7 @@ export function EmployerRefundsView({ rows, byCompany, totals }: { rows: Employe
           <AdminEmpty title="No employer refunds" body="Refunds recorded on employer orders appear here." />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[36rem] text-left text-sm">
+            <table className="w-full text-left text-sm">
               <caption className="sr-only">Employer refunds by company</caption>
               <thead className="text-xs text-text-subtle">
                 <tr>
@@ -59,8 +59,27 @@ export function EmployerRefundsView({ rows, byCompany, totals }: { rows: Employe
       {rows.length > 0 ? (
         <Panel>
           <PanelHeader title="Every refund" description="Newest first. Manual refunds carry the bank reference and the reason." />
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[52rem] text-left text-sm">
+          {/* Phone: one card per refund with every fact the table has. */}
+          <ul className="divide-y divide-ink-200 lg:hidden">
+            {rows.map((r) => (
+              <li key={`${r.orderRowId}:${r.refundId}`} className="space-y-1 p-4 text-sm">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="font-medium text-ink-900">{r.companyName}</span>
+                  <span className="nums font-semibold text-ink-900">{formatMoney(r.amountMinor, r.currency, { zeroLabel: false })}</span>
+                </div>
+                <p className="text-text-subtle">
+                  {r.at ? formatDate(r.at) : "-"} · {r.source === "manual" ? "Bank transfer" : "Razorpay"}
+                  {r.reference ? ` · ${r.reference}` : ""}
+                </p>
+                <p className="nums truncate text-xs text-text-subtle" title={r.orderId}>
+                  {r.orderId}
+                </p>
+                {r.reason ? <p className="[overflow-wrap:anywhere]">{r.reason}</p> : null}
+              </li>
+            ))}
+          </ul>
+          <div className="hidden overflow-x-auto lg:block">
+            <table className="w-full text-left text-sm">
               <caption className="sr-only">Every employer refund</caption>
               <thead className="text-xs text-text-subtle">
                 <tr>

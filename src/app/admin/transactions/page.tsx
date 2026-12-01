@@ -299,7 +299,7 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
       }
       columns={[
         { header: <><span className="sr-only">Row number</span><span aria-hidden>#</span></>, cell: (_row, index) => <span className="nums text-text-subtle">{rowNumber(index, req.offset)}</span> },
-        { header: "Transaction ID", cell: (row) => <span title={row.txId} className="nums block max-w-[7.5rem] truncate text-[0.8125rem] text-text-subtle max-lg:max-w-none">{row.txId}</span> },
+        { header: "Transaction ID", cell: (row) => <span title={row.txId} className="nums block max-w-[6.5rem] truncate text-[0.8125rem] text-text-subtle max-lg:max-w-none">{row.txId}</span> },
         {
           header: "Date & Time",
           cell: (row) => (
@@ -326,11 +326,11 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
             const href = companyHref(row);
             if (!row.company) return <span className="text-text-subtle">-</span>;
             return href ? (
-              <Link href={href} className="block max-w-[9rem] truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:max-w-none">
+              <Link href={href} className="block max-w-[8rem] truncate rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-lg:max-w-none">
                 {row.company}
               </Link>
             ) : (
-              <span className="block max-w-[9rem] truncate max-lg:max-w-none">{row.company}</span>
+              <span className="block max-w-[8rem] truncate max-lg:max-w-none">{row.company}</span>
             );
           },
         },
@@ -345,24 +345,16 @@ async function LedgerTable({ view, params }: { view: TxView; params: Record<stri
               </span>
               {row.refundedMinor > 0 ? <span className="nums block text-xs font-normal text-text-subtle">refunded {money(row.refundedMinor, row.currency)}</span> : null}
               {row.source === "payout" ? <span className={row.detail === "completion_bonus" ? "block text-xs font-semibold text-foreground" : "block text-xs font-normal text-text-subtle"}>{payoutKindLabel(row.detail)}</span> : null}
+              {/* GST rides under the amount (old column order kept); the CGST / SGST / IGST split is in View details. */}
+              {row.gst ? (
+                <span className="nums block text-xs font-normal text-text-subtle" title={gstLine(row.gst, (m) => money(m, row.currency))}>
+                  {row.gst.mode === "export" ? "Export, no GST" : `${row.gst.mode === "intra" ? "CGST + SGST" : "IGST"} ${money(gstTaxMinor(row.gst), row.currency)}`}
+                </span>
+              ) : null}
               {/* The promo audit rides under the amount: code, percent off and the discount (the amount is the net payable). */}
-              {row.audit?.codeLabel ? <span className="nums block max-w-[10rem] text-xs font-normal text-text-subtle" title={promoAuditLine(row.audit, (m) => money(m, row.currency))}>{row.audit.codeLabel}{row.audit.recorded ? ` · ${row.audit.discountPercent != null ? `${row.audit.discountPercent}% · ` : ""}−${money(row.audit.discountMinor, row.currency)}` : " · not recorded"}</span> : null}
+              {row.audit?.codeLabel ? <span className="nums block max-w-[8.5rem] text-xs font-normal text-text-subtle" title={promoAuditLine(row.audit, (m) => money(m, row.currency))}>{row.audit.codeLabel}{row.audit.recorded ? ` · ${row.audit.discountPercent != null ? `${row.audit.discountPercent}% · ` : ""}−${money(row.audit.discountMinor, row.currency)}` : " · not recorded"}</span> : null}
             </>
           ),
-        },
-        {
-          header: "GST",
-          numeric: true,
-          cell: (row) => {
-            if (!row.gst) return <span className="text-text-subtle">-</span>;
-            if (row.gst.mode === "export") return <span className="text-xs font-normal text-text-subtle">Export</span>;
-            return (
-              <div className="ml-auto max-w-[8.5rem] font-normal">
-                <span className="block">{money(gstTaxMinor(row.gst), row.currency)}</span>
-                <span className="block text-xs text-text-subtle">{gstLine(row.gst, (m) => money(m, row.currency))}</span>
-              </div>
-            );
-          },
         },
         {
           header: "Status",

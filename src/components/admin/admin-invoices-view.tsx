@@ -107,8 +107,8 @@ export function AdminInvoicesView({
       const n = displayInvoiceNumber(r, k.invoicePrefix);
       return (
         <div className="min-w-0">
-          <span className="nums block max-w-36 truncate text-[0.8125rem]" title={r.orderId}>{r.orderId}</span>
-          {n ? <span className="nums block max-w-36 truncate text-xs text-text-subtle">{n}</span> : null}
+          <span className="nums block max-w-28 truncate text-[0.8125rem]" title={r.orderId}>{r.orderId}</span>
+          {n ? <span className="nums block max-w-28 truncate text-xs text-text-subtle">{n}</span> : null}
         </div>
       );
     },
@@ -169,18 +169,18 @@ export function AdminInvoicesView({
     ),
   };
   // GST on the discounted net, split the way it was charged: CGST + SGST for a Rajasthan buyer, IGST elsewhere, Export for a dollar buyer.
+  // GST on the discounted net, as the old tabs showed it, with how it was charged under it (full split in the tooltip and Details).
   const gstCol = (header: string): Column<AdminInvoiceRow> => ({
     header,
     align: "right",
     cell: (r) => {
       if (r.amountMinor <= 0) return none;
       const g = gstOfRow(r);
-      return g.mode === "export" ? (
-        <span className="text-xs text-text-subtle">Export</span>
-      ) : (
-        <div className="ml-auto max-w-36">
-          <p className="nums whitespace-nowrap">{money(gstTaxMinor(g), r.currency)}</p>
-          <p className="nums text-xs text-text-subtle">{gstLine(g, rupees)}</p>
+      if (g.mode === "export") return <span className="text-xs text-text-subtle">Export</span>;
+      return (
+        <div className="whitespace-nowrap" title={gstLine(g, (m) => money(m, r.currency))}>
+          <p className="nums">{money(gstTaxMinor(g), r.currency)}</p>
+          <p className="text-xs text-text-subtle">{g.mode === "intra" ? "CGST + SGST" : "IGST"}</p>
         </div>
       );
     },
@@ -196,7 +196,7 @@ export function AdminInvoicesView({
       const a = promoAuditOfRow(r);
       if (!a.codeLabel) return none;
       return (
-        <div className="max-w-36">
+        <div className="max-w-32">
           <span className="block truncate text-text-subtle" title={a.codeLabel}>{a.codeLabel}</span>
           <span className="nums block text-xs text-text-subtle">{a.recorded ? (a.discountPercent != null ? `${a.discountPercent}% off` : "discount") : "not recorded"}</span>
         </div>
@@ -243,7 +243,7 @@ export function AdminInvoicesView({
         partyCol(college ? "College" : "Employer"),
         whatCol(college ? "Students" : "Intern"),
         amountCol,
-        gstCol("GST"),
+        gstCol("GST 18%"),
         statusCol,
         { header: "Order date", sort: "date", cell: (r) => dateCell(r.createdAt) },
         { header: "Paid date", cell: (r) => dateCell(r.paidAt) },
@@ -255,7 +255,7 @@ export function AdminInvoicesView({
           partyCol("Intern name"),
           emailCol,
           amountCol,
-          gstCol("GST"),
+          gstCol("GST (18%)"),
           discountCol,
           promoCol,
           collegeCol,
@@ -270,7 +270,7 @@ export function AdminInvoicesView({
           emailCol,
           whatCol(college ? "Students" : "Intern"),
           amountCol,
-          gstCol("GST"),
+          gstCol("GST (18%)"),
           ...(college ? [] : [discountCol, promoCol]),
           statusCol,
           { header: "Date", sort: "date", cell: (r) => dateCell(r.paidAt ?? r.createdAt) },
@@ -458,3 +458,4 @@ function PromoLine({ row, money }: { row: AdminInvoiceRow; money: (minor: number
     </p>
   );
 }
+
