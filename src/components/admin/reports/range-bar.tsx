@@ -11,10 +11,13 @@ const VIEWS = [
   { value: "week", label: "This week" },
   { value: "month", label: "This month" },
 ] as const;
+/** The old report's presets, from Last 7 days to Last 18 months. */
 const PRESETS = [
-  { value: "30d", label: "30 days" },
-  { value: "90d", label: "3 months" },
-  { value: "365d", label: "Last 12 months" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "90d", label: "Last 3 months" },
+  { value: "180d", label: "Last 6 months" },
+  { value: "540d", label: "Last 18 months" },
 ] as const;
 
 const PILL = "apple-spring inline-flex h-9 shrink-0 items-center whitespace-nowrap rounded-full px-3.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11";

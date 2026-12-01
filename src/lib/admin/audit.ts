@@ -23,6 +23,7 @@ export const AUDIT_ACTIONS = {
   "export.payouts": "Exported payouts or employer dues",
   "export.payments": "Exported employer payments (orders and invoices)",
   "export.hired": "Exported hired candidates",
+  "export.report": "Exported the Reports workbook",
   "payout.resend_email": "Resent a payout email",
   "payout.mark_paid": "Marked a payout paid",
   "pricing.update": "Edited pricing",

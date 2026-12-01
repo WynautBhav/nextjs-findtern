@@ -9,12 +9,17 @@ import MoneyInOut from "./money-in-out";
 import Trend from "./trend";
 
 /**
- * Finance tab. The glance and the cycle share one cached load (React `cache`, one set of queries per request),
- * the trend and the Money in/out report each load on their own; every section streams behind its own Suspense.
+ * Transactions tab, in the old report's order: Receivables, then Payables (inside Money in and out, with their filters).
+ * After those, what only this app has: received by source, the cash flow, refunds, then the finance glance, the cycle
+ * and the money trend. The glance and the cycle share one cached load (React `cache`); every section streams behind
+ * its own Suspense boundary.
  */
-export default function FinanceTab(props: TabProps) {
+export default function TransactionsTab(props: TabProps) {
   return (
     <>
+      <Suspense fallback={<SectionSkeleton label="Loading money in and out" height="h-96" />}>
+        <MoneyInOut {...props} />
+      </Suspense>
       <Suspense fallback={<SectionSkeleton label="Loading finance figures" strip />}>
         <Glance {...props} />
       </Suspense>
@@ -23,9 +28,6 @@ export default function FinanceTab(props: TabProps) {
       </Suspense>
       <Suspense fallback={<SectionSkeleton label="Loading the money trend" />}>
         <Trend {...props} />
-      </Suspense>
-      <Suspense fallback={<SectionSkeleton label="Loading money in and out" height="h-96" />}>
-        <MoneyInOut {...props} />
       </Suspense>
     </>
   );

@@ -41,6 +41,7 @@ export async function GET(req: Request) {
     { header: "Description", value: (r) => r.description },
     { header: "Company", value: (r) => r.companyName ?? "" },
     { header: "Candidate", value: (r) => r.candidateName ?? "" },
+    { header: "College", value: (r) => r.collegeName ?? "" },
     { header: "Amount", value: (r) => (r.amountMinor / 100).toFixed(2) },
     { header: "Currency", value: (r) => r.currency },
     { header: "Amount (INR)", value: (r) => (r.inrMinor / 100).toFixed(2) },

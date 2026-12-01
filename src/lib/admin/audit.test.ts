@@ -85,6 +85,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "export.users": { rows: 30, filters: { role: "intern" } },
   "export.payouts": { view: "dues", rows: 5, filters: { status: "pending" } },
   "export.hired": { rows: 7, filters: { month: "2026-10" } },
+  "export.report": { sheets: 12, rows: 340, filters: { tab: "overview", period: "30d" } },
   "payout.resend_email": { payoutId: "p-1" },
   "payout.mark_paid": { internId: "i-1", amountMinor: 300000, referenceId: "412345678901" },
   "refund.create": { created: 3, review: 1 },

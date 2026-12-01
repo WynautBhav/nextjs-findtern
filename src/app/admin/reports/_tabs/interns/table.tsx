@@ -39,7 +39,7 @@ export default async function InternTable({ params }: TabProps) {
         action={<ExportLink href={csv} label="Export the filtered interns as CSV" />}
       />
       <div className="flex flex-wrap items-center gap-2 border-b border-[color:var(--admin-rule)] px-[var(--admin-pad-panel)] py-3.5">
-        <SearchForm params={params} name="iq" label="Search interns" placeholder="Name, email, city, college, skill" drop={["ipage"]}>
+        <SearchForm params={params} name="iq" label="Search interns" placeholder="Name, email, city, college, skill" drop={["ipage", "istatus", "iband"]}>
           <SelectField name="istatus" label="Status" value={f.status} options={STATUS_OPTIONS} />
           <SelectField name="iband" label="Score band" value={f.band} options={[{ value: "", label: "Any band" }, ...BANDS.map((b) => ({ value: b, label: bandLabel(b) }))]} />
         </SearchForm>

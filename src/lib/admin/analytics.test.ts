@@ -88,9 +88,9 @@ test("employer behaviour ratios, company status and hire filters (ADM-15, ADM-16
     ],
   );
 
-  assert.deepEqual(filterHires(a.hiredList, { kind: "full-time", from: "", to: "", q: "" }).map((h) => h.companyName), ["Offers only"]);
-  assert.deepEqual(filterHires(a.hiredList, { kind: "", from: "2026-03-01", to: "2026-03-31", q: "" }).map((h) => h.companyName), ["Acme"]);
-  assert.equal(filterHires(a.hiredList, { kind: "", from: "", to: "", q: "acme" }).length, 1);
+  assert.deepEqual(filterHires(a.hiredList, { type: "full-time", from: "", to: "", q: "", college: "" }).map((h) => h.companyName), ["Offers only"]);
+  assert.deepEqual(filterHires(a.hiredList, { type: "", from: "2026-03-01", to: "2026-03-31", q: "", college: "" }).map((h) => h.companyName), ["Acme"]);
+  assert.equal(filterHires(a.hiredList, { type: "", from: "", to: "", q: "acme", college: "" }).length, 1);
 });
 
 test("application status buckets follow legacy's seven groups, all time, largest first", () => {
@@ -296,4 +296,86 @@ test("revenue counts a refunded or partly refunded order gross, as Collected doe
     internPayments: [],
   };
   assert.equal(computeAnalytics(input).totals.revenueMinor, 170_000);
+});
+
+// Hire types and the Top Companies split (Reports > Companies, Interns > Hired interns).
+const FT = { fullTimeOffer: { ctc: 600000 } };
+const PPO = { fullTimeOffer: { ctc: 600000, baseProposalId: "x-intern" } };
+const INTERN = { monthlyAmount: 10000, duration: "1m" };
+function hireInput(extra: Partial<AnalyticsInput> = {}): AnalyticsInput {
+  const hire = (id: string, employerId: string, internId: string, offerDetails: unknown, hiredAt: string, status = "hired") => ({
+    id, employerId, internId, projectId: "p1", status, offerDetails, currency: "INR" as const, createdAt: d("2026-01-10"), hiredAt: d(hiredAt),
+  });
+  return {
+    since: d("2026-01-01"),
+    until: d("2026-07-01"),
+    interns: ["a", "b", "c", "d", "e"].map((id) => ({ id, firstName: id.toUpperCase(), lastName: "Kumar", createdAt: d("2026-01-02") })),
+    onboarding: [],
+    employers: [
+      { id: "e1", companyName: "Acme", createdAt: d("2025-01-02") },
+      { id: "e2", companyName: "Beta", createdAt: d("2025-01-02") },
+      { id: "e3", companyName: "Gamma", createdAt: d("2026-02-02") },
+    ],
+    projects: [{ id: "p1", employerId: "e1", status: "active", skills: [], city: null, state: null, createdAt: d("2026-01-03") }],
+    proposals: [
+      hire("h1", "e1", "a", INTERN, "2026-02-01"),
+      hire("h2", "e1", "b", INTERN, "2026-02-05", "completed"),
+      hire("h3", "e1", "c", FT, "2026-03-01"),
+      hire("h4", "e1", "a", PPO, "2026-04-01"), // a: intern first, then a PPO
+      hire("h5", "e2", "d", FT, "2026-03-09"),
+      hire("h6", "e2", "e", INTERN, "2026-05-09"),
+      { id: "s1", employerId: "e2", internId: "c", projectId: "p1", status: "accepted", offerDetails: FT, currency: "INR", createdAt: d("2026-02-02"), hiredAt: null }, // not a hire
+    ],
+    interviews: [],
+    employerPayments: [],
+    internPayments: [],
+    ...extra,
+  };
+}
+
+test("hire types: internship, full-time and PPO; internship + full-time add up to total hires (PPO counts as full-time)", () => {
+  const a = computeAnalytics(hireInput());
+  assert.deepEqual(a.hiredList.map((h) => [h.proposalId, h.type]).sort(), [
+    ["h1", "internship"], ["h2", "internship"], ["h3", "full-time"], ["h4", "ppo"], ["h5", "full-time"], ["h6", "internship"],
+  ]);
+  assert.equal(a.totals.hires, 6);
+  assert.equal(a.totals.internshipHires, 3);
+  assert.equal(a.totals.fullTimeHires, 3); // h3, h5 and the PPO h4
+  assert.equal(a.totals.ppoHires, 1);
+  assert.equal(a.totals.internshipHires + a.totals.fullTimeHires, a.totals.hires);
+  // Every company row adds up the same way, and the rows add up to the platform total.
+  for (const c of a.topCompanies) assert.equal(c.internshipHires + c.fullTimeHires, c.hires, c.name);
+  assert.deepEqual(a.topCompanies.map((c) => [c.name, c.internshipHires, c.fullTimeHires, c.hires]), [["Acme", 2, 2, 4], ["Beta", 1, 1, 2]]);
+  assert.equal(a.topCompanies.reduce((s, c) => s + c.hires, 0), a.totals.hires);
+  assert.equal(a.totals.totalCompanies, 3);
+  assert.equal(a.totals.companies, 1); // only Gamma joined in the range
+});
+
+test("the hired list carries status, college and amount billed, and filters by type, college, date and search", () => {
+  const a = computeAnalytics(
+    hireInput({
+      collegeOf: new Map([["a", { id: "c1", name: "JKLU" }], ["b", { id: "c1", name: "JKLU" }], ["d", { id: "c2", name: "Poornima" }]]),
+      billedInrMinor: new Map([["h1", 5_000_00], ["h3", 9_000_00]]),
+    }),
+  );
+  const row = (id: string) => a.hiredList.find((h) => h.proposalId === id)!;
+  assert.deepEqual([row("h1").collegeName, row("h1").billedInrMinor, row("h1").status], ["JKLU", 500_000, "hired"]);
+  assert.equal(row("h2").status, "completed");
+  assert.deepEqual([row("h3").collegeName, row("h3").billedInrMinor], [null, 900_000]); // not in a college
+  assert.equal(row("h2").billedInrMinor, null); // nothing recorded
+  const f = (patch: Partial<Parameters<typeof filterHires>[1]>) => filterHires(a.hiredList, { type: "", from: "", to: "", q: "", college: "", ...patch }).map((h) => h.proposalId).sort();
+  assert.deepEqual(f({ type: "internship" }), ["h1", "h2", "h6"]);
+  assert.deepEqual(f({ type: "full-time" }), ["h3", "h4", "h5"]); // PPO is full-time
+  assert.deepEqual(f({ type: "ppo" }), ["h4"]);
+  assert.deepEqual(f({ college: "c1" }), ["h1", "h2", "h4"]);
+  assert.deepEqual(f({ college: "c1", type: "internship" }), ["h1", "h2"]);
+  assert.deepEqual(f({ q: "beta" }), ["h5", "h6"]);
+  assert.deepEqual(f({ from: "2026-03-01", to: "2026-03-31" }), ["h3", "h5"]);
+});
+
+test("the hire date filter reads the India day: 01:30 IST on 5 March is 4 March in UTC but is 5 March here", () => {
+  const a = computeAnalytics(hireInput({ proposals: [{ id: "n", employerId: "e1", internId: "a", projectId: "p1", status: "hired", offerDetails: INTERN, currency: "INR", createdAt: d("2026-01-10"), hiredAt: d("2026-03-04T20:00:00Z") }] }));
+  const on = (from: string, to: string) => filterHires(a.hiredList, { type: "", from, to, q: "", college: "" }).length;
+  assert.equal(on("2026-03-05", "2026-03-05"), 1);
+  assert.equal(on("2026-03-04", "2026-03-04"), 0);
 });

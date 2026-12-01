@@ -25,6 +25,7 @@ import { guaranteeMisses, guaranteeReason, guaranteeState } from "@/lib/guarante
 import { feePaidSql } from "@/lib/fee-paid-sql";
 import {
   isIndianEmployer,
+  isPpoOffer,
   offerReplyOf,
   trackOf,
   type BoardEmployer,
@@ -114,7 +115,7 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       id: String(p.id), internId: String(p.intern_id), employerId: String(p.employer_id), employer: String(p.company_name ?? ""),
       track: full ? "full_time" : "internship",
       status, reply: offerReplyOf({ status, hiredAt, offerDetails: p.offer_details, currency: p.currency as string | null, updatedAt: p.updated_at as Date | null }, now), hired,
-      ppo: Boolean(full) && typeof obj(od.fullTimeOffer).baseProposalId === "string", roleTitle: str(od.roleTitle ?? od.title), createdAt: iso(p.created_at),
+      ppo: isPpoOffer(p.offer_details, Boolean(full)), roleTitle: str(od.roleTitle ?? od.title), createdAt: iso(p.created_at),
     };
   });
   const proposalsByIntern = Map.groupBy(proposals, (p) => String(p.intern_id));

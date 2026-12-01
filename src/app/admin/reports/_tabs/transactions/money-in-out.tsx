@@ -11,7 +11,7 @@ import { loadCollected } from "@/lib/admin/receivables-load";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { ButtonAnchor } from "@/components/ui/button";
 import { ADMIN_PILL_PRIMARY } from "@/components/admin/surface";
-import { MONEY_STATUSES, moneyRowFilter, narrowReceivables, type MoneyRow, type Receivables } from "@/lib/admin/receivables";
+import { MONEY_SOURCE_LABEL, MONEY_STATUS_LABEL, MONEY_STATUSES, moneyRowFilter, narrowReceivables, receivedBySource, type MoneyRow, type Receivables } from "@/lib/admin/receivables";
 import { loadReceivables, moneyFilter } from "@/lib/admin/receivables-load";
 import { istDayKey, netMinor } from "@/lib/admin/revenue";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
@@ -26,14 +26,7 @@ const SHOWN = 300;
 /** Rows drawn before "Show all": long enough to be useful, short enough not to bury the page. */
 const FIRST_ROWS = 25;
 
-const STATUS_LABEL: Record<MoneyRow["status"], string> = {
-  received: "Received",
-  due: "Due",
-  upcoming: "Upcoming",
-  unpaid: "Fee not paid",
-  paid: "Paid",
-  pending: "Pending",
-};
+const STATUS_LABEL = MONEY_STATUS_LABEL;
 
 /** Status → the pill tone the rest of the console uses for the same state. */
 const STATUS_TONE: Record<MoneyRow["status"], string> = {
@@ -54,18 +47,19 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
   const payablesFilter = moneyFilter(params.payables);
   const rowFilter = moneyRowFilter(params);
   let data: Receivables | null = null;
+  let collegeOptions: string[] = [];
   try {
-    data = narrowReceivables(
-      await loadReceivables({ since: w.since, until: w.until }, { receivables: receivablesFilter, payables: payablesFilter }),
-      rowFilter,
-    );
+    const loaded = await loadReceivables({ since: w.since, until: w.until }, { receivables: receivablesFilter, payables: payablesFilter });
+    // The college choices come from every row in the period, not only the rows left after a filter.
+    collegeOptions = [...new Set([...loaded.receivables, ...loaded.payables].map((r) => r.collegeName).filter((c): c is string => Boolean(c)))].sort((a, b) => a.localeCompare(b));
+    data = narrowReceivables(loaded, rowFilter);
   } catch (error) {
     console.error("[admin/reports/money] load failed", error);
   }
   const prev = data && w.prevSince ? { since: w.prevSince, until: w.prevUntil } : null;
   // Same definition as the Reports page (loadCollected), so the delta is not a different "received".
   // Like with like: the source chips pick the matching side, and a company/candidate/status filter has no comparable base.
-  const rowFiltered = Boolean(rowFilter.company || rowFilter.candidate || rowFilter.status);
+  const rowFiltered = Boolean(rowFilter.company || rowFilter.candidate || rowFilter.college || rowFilter.status);
   // College seat sales sit on the company side (a college is a customer, like an employer).
   const sideOf = (c: { receivedMinor: number; employerMinor: number; internMinor: number; collegeMinor: number }) =>
     receivablesFilter === "company" ? c.employerMinor + c.collegeMinor : receivablesFilter === "candidate" ? c.internMinor : c.receivedMinor;
@@ -74,8 +68,7 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
       ? await loadCollected(prev).then(sideOf).catch(() => null)
       : null;
   const receivedChange = data && prevReceived !== null ? percentChange(data.totals.receivedMinor, prevReceived) : null;
-  const view = params.view === "payables" ? "payables" : "receivables";
-  const query = new URLSearchParams(params).toString();
+    const query = new URLSearchParams(params).toString();
   // A real minus sign (U+2212) glued to the figure, never a hyphen that can wrap off it.
   const inr = (m: number) => formatMoney(m, "INR", { zeroLabel: "₹0" }).replace(/^[-–−]\s*/, "\u2212");
   const link = (patch: Record<string, string>) => {
@@ -93,12 +86,13 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
       }))}
     />
   );
-  const filtered = Boolean(rowFilter.company || rowFilter.candidate || rowFilter.status);
+  const filtered = rowFiltered;
   // "Due" rows are owed now (accepted offers, post-paid months); overdue is the part whose date has already passed (India date).
   const today = istDayKey(new Date());
   const overdueMinor = data ? data.receivables.filter((r) => r.status === "due" && r.date < today!).reduce((s, r) => s + r.inrMinor, 0) : 0;
   const pendingPayableMinor = data ? data.payables.filter((r) => r.status === "pending").reduce((s, r) => s + r.inrMinor, 0) : 0;
   const flows = data ? monthlyFlows(data.receivables, data.payables) : [];
+  const bySource = data ? receivedBySource(data.receivables) : { employerMinor: 0, internMinor: 0, collegeMinor: 0 };
 
   return (
     <section aria-labelledby="money-in-out" className="space-y-5 lg:space-y-6" data-rp="money-in-out">
@@ -117,7 +111,7 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
           tables as you change it (no Filter button, QA-149). */}
       <AutoSubmitForm>
         {Object.entries(params)
-          .filter(([k, v]) => v && !["company", "candidate", "status", "page"].includes(k))
+          .filter(([k, v]) => v && !["company", "candidate", "college", "status", "page"].includes(k))
           .map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />
           ))}
@@ -127,6 +121,16 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
           </FilterField>
           <FilterField label="Candidate" htmlFor="money-candidate">
             <input id="money-candidate" name="candidate" defaultValue={rowFilter.candidate} placeholder="Any candidate" className={cn(FILTER_CONTROL, "w-48 max-sm:w-full")} />
+          </FilterField>
+          <FilterField label="College" htmlFor="money-college">
+            <select id="money-college" name="college" defaultValue={rowFilter.college} className={FILTER_SELECT}>
+              <option value="">Any college</option>
+              {collegeOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
           </FilterField>
           <FilterField label="Status" htmlFor="money-status">
             <select id="money-status" name="status" defaultValue={rowFilter.status} className={FILTER_SELECT}>
@@ -143,7 +147,7 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
           </button>
           {filtered ? (
             <FilterField>
-              <Link href={link({ company: "", candidate: "", status: "" })} className={FILTER_BUTTON}>
+              <Link href={link({ company: "", candidate: "", college: "", status: "" })} className={FILTER_BUTTON}>
                 Clear
               </Link>
             </FilterField>
@@ -153,6 +157,37 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
 
       {data ? (
         <>
+          <MoneyTable
+            kind="receivables"
+            title="Receivables"
+            description="Employer billing, candidate activation and college seat sales, newest first."
+            rows={data.receivables}
+            filter={sourceLinks("receivables", receivablesFilter)}
+            filtered={filtered}
+            expanded={params.rows === "all"}
+            moreHref={link({ rows: "all" })}
+          />
+          <MoneyTable
+            kind="payables"
+            title="Payables"
+            description="Candidate payouts and stipends going out, and withdrawals paid to colleges, newest first."
+            rows={data.payables}
+            filter={sourceLinks("payables", payablesFilter)}
+            filtered={filtered}
+            expanded={params.rows === "all"}
+            moreHref={link({ rows: "all" })}
+          />
+
+          {/* What only this app has, after the old report's two tables. */}
+          <StatStrip
+            label="Received by source"
+            stats={[
+              { label: "From employers", value: inr(bySource.employerMinor), note: "Paid orders" },
+              { label: "From interns", value: inr(bySource.internMinor), note: "Activation fees" },
+              { label: "From colleges", value: inr(bySource.collegeMinor), note: "Seat sales" },
+              { label: "Received in all", value: inr(data.totals.receivedMinor), note: "The three above added up", accent: true },
+            ]}
+          />
           <StatStrip
             stats={[
               {
@@ -195,24 +230,6 @@ export default async function MoneyInOut({ window: w, params }: TabProps) {
 
           <RefundsPanel refunds={data.refunds} flags={data.refundFlags} inr={inr} />
 
-          <MoneyTable
-            title={view === "receivables" ? "Receivables" : "Payables"}
-            description={view === "receivables" ? "Money coming in, newest first." : "Stipends going out to interns, newest first."}
-            rows={view === "receivables" ? data.receivables : data.payables}
-            filter={view === "receivables" ? sourceLinks("receivables", receivablesFilter) : sourceLinks("payables", payablesFilter)}
-            filtered={filtered}
-            expanded={params.rows === "all"}
-            tabs={
-              <ChipLinks
-                label="Table"
-                items={[
-                  { href: link({ view: "", rows: "" }), label: `Receivables (${formatNumber(data.receivables.length)})`, current: view === "receivables" },
-                  { href: link({ view: "payables", rows: "" }), label: `Payables (${formatNumber(data.payables.length)})`, current: view === "payables" },
-                ]}
-              />
-            }
-            moreHref={link({ rows: "all" })}
-          />
         </>
       ) : (
         <Panel>
@@ -274,31 +291,49 @@ function RefundsPanel({ refunds, flags, inr }: { refunds: Receivables["refunds"]
   );
 }
 
+const RECEIVABLE_HEAD = ["Date", "Source", "Description", "Candidate", "Company", "Amount", "Status", "College", "Reference"];
+const PAYABLE_HEAD = ["Date", "Candidate", "Reference", "Amount", "Status", "Description", "College"];
+const SOURCE_LABEL = MONEY_SOURCE_LABEL;
+
+/** One of the old report's two tables, its columns in the old order; what the old one lacked (college, reference, description) follows them. */
 function MoneyTable({
+  kind,
   title,
   description,
   rows,
   filter,
   filtered,
   expanded,
-  tabs,
   moreHref,
 }: {
+  kind: "receivables" | "payables";
   title: string;
   description: string;
   rows: MoneyRow[];
   filter: React.ReactNode;
   filtered: boolean;
   expanded: boolean;
-  tabs: React.ReactNode;
   moreHref: string;
 }) {
   const shown = rows.slice(0, expanded ? SHOWN : FIRST_ROWS);
-  const head = ["Date", "Description", "Company", "Candidate", "Status", "Amount", "Reference"];
+  const head = kind === "receivables" ? RECEIVABLE_HEAD : PAYABLE_HEAD;
+  const dash = <span className="text-text-subtle">-</span>;
+  const person = (name: string | null) => (name ? <IdentityCell name={name} size="sm" /> : dash);
+  const blank = (r: MoneyRow, h: string) => (h === "Candidate" && !r.candidateName) || (h === "Company" && !r.companyName) || (h === "College" && !r.collegeName) || (h === "Reference" && !r.reference);
+  const cells = (r: MoneyRow): Record<string, React.ReactNode> => ({
+    Date: formatDate(r.date),
+    Source: SOURCE_LABEL[r.source],
+    Description: r.description,
+    Candidate: person(r.candidateName),
+    Company: person(r.companyName),
+    Amount: formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: false }),
+    Status: <StatusBadge value={STATUS_TONE[r.status]} label={STATUS_LABEL[r.status]} />,
+    College: r.collegeName ?? dash,
+    Reference: r.reference ?? "",
+  });
   return (
-    <Panel>
-      <PanelHeader title={title} description={description} action={filter} />
-      <div className="px-[var(--admin-pad-panel)] pt-3">{tabs}</div>
+    <Panel data-rp={`money-${kind}`}>
+      <PanelHeader title={`${title} (${formatNumber(rows.length)})`} description={description} action={filter} />
       {rows.length === 0 ? (
         <p className="px-[var(--admin-pad-panel)] py-10 text-center text-sm text-text-subtle">
           {filtered ? "Nothing matches these filters in this range." : "Nothing in this range."}
@@ -306,7 +341,7 @@ function MoneyTable({
       ) : (
         // Focusable, so the inner scroll can be reached from the keyboard (axe scrollable-region-focusable).
         <div tabIndex={0} role="region" aria-label={title} data-stack className="mt-3 overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-          <table className="w-full text-left text-sm lg:min-w-[48rem]">
+          <table className={cn("w-full text-left text-sm", kind === "receivables" ? "lg:min-w-[56rem]" : "lg:min-w-[44rem]")}>
             <thead>
               <tr className="border-b border-[color:var(--admin-rule)]">
                 {head.map((h) => (
@@ -321,25 +356,28 @@ function MoneyTable({
               </tr>
             </thead>
             <tbody>
-              {shown.map((r) => (
-                <tr key={r.id} className="border-b border-[color:var(--admin-rule)] last:border-0 hover:bg-[color:var(--admin-panel-2)]">
-                  <td data-label="Date" className="nums px-3 py-2.5 text-foreground first:pl-[var(--admin-pad-panel)] lg:whitespace-nowrap">{formatDate(r.date)}</td>
-                  <td data-title className="px-3 py-2.5 text-foreground [overflow-wrap:anywhere]">{r.description}</td>
-                  <td data-label="Company" data-empty={r.companyName ? undefined : ""} className="px-3 py-2.5 text-foreground [overflow-wrap:anywhere]">
-                    {r.companyName ? <IdentityCell name={r.companyName} size="sm" /> : <span className="text-text-subtle">-</span>}
-                  </td>
-                  <td data-label="Candidate" data-empty={r.candidateName ? undefined : ""} className="px-3 py-2.5 text-foreground [overflow-wrap:anywhere]">
-                    {r.candidateName ? <IdentityCell name={r.candidateName} size="sm" /> : <span className="text-text-subtle">-</span>}
-                  </td>
-                  <td data-label="Status" className="px-3 py-2.5">
-                    <StatusBadge value={STATUS_TONE[r.status]} label={STATUS_LABEL[r.status]} />
-                  </td>
-                  <td data-label="Amount" className="nums px-3 py-2.5 text-right font-semibold text-foreground lg:whitespace-nowrap">
-                    {formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: false })}
-                  </td>
-                  <td data-label="Reference" className="nums px-3 py-2.5 text-[0.8125rem] text-text-subtle [overflow-wrap:anywhere] last:pr-[var(--admin-pad-panel)]">{r.reference ?? ""}</td>
-                </tr>
-              ))}
+              {shown.map((r) => {
+                const c = cells(r);
+                return (
+                  <tr key={r.id} className="border-b border-[color:var(--admin-rule)] last:border-0 hover:bg-[color:var(--admin-panel-2)]">
+                    {head.map((h, i) => (
+                      <td
+                        key={h}
+                        {...(i === 0 ? { "data-title": "" } : { "data-label": h })}
+                        {...(blank(r, h) ? { "data-empty": "" } : {})}
+                        className={cn(
+                          "px-3 py-2.5 text-foreground first:pl-[var(--admin-pad-panel)] last:pr-[var(--admin-pad-panel)] [overflow-wrap:anywhere]",
+                          h === "Date" && "nums lg:whitespace-nowrap",
+                          h === "Amount" && "nums text-right font-semibold lg:whitespace-nowrap",
+                          h === "Reference" && "nums text-[0.8125rem] text-text-subtle",
+                        )}
+                      >
+                        {c[h]}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

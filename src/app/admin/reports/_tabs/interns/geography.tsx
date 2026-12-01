@@ -27,20 +27,20 @@ export default async function Geography({ params }: TabProps) {
     <div className="grid gap-5 lg:gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]" data-rp="interns-geo">
       <Panel>
         <PanelHeader
-          title="Interns by city"
+          title="Geographic distribution"
           description={`${formatNumber(g.withCity)} of ${formatNumber(g.totalInterns)} interns gave a city; ${formatNumber(g.distinctCities)} different cities. Spelling and case variants are counted as one city.`}
           action={<SearchForm params={params} name="gq" label="Search cities" placeholder="Search a city, e.g. Jaipur" drop={["ipage"]} />}
         />
         <SimpleTable
           caption="Interns by city"
-          head={["City", "State", "Interns", "Share", "Show them"]}
-          right={[2, 3]}
+          head={["City", "Interns", "Progress", "State", "Show them"]}
+          right={[1, 2]}
           maxHeight="max-h-[26rem]"
           rows={shown.map((c) => [
             c.label,
-            c.state ?? "-",
             formatNumber(c.count),
             pct(c.count),
+            c.state ?? "-",
             <Link key="l" href={`${here({ icity: c.key })}#intern-table`} scroll className="rounded-sm font-medium text-[color:var(--admin-tile)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Filter table<span className="sr-only"> to {c.label}</span>
             </Link>,

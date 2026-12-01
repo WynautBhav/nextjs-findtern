@@ -1,9 +1,11 @@
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { isNewestOnboarding } from "@/lib/onboarding-newest";
 
 import { getDb, schema } from "@/lib/db";
 import { SETTLED_STATUSES } from "@/lib/refund-accounting";
-import { computeAnalytics, type AnalyticsInput } from "@/lib/admin/analytics";
+import { computeAnalytics, isHire, type AnalyticsInput } from "@/lib/admin/analytics";
+import { billedByHire } from "@/lib/admin/reports/hire-billing";
+import { getPerHireFeeSetting } from "@/lib/platform-settings";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
 import { periodStart } from "@/lib/admin/params";
 import { isMoneyReceived, istDateRange, istMonthKeys, istMonthStart } from "@/lib/admin/revenue";
@@ -30,7 +32,7 @@ export function analyticsRange(params: Record<string, string | undefined>): { si
 export async function loadAnalytics(range: { since: Date | null; until: Date | null }) {
   const db = getDb();
   const hasCity = sql`trim(coalesce(${schema.internOnboarding.city}, '')) <> ''`;
-  const [interns, onboarding, employers, projects, proposals, interviews, employerPayments, internPayments, collegeBatches, cityRows, [cityTotal], completeIds] = await Promise.all([
+  const [interns, onboarding, employers, projects, proposals, interviews, employerPayments, internPayments, collegeBatches, cityRows, [cityTotal], completeIds, memberships, feeSetting] = await Promise.all([
     db
       .select({ id: schema.users.id, firstName: schema.users.firstName, lastName: schema.users.lastName, createdAt: schema.users.createdAt })
       .from(schema.users)
@@ -85,6 +87,7 @@ export async function loadAnalytics(range: { since: Date | null; until: Date | n
       .where(realEmployerId(schema.interviews.employerId)),
     db
       .select({
+        id: schema.employerPayments.id,
         employerId: schema.employerPayments.employerId,
         amountMinor: schema.employerPayments.amountMinor,
         currency: schema.employerPayments.currency,
@@ -132,6 +135,13 @@ export async function loadAnalytics(range: { since: Date | null; until: Date | n
       .innerJoin(schema.users, eq(schema.users.id, schema.internOnboarding.userId))
       .where(and(eq(schema.users.role, "intern"), hasCity, isNewestOnboarding())),
     loadCompleteProfileIds(),
+    // The college each intern is in now (an active membership), for the Hired interns list.
+    db
+      .select({ userId: schema.collegeMemberships.userId, collegeId: schema.colleges.id, name: schema.colleges.name })
+      .from(schema.collegeMemberships)
+      .innerJoin(schema.colleges, eq(schema.colleges.id, schema.collegeMemberships.collegeId))
+      .where(isNull(schema.collegeMemberships.leftAt)),
+    getPerHireFeeSetting(),
   ]);
 
   // Paid either way legacy records it: a paid intern_payments row or the flag.
@@ -158,6 +168,12 @@ export async function loadAnalytics(range: { since: Date | null; until: Date | n
     // A college-drive waiver marks the fee covered (paidInterns above) but is not money received.
     internPayments: internPayments.filter(isMoneyReceived),
     collegeBatches,
+    collegeOf: new Map(memberships.map((m) => [m.userId, { id: m.collegeId, name: m.name }])),
+    billedInrMinor: billedByHire(
+      proposals.filter(isHire),
+      employerPayments,
+      feeSetting,
+    ),
     cities: cityRows.map((r) => ({ city: r.city, count: Number(r.c) })),
     citiesTotal: Number(cityTotal?.c ?? 0),
   };

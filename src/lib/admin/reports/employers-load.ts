@@ -2,9 +2,8 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import { SETTLED_STATUSES } from "@/lib/refund-accounting";
-import { parseOffer } from "@/lib/offer";
 import { revenueAmountSql } from "@/lib/admin/revenue";
-import { hiredWhere, inrMinorSql, realEmployers, toInrMinor, wonWhere } from "@/lib/admin/scope";
+import { hiredWhere, inrMinorSql, realEmployers, wonWhere } from "@/lib/admin/scope";
 
 import { companyProposalBuckets, COMPANY_PAGE_SIZE, lifecycleCounts, type CompanyFilter, type LifecycleCounts, type ProposalBuckets } from "./employers";
 import { escapeLike } from "./interns";
@@ -203,14 +202,12 @@ const SKILL_NAME = sql.raw(`trim(CASE jsonb_typeof(e) WHEN 'string' THEN e #>> '
 export type SkillDemand = {
   /** Live projects asking, today. */
   live: { key: string; label: string; count: number }[];
-  /** Projects created in the window asking. */
-  posted: { key: string; label: string; count: number }[];
   /** Interns listing the skill, for the skills in `live`. */
   supply: { key: string; count: number }[];
 };
 
-/** Skills employers ask for (top 20 live, top 20 posted in the window) and how many interns have each live one. */
-export async function loadSkillDemand(w: ReportWindow): Promise<SkillDemand> {
+/** Skills live projects ask for (top 20) and how many interns have each. Skills asked for in a period are the Overview tab's (hiring analytics). */
+export async function loadSkillDemand(): Promise<SkillDemand> {
   const db = getDb();
   const demand = (name: string, extra: SQL) =>
     timed("employers", name, () =>
@@ -220,10 +217,7 @@ export async function loadSkillDemand(w: ReportWindow): Promise<SkillDemand> {
           WHERE coalesce(name, '') <> '' AND ${SKILL_KEY("name")} <> '' GROUP BY 1 ORDER BY c DESC, 1 LIMIT 20`)
         .then((r) => (r.rows as { k: string; label: string; c: number }[]).map((x) => ({ key: x.k, label: x.label, count: n(x.c) }))),
     );
-  const [live, posted] = await Promise.all([
-    demand("demand-live", sql`${LIVE}`),
-    demand("demand-posted", rangeSql(P.createdAt, w.since, w.until)),
-  ]);
+  const live = await demand("demand-live", sql`${LIVE}`);
   const keys = live.map((d) => d.key);
   const supply = keys.length
     ? await timed("employers", "supply", () =>
@@ -236,42 +230,5 @@ export async function loadSkillDemand(w: ReportWindow): Promise<SkillDemand> {
           .then((r) => (r.rows as { k: string; c: number }[]).map((x) => ({ key: x.k, count: n(x.c) }))),
       )
     : [];
-  return { live, posted, supply };
-}
-
-/**
- * Highest-paying skills: average monthly offer (INR) over internship offers made in the window, per skill of the
- * project the offer is for. The offer's money is parsed by the same `parseOffer` as the old analytics (so the
- * figure matches it), which needs the offer JSON in JS: bounded to the 2,000 most recent offers in the window.
- */
-export async function loadHighestPaying(w: ReportWindow): Promise<{ rows: { skill: string; avgMonthlyMinor: number; offers: number }[]; sampled: number; capped: boolean }> {
-  const db = getDb();
-  const LIMIT = 2000;
-  const rows = await timed("employers", "paying-skills", () =>
-    db
-      .execute(sql`SELECT p.offer_details, p.currency, pr.skills FROM ${schema.proposals} p JOIN ${P} pr ON pr.id = p.project_id
-        WHERE lower(p.status) <> 'draft' AND p.employer_id IN (SELECT ${E.id} FROM ${E} WHERE ${realEmployers()}) AND ${rangeSql(sql`p.created_at`, w.since, w.until)}
-        ORDER BY p.created_at DESC LIMIT ${LIMIT}`)
-      .then((r) => r.rows as { offer_details: unknown; currency: string | null; skills: unknown }[]),
-  );
-  const pay = new Map<string, { label: string; sum: number; n: number }>();
-  for (const r of rows) {
-    const offer = parseOffer(r.offer_details, r.currency);
-    if (offer.fullTime || offer.monthlyMinor == null) continue;
-    const monthly = toInrMinor(offer.monthlyMinor, offer.currency);
-    const seen = new Set<string>();
-    for (const s of Array.isArray(r.skills) ? r.skills : []) {
-      const label = String(s ?? "").trim();
-      const key = label.toLowerCase();
-      if (!label || seen.has(key)) continue;
-      seen.add(key);
-      const cur = pay.get(key) ?? { label, sum: 0, n: 0 };
-      pay.set(key, { label: cur.label, sum: cur.sum + monthly, n: cur.n + 1 });
-    }
-  }
-  return {
-    rows: [...pay.values()].map((v) => ({ skill: v.label, avgMonthlyMinor: Math.round(v.sum / v.n), offers: v.n })).sort((a, b) => b.avgMonthlyMinor - a.avgMonthlyMinor).slice(0, 10),
-    sampled: rows.length,
-    capped: rows.length >= LIMIT,
-  };
+  return { live, supply };
 }

@@ -1,7 +1,12 @@
+import { cache } from "react";
+
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
+import { ChipLinks } from "@/components/admin/report-range";
 import { RankCard } from "@/components/admin/reports/rank-card";
 import { acquisitionRows, conversionRows, signupVsPaid } from "@/lib/admin/reports/overview";
+import { reportHref } from "@/lib/admin/reports/href";
 import { loadAcquisition, loadCohorts } from "@/lib/admin/reports/overview-load";
+import type { ReportWindow } from "@/lib/admin/reports/window";
 import { formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -27,10 +32,15 @@ function Bars({ rows, label }: { rows: { label: string; count: number; pct: numb
   );
 }
 
-/** Conversion of the period's signups, and where the interns came from (only what the database records). */
-export default async function Conversion({ window: w }: TabProps) {
-  const [co, acq] = await Promise.all([loadCohorts(w), loadAcquisition(w)]);
+/** One load per request, shared by the old Conversion Analytics card and the "where they come from" card after it. */
+const cohortsFor = cache((w: ReportWindow) => loadCohorts(w));
+const acquisitionFor = cache((w: ReportWindow) => loadAcquisition(w));
+
+/** Conversion Analytics: what the period's new interns did, or what its new employers did (the old report's Interns / Employers switch). */
+export default async function Conversion({ window: w, params }: TabProps) {
+  const [co, acq] = await Promise.all([cohortsFor(w), acquisitionFor(w)]);
   const label = w.kind === "all" ? "all time" : w.label.toLowerCase();
+  const who = params.conv === "employers" ? "employers" : "interns";
   const i = conversionRows([
     { label: "Signed up", count: co.interns.signups },
     { label: "Profile complete", count: co.interns.profileComplete },
@@ -46,33 +56,57 @@ export default async function Conversion({ window: w }: TabProps) {
     { label: "Paid an order", count: co.employers.paid },
   ]);
   const sp = signupVsPaid({ signups: acq.signups, paidInWindow: 0, signedUpAndPaid: acq.signedUpAndPaid });
-  const a = acquisitionRows(acq.signups, { college: acq.college, promo: acq.promo });
 
   return (
-    <div className="space-y-5 lg:space-y-6" data-rp="overview-conversion">
-      <div className="grid gap-5 lg:gap-6 xl:grid-cols-2">
-        <Panel>
-          <PanelHeader
-            title="What new interns did"
-            description={`Of the ${formatNumber(co.interns.signups)} interns who signed up ${label}. Each step counts on its own, so paid can be bigger than hired.${sp.signupToPaidPct === null ? "" : ` ${sp.signupToPaidPct}% of them have paid.`}`}
-          />
-          <PanelBody>
-            {co.interns.signups === 0 ? <p className="py-8 text-center text-sm text-text-subtle">Nobody signed up in this period.</p> : <Bars rows={i} label="New interns by what they did" />}
-            {co.interns.signups === 0 ? null : (
-              <p className="nums mt-4 text-sm text-text-subtle">
-                Activated free (a promo or waiver code, a college, or marked paid by an admin, no money received): <b className="font-semibold text-foreground">{formatNumber(co.interns.activatedFree)}</b>
-              </p>
-            )}
-          </PanelBody>
-        </Panel>
-        <Panel>
-          <PanelHeader title="What new employers did" description={`Of the ${formatNumber(co.employers.signups)} employers who joined ${label}. Each step counts on its own.`} />
-          <PanelBody>
-            {co.employers.signups === 0 ? <p className="py-8 text-center text-sm text-text-subtle">No employer joined in this period.</p> : <Bars rows={e} label="New employers by what they did" />}
-          </PanelBody>
-        </Panel>
-      </div>
+    <div data-rp="overview-conversion">
+      <Panel>
+        <PanelHeader
+          title="Conversion analytics"
+          description={
+            who === "interns"
+              ? `Of the ${formatNumber(co.interns.signups)} interns who signed up ${label}. Each step counts on its own, so paid can be bigger than hired.${sp.signupToPaidPct === null ? "" : ` ${sp.signupToPaidPct}% of them have paid.`}`
+              : `Of the ${formatNumber(co.employers.signups)} employers who joined ${label}. Each step counts on its own.`
+          }
+          action={
+            <ChipLinks
+              label="Conversion for"
+              items={[
+                { href: reportHref(params, { conv: "" }), label: "Interns", current: who === "interns" },
+                { href: reportHref(params, { conv: "employers" }), label: "Employers", current: who === "employers" },
+              ]}
+            />
+          }
+        />
+        <PanelBody>
+          {who === "interns" ? (
+            co.interns.signups === 0 ? (
+              <p className="py-8 text-center text-sm text-text-subtle">Nobody signed up in this period.</p>
+            ) : (
+              <>
+                <Bars rows={i} label="New interns by what they did" />
+                <p className="nums mt-4 text-sm text-text-subtle">
+                  Activated free (a promo or waiver code, a college, or marked paid by an admin, no money received): <b className="font-semibold text-foreground">{formatNumber(co.interns.activatedFree)}</b>
+                </p>
+              </>
+            )
+          ) : co.employers.signups === 0 ? (
+            <p className="py-8 text-center text-sm text-text-subtle">No employer joined in this period.</p>
+          ) : (
+            <Bars rows={e} label="New employers by what they did" />
+          )}
+        </PanelBody>
+      </Panel>
+    </div>
+  );
+}
 
+/** Where new interns come from (new-only, after the old sections): a college, a promo code, the account type. Only what the database records. */
+export async function Acquisition({ window: w }: TabProps) {
+  const acq = await acquisitionFor(w);
+  const label = w.kind === "all" ? "all time" : w.label.toLowerCase();
+  const a = acquisitionRows(acq.signups, { college: acq.college, promo: acq.promo });
+  return (
+    <div data-rp="overview-acquisition">
       <RankCard
         title="Where new interns come from"
         description={`${formatNumber(acq.signups)} interns signed up ${label}. Only what the database records: a college they joined, a promo code they used, and the account type they chose. No ad, referral or "how did you hear" source is stored yet.`}
