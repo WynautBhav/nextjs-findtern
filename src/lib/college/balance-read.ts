@@ -11,12 +11,12 @@ import { collegeBalanceFrom, payoutBreakdown, type BreakdownLine, type CollegeBa
 
 const NO_COLLEGE = { name: "", gstin: null, city: null, state: null, tpoEmail: null };
 
-/** Every wallet entry of one college, with the intern, role and completion date an incentive belongs to. */
-export async function walletEntries(collegeId: string): Promise<WalletEntry[]> {
+/** Wallet entries (one college's, or every college's when no id), with the intern, role and completion date an incentive belongs to. */
+async function readEntries(collegeId?: string): Promise<(WalletEntry & { collegeId: string })[]> {
   const w = schema.collegeWalletEntries;
   const rows = await getDb()
     .select({
-      id: w.id, kind: w.kind, amountMinor: w.amountMinor, at: w.createdAt, internId: w.internId, bandId: w.bandId,
+      id: w.id, collegeId: w.collegeId, kind: w.kind, amountMinor: w.amountMinor, at: w.createdAt, internId: w.internId, bandId: w.bandId,
       first: schema.users.firstName, last: schema.users.lastName,
       role: sql<string | null>`${schema.proposals.offerDetails}->>'roleTitle'`,
       completedAt: schema.proposals.completionBonusAt,
@@ -24,12 +24,22 @@ export async function walletEntries(collegeId: string): Promise<WalletEntry[]> {
     .from(w)
     .leftJoin(schema.users, eq(schema.users.id, w.internId))
     .leftJoin(schema.proposals, eq(schema.proposals.id, w.proposalId))
-    .where(eq(w.collegeId, collegeId));
+    .where(collegeId ? eq(w.collegeId, collegeId) : undefined);
   return rows.map((r) => ({
-    id: r.id, kind: r.kind, amountMinor: r.amountMinor, at: r.at, internId: r.internId, bandId: r.bandId, role: r.role,
+    id: r.id, collegeId: r.collegeId, kind: r.kind, amountMinor: r.amountMinor, at: r.at, internId: r.internId, bandId: r.bandId, role: r.role,
     internName: r.kind === "incentive" ? `${r.first ?? ""} ${r.last ?? ""}`.trim() || "Student" : null,
     completedAt: r.completedAt,
   }));
+}
+
+/** Every wallet entry of one college. */
+export const walletEntries = (collegeId: string): Promise<WalletEntry[]> => readEntries(collegeId);
+
+/** Every wallet entry of every college, grouped by college (Finance > Colleges). */
+export async function allWalletEntries(): Promise<Map<string, WalletEntry[]>> {
+  const out = new Map<string, WalletEntry[]>();
+  for (const e of await readEntries()) out.set(e.collegeId, [...(out.get(e.collegeId) ?? []), e]);
+  return out;
 }
 
 /** What a college has paid, owes and bought: the college's seat batches and drive orders through `collegeMoneySummary`. */
