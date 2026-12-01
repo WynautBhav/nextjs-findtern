@@ -36,7 +36,23 @@ export type Kpi = { label: string; value: KpiValue; hint: string; view: string }
 /** One slice / bar of a breakdown: `view` is the filtered list it opens. `weight` sizes the bar (an INR-equivalent for money charts, a count otherwise). */
 export type Slice = { key: string; label: string; count: number; money: Money | null; weight: number; view: string };
 
+/** One month of the money-in / money-out chart, INR-equivalent minor units. `view` lists that month's records. */
+export type FlowMonth = { key: string; label: string; inMinor: number; outMinor: number; inCount: number; outCount: number; view: string };
+/** One step of a funnel: how many reached it, and the list behind it. */
+export type FunnelStep = { label: string; n: number; view: string };
+/** One ranked payer or payment route. `minor` (INR-equivalent) sizes the bar. */
+export type RankRow = { key: string; label: string; money: Money; minor: number; count: number; view: string };
+
+export type BillingInsights = {
+  flow: { inLabel: string; outLabel: string; months: FlowMonth[]; approx: boolean; note: string };
+  funnel: { title: string; caption: string; steps: FunnelStep[] } | null;
+  /** All tab only: received against everything that went back out. */
+  balance: { received: Money; paidOut: Money; refunded: Money } | null;
+  ranking: { title: string; caption: string; rows: RankRow[]; groups: number; allView: string; approx: boolean };
+};
+
 export type BillingSummary = {
+  insights: BillingInsights;
   tab: BillingTab;
   kpis: Kpi[];
   chart: { title: string; caption: string; total: number; unit: "students" | "orders" | "batches" | "receipts"; slices: Slice[] };

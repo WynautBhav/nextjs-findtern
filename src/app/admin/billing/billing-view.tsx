@@ -12,6 +12,7 @@ import { formatMoneyTotal } from "@/lib/admin/billing/currency";
 import type { BillingSummary, InvoiceLink, Kpi, ManualStipend, Slice } from "@/lib/admin/billing/types";
 import { cn } from "@/lib/utils";
 
+import { BalancePanel, FlowPanel, FunnelPanel, RankingPanel } from "./billing-insights";
 import { InvoiceDialog } from "./invoice-dialog";
 import { RecordsDialog } from "./records-dialog";
 import { StipendDialog } from "./stipend-dialog";
@@ -124,6 +125,7 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
   /** Bumped after a stipend is saved, so an open list reloads and the cards refresh. */
   const [version, setVersion] = useState(0);
   const [saved, setSaved] = useState<string | null>(null);
+  const open = (view: string, title: string) => setList({ view, title });
 
   const toggle = (on: boolean, label: string) => (
     <button
@@ -165,7 +167,16 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
         ))}
       </div>
 
-      <Breakdown summary={summary} inr={inr} onOpen={(s) => setList({ view: s.view, title: s.label })} />
+      <div className="grid grid-cols-1 gap-[var(--admin-gap)] lg:grid-cols-3">
+        <FlowPanel flow={summary.insights.flow} onOpen={open} />
+        {summary.insights.funnel ? <FunnelPanel funnel={summary.insights.funnel} onOpen={open} /> : null}
+        {summary.insights.balance ? <BalancePanel balance={summary.insights.balance} inrView={inr} onOpen={open} /> : null}
+      </div>
+
+      <div className="grid grid-cols-1 gap-[var(--admin-gap)] lg:grid-cols-2">
+        <Breakdown summary={summary} inr={inr} onOpen={(s) => setList({ view: s.view, title: s.label })} />
+        <RankingPanel ranking={summary.insights.ranking} inrView={inr} onOpen={open} />
+      </div>
 
       {list ? (
         <RecordsDialog

@@ -9,7 +9,7 @@ import { loadOrders } from "@/lib/admin/employer-orders-load";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
 import { gatewayLabel, hasTaxInvoice } from "@/lib/admin/invoice-rows";
-import { isMoneyReceived, isReceipt, istDayKey } from "@/lib/admin/revenue";
+import { isMoneyReceived, isReceipt, istDayKey, istMonthKeys } from "@/lib/admin/revenue";
 import { isTestEmployer } from "@/lib/admin/scope";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
 
@@ -18,8 +18,9 @@ import {
   classifyBatch, classifyOrder, classifyStudent, studentSettled, type StudentFacts,
 } from "./cohorts";
 import { addMoney, consolidateInr, NO_MONEY, sumMoney, type Money } from "./currency";
+import { monthlyFlow, rankBy } from "./insights";
 import { isManualPayout } from "./stipend";
-import type { BillingRecord, BillingSummary, BillingTab, InvoiceLink, Kpi, Slice } from "./types";
+import type { BillingInsights, BillingRecord, BillingSummary, BillingTab, InvoiceLink, Kpi, Slice } from "./types";
 
 /**
  * Billing, read side. Every figure and every list line is computed from the same rows here, so a KPI, its chart slice
@@ -45,6 +46,9 @@ const ymd = (d: Date | null | undefined) => istDayKey(d ?? null);
 function blank(over: Partial<BillingRecord> & Pick<BillingRecord, "id" | "title">): BillingRecord {
   return { subtitle: "", tag: "", status: "", money: null, at: null, note: "", invoice: null, manual: null, ...over };
 }
+
+/** The last twelve India months, oldest first: the window every money-in / money-out chart draws. */
+const flowMonths = () => istMonthKeys(new Date(), 12);
 
 function viewMap(entries: [string, string, BillingRecord[]][]) {
   return new Map(entries.map(([key, title, rows]) => [key, { title, rows: rows.slice().sort(newestFirst) }]));
@@ -161,7 +165,29 @@ export async function buildIntern(): Promise<Built> {
     return { key: c, label: STUDENT_COHORT_LABEL[c], count: list.length, money: c === "unpaid" ? null : money, weight: list.length, view: `cohort:${c}` };
   });
 
+  const receivedRecords = received.map(paymentRecord);
+  const flow = monthlyFlow(receivedRecords, [...stipends, ...bonuses].map(payoutRecord), flowMonths());
+  const routes = rankBy(receivedRecords, (r) => r.tag, (r) => r.tag);
+  const reached = students.filter((s) => s.settled || s.rows.length > 0);
+  const insights: BillingInsights = {
+    flow: { inLabel: "Fees received", outLabel: "Stipends and bonuses paid", months: flow.points, approx: flow.approx, note: "" },
+    funnel: {
+      title: "From sign-up to paid",
+      caption: "Each step is a subset of the one before it.",
+      steps: [
+        { label: "Signed up", n: students.length, view: "signed_up" },
+        { label: "Reached payment", n: reached.length, view: "reached" },
+        { label: "Paid or settled", n: paidCount, view: "paid_students" },
+      ],
+    },
+    balance: null,
+    ranking: { title: "Payment routes", caption: "Money received, by gateway or promo code", rows: routes.rows, groups: routes.groups, allView: "revenue", approx: routes.approx },
+  };
+
   const views = viewMap([
+    ...flow.views,
+    ...routes.views,
+    ["reached", "Students who reached payment", reached.map(studentRecord)],
     ["signed_up", "All signed-up students", records],
     ["paid_students", "Paid students", students.filter((s) => s.settled).map(studentRecord)],
     ["pending_students", "Students who have not paid", students.filter((s) => !s.settled).map(studentRecord)],
@@ -173,6 +199,7 @@ export async function buildIntern(): Promise<Built> {
 
   const summary: BillingSummary = {
     tab: "intern",
+    insights,
     kpis: [
       { label: "Signed-up students", value: count(students.length), hint: "Every student account", view: "signed_up" },
       { label: "Paid students", value: count(paidCount), hint: "Fee settled: paid, waived or college-covered", view: "paid_students" },
@@ -242,9 +269,36 @@ export async function buildEmployer(): Promise<Built> {
     return { key: c, label: ORDER_COHORT_LABEL[c], count: list.length, money: c === "unpaid" ? null : money, weight: list.length, view: `order:${c}` };
   });
 
+  const paidRecords = paidOrders.map(orderRecord);
+  // The amount that went back, not the order amount. shortcut: dated by the order's payment, since refunds carry no date of their own here.
+  const refundRecords = refunded.map((o) => ({ ...orderRecord(o), money: m(o.refundedMinor, o.currency) }));
+  const flow = monthlyFlow(paidRecords, refundRecords, flowMonths());
+  const top = rankBy(paidRecords, (r) => r.subtitle || r.title, (r) => r.title);
+  const orderedIds = new Set(real.map((o) => o.partyId));
+  const ordered = realEmployers.filter((e) => orderedIds.has(e.id));
+  const paying = realEmployers.filter((e) => payingIds.has(e.id));
+  const insights: BillingInsights = {
+    flow: { inLabel: "Orders paid", outLabel: "Refunded", months: flow.points, approx: flow.approx, note: "Refunds are shown in the month the order was paid." },
+    funnel: {
+      title: "From sign-up to paying",
+      caption: "Real employers only; each step is a subset of the one before it.",
+      steps: [
+        { label: "Employers", n: realEmployers.length, view: "employers" },
+        { label: "Placed an order", n: ordered.length, view: "ordered" },
+        { label: "Paid an order", n: paying.length, view: "paying" },
+      ],
+    },
+    balance: null,
+    ranking: { title: "Top paying employers", caption: "By money received from paid orders", rows: top.rows, groups: top.groups, allView: "paying", approx: top.approx },
+  };
+
   const views = viewMap([
+    ...flow.views,
+    ...top.views,
+    ["ordered", "Employers who placed an order", ordered.map(employerRecord)],
+    ["refund_money", "Money refunded to employers", refundRecords],
     ["employers", "All employers", realEmployers.map(employerRecord)],
-    ["paying", "Employers who have paid", realEmployers.filter((e) => payingIds.has(e.id)).map(employerRecord)],
+    ["paying", "Employers who have paid", paying.map(employerRecord)],
     ["revenue", "Employer payments received", paidOrders.map(orderRecord)],
     ["unpaid", "Orders not paid", unpaid.map(orderRecord)],
     ["refunded", "Refunded orders", refunded.map(orderRecord)],
@@ -254,6 +308,7 @@ export async function buildEmployer(): Promise<Built> {
 
   const summary: BillingSummary = {
     tab: "employer",
+    insights,
     kpis: [
       { label: "Employers", value: count(realEmployers.length), hint: "Real companies; test employers left out", view: "employers" },
       { label: "Paying employers", value: count(payingIds.size), hint: "Paid at least one order", view: "paying" },
@@ -318,7 +373,34 @@ export async function buildCollege(): Promise<Built> {
   });
   const pendingMoney = pending.reduce((acc, b) => addMoney(acc, b.amountMinor, "INR"), NO_MONEY);
 
+  const paidBatchRecords = paid.map(batchRecord);
+  const flow = monthlyFlow(paidBatchRecords, paidOutRows.map(payoutRecord), flowMonths());
+  const top = rankBy(paidBatchRecords, (r) => r.title, (r) => r.title);
+  const orderedIds = new Set(batches.filter((b) => classifyBatch(b) !== "void").map((b) => b.collegeId));
+  const paidIds = new Set(paid.map((b) => b.collegeId));
+  const ordered = colleges.filter((c) => orderedIds.has(c.id));
+  const payingColleges = colleges.filter((c) => paidIds.has(c.id));
+  const insights: BillingInsights = {
+    flow: { inLabel: "Batches paid", outLabel: "Paid out to colleges", months: flow.points, approx: false, note: "" },
+    funnel: {
+      title: "From listed to paying",
+      caption: "Each step is a subset of the one before it.",
+      steps: [
+        { label: "Colleges listed", n: colleges.length, view: "all_colleges" },
+        { label: "Ordered a batch", n: ordered.length, view: "ordered_colleges" },
+        { label: "Paid a batch", n: payingColleges.length, view: "paying_colleges" },
+      ],
+    },
+    balance: null,
+    ranking: { title: "Top paying colleges", caption: "By money received for seat batches", rows: top.rows, groups: top.groups, allView: "revenue", approx: false },
+  };
+
   const views = viewMap([
+    ...flow.views,
+    ...top.views,
+    ["all_colleges", "All colleges", colleges.map(collegeRecord)],
+    ["ordered_colleges", "Colleges that ordered a batch", ordered.map(collegeRecord)],
+    ["paying_colleges", "Colleges that paid a batch", payingColleges.map(collegeRecord)],
     ["colleges", "Partner colleges", partners.map(collegeRecord)],
     ["seats", "Seat purchases", seatPurchases.filter((b) => b.status === "paid").map(batchRecord)],
     ["revenue", "College payments received", paid.map(batchRecord)],
@@ -330,6 +412,7 @@ export async function buildCollege(): Promise<Built> {
 
   const summary: BillingSummary = {
     tab: "college",
+    insights,
     kpis: [
       { label: "Partner colleges", value: count(partners.length), hint: "Active partners", view: "colleges" },
       { label: "Seats bought", value: count(seatsBought), hint: "Paid seat purchases (drive orders add none)", view: "seats" },
@@ -370,7 +453,19 @@ export async function buildAll(): Promise<Built> {
   const src: [string, string, Money, number][] = [["intern", "Students", rI, receipts.intern.length], ["employer", "Employers", rE, receipts.employer.length], ["college", "Colleges", rC, receipts.college.length]];
   const slices: Slice[] = src.map(([key, label, money, n]) => ({ key, label, count: n, money, weight: consolidateInr(money).minor, view: `src:${key}` }));
 
+  const receivedRows = [...receipts.intern, ...receipts.employer, ...receipts.college];
+  const flow = monthlyFlow(receivedRows, [...outRows, ...tagged("refund", rec(e, "refund_money"))], flowMonths());
+  const top = rankBy(receivedRows, (r) => `${r.tag.split(" · ")[0]}|${r.subtitle || r.title}`, (r) => r.title);
+  const insights: BillingInsights = {
+    flow: { inLabel: "Received", outLabel: "Paid out and refunded", months: flow.points, approx: flow.approx, note: "Employer refunds are shown in the month the order was paid." },
+    funnel: null,
+    balance: { received: total, paidOut: out, refunded },
+    ranking: { title: "Biggest payers", caption: "Students, employers and colleges, by money received", rows: top.rows, groups: top.groups, allView: "received", approx: top.approx },
+  };
+
   const views = viewMap([
+    ...flow.views,
+    ...top.views,
     ["received", "Everything received", [...receipts.intern, ...receipts.employer, ...receipts.college]],
     ["paid_out", "Everything paid out", outRows],
     ["awaiting", "Waiting on a payment", [...tagged("student", rec(i, "pending_students")), ...tagged("employer", rec(e, "unpaid")), ...tagged("college", rec(c, "pending"))]],
@@ -381,6 +476,7 @@ export async function buildAll(): Promise<Built> {
   ]);
   const summary: BillingSummary = {
     tab: "all",
+    insights,
     kpis: [
       { label: "Total received", value: moneyValue(total), hint: "Students, employers and colleges, gross", view: "received" },
       { label: "Total paid out", value: moneyValue(out), hint: "Stipends and college withdrawals", view: "paid_out" },
