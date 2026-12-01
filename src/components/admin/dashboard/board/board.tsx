@@ -27,7 +27,6 @@ import { cn } from "@/lib/utils";
 
 import { COLLEGE_HEALTH, collegeJourney, weeklyReportRows } from "@/lib/admin/college-journey";
 import { WeeklyCollegeReportButton } from "@/components/admin/weekly-college-report-button";
-import { JourneyFlow } from "./journey-flow";
 import { Metro, type Station } from "./metro";
 import { PeopleDrawer, type DrawerRow, type DrawerSpec } from "./people-drawer";
 import { BoardMotion, Breakdown, CountUp, DotField, FacePile, initials, Versus, type Face } from "./visuals";
@@ -371,6 +370,40 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
     return journey(data.students.filter((s) => ids.has(s.id)), data.offers.filter((o) => ids.has(o.internId)));
   }, [data.students, data.offers, m.signedUp.ids]);
   const openIds = (title: string, ids: string[], waiting?: string[]) => open(title + tag, { kind: "students", ids }, waiting ? { kind: "students", ids: waiting } : undefined);
+  const studs = (ids: string[]): MetricList => ({ kind: "students", ids });
+  const spur = (title: string, p: { key: string; label: string; ids: string[] }) => ({ key: p.key, label: p.label, count: p.ids.length, onOpen: () => openIds(`${title}: ${p.label}`, p.ids) });
+  // The main line: the six stages. Each ring is who reached it, the amber arc who stopped there; the badges split it.
+  const stations: Station[] = jr.stages.map((g, i) => {
+    const last = i === jr.stages.length - 1;
+    const badges = g.parts.length ? g.parts : g.waitingParts.filter((p) => p.ids.length > 0 && (g.waitingParts.length > 1 || i === 1 || i === 3));
+    return {
+      key: g.key, label: g.label, reached: g.reached.length, waiting: g.waiting.length,
+      faces: faces(studs(g.waiting), 4),
+      onOpenWaiting: () => openIds(g.label, g.reached, g.waiting),
+      onOpen: () => openIds(g.label, g.reached, g.waiting),
+      caption: last ? `${fmt(g.waiting.length)} without a proposal yet` : undefined,
+      spurs: badges.map((p) => spur(g.label, p)),
+    };
+  });
+  // Each offer lane as its own line: received (badges: awaiting reply, declined), accepted, hired.
+  const laneStations = (title: string, l: typeof jr.internship): Station[] => {
+    const accepted = [...l.hired, ...l.acceptedOnly];
+    const notYet = [...l.awaiting, ...l.closed];
+    const recv = title === "Internship" ? "Proposal received" : "Full-time offer received";
+    const acc = title === "Internship" ? "Proposal accepted" : "Full-time offer accepted";
+    return [
+      {
+        key: "rec", label: recv, reached: l.received.length, waiting: notYet.length, faces: faces(studs(notYet), 4),
+        onOpenWaiting: () => openIds(recv, l.received, notYet), onOpen: () => openIds(recv, l.received, notYet),
+        spurs: [spur(recv, { key: "wait", label: "Awaiting reply", ids: l.awaiting }), ...(l.closed.length ? [spur(recv, { key: "closed", label: "Declined or expired", ids: l.closed })] : [])],
+      },
+      { key: "acc", label: acc, reached: accepted.length, waiting: l.acceptedOnly.length, faces: faces(studs(l.acceptedOnly), 4), onOpenWaiting: () => openIds(acc, accepted, l.acceptedOnly), onOpen: () => openIds(acc, accepted, l.acceptedOnly) },
+      {
+        key: "hired", label: title === "Internship" ? "Hired on internship" : "Hired full time", reached: l.hired.length, tone: "end",
+        caption: `${pct(l.hired.length, l.received.length) ?? 0}% of received`, onOpen: () => openIds(title === "Internship" ? "Hired on internship" : "Hired full time", l.hired),
+      },
+    ];
+  };
   // The stop where the most people are waiting (a stage, or a lane's unanswered offers) is the board's finding.
   const stuck = [
     ...jr.stages.slice(0, -1).map((s) => ({ label: s.label, waiting: s.waiting.length, reached: s.reached.length })),
@@ -425,7 +458,18 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
             </div>
           </div>
         ) : (
-          <JourneyFlow journey={jr} open={openIds} faces={(ids) => faces({ kind: "students", ids }, 4)} />
+          <>
+            <Metro stations={stations} theme="night" className="md:min-w-[60rem]" />
+            <p className="mt-8 text-sm text-[#a9cbbd]">From the {fmt(jr.stages[jr.stages.length - 1].reached.length)} AI-interviewed, two lanes. A student can be in both.</p>
+            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              {([["Internship", jr.internship], ["Full-time", jr.fullTime]] as const).map(([title, l]) => (
+                <section key={title} aria-label={`${title} lane`} className="rounded-2xl bg-white/[0.04] p-4 md:p-5">
+                  <h3 className="mb-4 text-base font-medium text-[#f2faf6]">{title}</h3>
+                  {l.received.length ? <Metro stations={laneStations(title, l)} theme="night" className="md:min-w-[28rem]" /> : <p className="text-sm text-[#a9cbbd]">No student has received {title === "Internship" ? "an internship proposal" : "a full-time offer"} yet.</p>}
+                </section>
+              ))}
+            </div>
+          </>
         )}
       </NightPanel>
 
