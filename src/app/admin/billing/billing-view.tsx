@@ -128,17 +128,18 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
   const open = (view: string, title: string) => setList({ view, title });
   const usd = summary.insights.usd;
 
-  const toggle = (on: CurrencyView, label: string) => (
+  const toggle = (on: CurrencyView, label: string, short = label) => (
     <button
       type="button"
       aria-pressed={inr === on}
       onClick={() => setInr(on)}
       className={cn(
-        "apple-spring h-9 rounded-full px-4 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11",
+        "apple-spring h-9 whitespace-nowrap rounded-full px-4 text-sm font-medium max-sm:px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11",
         inr === on ? "bg-[color:var(--admin-tile)] text-[color:var(--admin-tile-ink)]" : "text-foreground hover:bg-[color:var(--admin-panel-2)]",
       )}
     >
-      {label}
+      <span className="sm:hidden">{short}</span>
+      <span className="max-sm:hidden">{label}</span>
     </button>
   );
 
@@ -147,8 +148,8 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Currency" className="inline-flex gap-1 rounded-full border border-ink-300 p-1">
           {toggle("split", "By currency")}
-          {toggle("inr", "All payments (INR)")}
-          {toggle("usd", "All payments (USD)")}
+          {toggle("inr", "All payments (INR)", "All in INR")}
+          {toggle("usd", "All payments (USD)", "All in USD")}
         </div>
         {mayLog ? (
           <button type="button" onClick={() => setStipend({ edit: null })} className={buttonClass({ variant: "primary", className: ADMIN_PILL_PRIMARY })}>
