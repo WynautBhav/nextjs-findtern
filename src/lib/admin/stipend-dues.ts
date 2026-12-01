@@ -1,5 +1,6 @@
 import { internStipendInrMinor, parseOffer, stipendEligible, type Offer } from "../offer.ts";
 import { isHiredProposal } from "../hire-status.ts";
+import { candidateInrMinor } from "./finance/candidate-money.ts";
 import { toInrMinor } from "./money.ts";
 import { formatMoney } from "../format.ts";
 import { orderProposalIds } from "../order-ids.ts";
@@ -383,7 +384,7 @@ export function cycleFor(months: number, amountMinor: number, method: string): P
  */
 export function nextFromCycle(paid: { amountMinor: number; currency: string; method: string; raw: unknown }): {
   amountMinor: number;
-  currency: string;
+  currency: "INR";
   method: string;
   scheduledFor: string;
   cycle: Record<string, unknown>;
@@ -395,14 +396,15 @@ export function nextFromCycle(paid: { amountMinor: number; currency: string; met
   if (!Number.isFinite(remaining) || remaining <= 1) return null;
   const stepRaw = Math.floor(Number(cycle.monthsStep ?? 1));
   const step = Number.isFinite(stepRaw) ? Math.max(1, stepRaw) : 1;
-  const amount = Math.floor(Number(cycle.amountMinor ?? cycle.amount_minor ?? paid.amountMinor ?? 0));
+  // Stipends are ₹ only: a series saved in dollars carries on in rupees.
+  const amount = Math.floor(candidateInrMinor(Number(cycle.amountMinor ?? cycle.amount_minor ?? paid.amountMinor ?? 0), String(cycle.currency ?? paid.currency ?? "INR")));
   if (!Number.isFinite(amount) || amount <= 0) return null;
   const base = dayOf(raw.scheduledFor ?? raw.scheduled_for);
   const scheduledFor = base ? addMonthsIso(base, step) : null;
   if (!scheduledFor) return null;
   return {
     amountMinor: amount,
-    currency: String(cycle.currency ?? paid.currency ?? "INR").toUpperCase() === "USD" ? "USD" : "INR",
+    currency: "INR",
     method: String(cycle.method ?? paid.method ?? "bank"),
     scheduledFor,
     cycle: { ...cycle, remaining: remaining - 1 },

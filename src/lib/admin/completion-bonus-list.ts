@@ -3,6 +3,7 @@ import { desc, eq, isNotNull, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import type { BonusBand } from "@/lib/completion-bonus";
 import type { BonusRow } from "@/lib/admin/completion-bonus-rows";
+import { candidateInrMinor } from "@/lib/admin/finance/candidate-money";
 
 const BANDS = ["standard", "skilled", "assured"];
 
@@ -29,6 +30,7 @@ export async function loadCompletionBonuses(): Promise<BonusRow[]> {
       payoutId: ip.id,
       payoutStatus: ip.status,
       amountMinor: ip.amountMinor,
+      currency: ip.currency,
       raw: ip.raw,
       referenceId: ip.referenceId,
       paidAt: ip.paidAt,
@@ -53,7 +55,7 @@ export async function loadCompletionBonuses(): Promise<BonusRow[]> {
       projectName: r.projectName,
       completedAt: r.completedAt,
       bandId: typeof band === "string" && BANDS.includes(band) ? (band as BonusBand) : null,
-      amountMinor: r.payoutId ? r.amountMinor : null,
+      amountMinor: r.payoutId ? candidateInrMinor(r.amountMinor, r.currency) : null, // ₹ only
       payoutId: r.payoutId,
       payoutStatus: r.payoutStatus,
       referenceId: r.referenceId,

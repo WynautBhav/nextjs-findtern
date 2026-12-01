@@ -5,6 +5,7 @@ import { getDb } from "@/lib/db";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { loadGuaranteeRefunds } from "@/lib/admin/guarantee-refunds-load";
 import { GUARANTEE_REFUND_REASON, guaranteeRefundDecision } from "@/lib/guarantee-refund";
+import { gatewayMinor } from "@/lib/admin/finance/candidate-money";
 import { createGuaranteeRefund } from "@/lib/refunds/refunds-db";
 
 export const runtime = "nodejs";
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
     if (!row) return NextResponse.json({ error: "No guarantee refund for this student" }, { status: 404 });
     const decision = guaranteeRefundDecision(row.result, row.target, body.amountMinor);
     if (!decision.ok) return NextResponse.json({ error: MESSAGES[decision.reason], reason: decision.reason }, { status: decision.httpStatus });
-    const created = await createGuaranteeRefund({ paymentRowId: row.target!.paymentRowId, amountMinor: decision.amountMinor, actor: guard.session.uid });
+    const created = await createGuaranteeRefund({ paymentRowId: row.target!.paymentRowId, amountMinor: gatewayMinor(decision.amountMinor, row.target!.currency), actor: guard.session.uid }); // the owed ₹ goes to the gateway in the payment's own currency
     if (!created) return NextResponse.json({ error: MESSAGES.not_due, reason: "not_due" }, { status: 409 });
     await recordAdminAudit(getDb(), {
       adminId: guard.session.uid, action: "refund.create", targetType: "payment_refunds", targetId: created.id,

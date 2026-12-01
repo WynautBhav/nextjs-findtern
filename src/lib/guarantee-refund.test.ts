@@ -7,7 +7,7 @@ import { requiredPermissions, allows } from "./admin/permissions.ts";
 
 const base: GuaranteeRefundStudent = {
   scoreLiveAt: "2026-06-01T05:00:00Z",
-  paid: { amountMinor: 1_249_900, currency: "INR" },
+  paid: { amountMinor: 1_249_900 },
   refundedMinor: 0,
   refundStarted: false,
   guarantee: "active",
@@ -71,7 +71,7 @@ test("an ended guarantee with no stored reason still says why in a fixed phrase"
 });
 
 test("nothing paid, nothing to refund: not eligible, whatever the dates say", () => {
-  const r = guaranteeRefund({ ...base, paid: { amountMinor: 0, currency: "INR" } }, at("2026-12-20"));
+  const r = guaranteeRefund({ ...base, paid: { amountMinor: 0 } }, at("2026-12-20"));
   assert.equal(r.status, "not_eligible");
   assert.equal(r.reason, "No fee paid");
 });
@@ -103,10 +103,10 @@ test("a score that never went live has no window: nothing is due", () => {
   assert.equal(r.canRefund, false);
 });
 
-test("USD fees keep their own currency in the text", () => {
-  const r = guaranteeRefund({ ...base, paid: { amountMinor: 14_900, currency: "USD" } }, at("2026-07-01"));
-  assert.equal(r.currency, "USD");
-  assert.equal(r.text, "May expect $149 refund after 10 Dec 2026");
+test("the refund text is in rupees only (a USD fee is converted before it gets here)", () => {
+  const r = guaranteeRefund({ ...base, paid: { amountMinor: 1_490_000 } }, at("2026-07-01"));
+  assert.equal(r.text, "May expect ₹14,900 refund after 10 Dec 2026");
+  assert.equal("currency" in r, false);
 });
 
 test("views: upcoming is the next 30 days of refund dates, due now is due plus overdue, and every row is in exactly one status", () => {

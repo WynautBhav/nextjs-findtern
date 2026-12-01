@@ -203,6 +203,12 @@ test("ADP-21 / DB-18: a saved schedule queues the next month like legacy", () =>
   assert.equal(legacy?.scheduledFor, "2026-05-15");
 });
 
+test("an old dollar series queues its next month in rupees: stipends are ₹ only", () => {
+  const next = nextFromCycle({ amountMinor: 5_000, currency: "USD", method: "bank", raw: { scheduledFor: "2026-01-31", cycle: { remaining: 3, amountMinor: 5_000, currency: "USD" } } });
+  assert.equal(next?.currency, "INR");
+  assert.equal(next?.amountMinor, 500_000);
+});
+
 test("a fixed-stipend offer caps the payout at the fixed figure, whatever the employer pays", () => {
   const d = stipendDues([hired("p1", { monthlyAmount: 40000, internStipendMonthly: 15000, duration: "2m", startDate: "2026-01-01" })], [], 8)[0];
   assert.equal(d.monthlyShareMinor, 1_500_000);

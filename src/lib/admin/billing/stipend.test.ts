@@ -23,7 +23,8 @@ test("every required field is enforced, with a message a person can act on", () 
   assert.equal(msg({ ...ok, amountMinor: -5 }), "The amount must be more than 0");
   assert.equal(msg({ ...ok, amountMinor: 12.5 }), "Enter the amount");
   assert.equal(msg({ ...ok, amountMinor: MAX_STIPEND_MINOR + 1 }), "That amount is too large");
-  assert.equal(msg({ ...ok, currency: "EUR" }), "Pick INR or USD");
+  assert.equal(msg({ ...ok, currency: "EUR" }), "Stipends and bonuses are paid in INR");
+  assert.equal(msg({ ...ok, currency: "USD" }), "Stipends and bonuses are paid in INR");
   assert.equal(msg({ ...ok, referenceId: "   " }), "Enter the bank reference");
   assert.equal(msg({ ...ok, paidOn: "20/11/2026" }), "Pick the payment date");
   assert.equal(msg({ ...ok, paidOn: "2026-13-45" }), "Pick a real date");
@@ -54,13 +55,13 @@ test("the date and time together cannot be in the future (India time)", () => {
   assert.equal(paidOnProblem("2026-12-02", now, "00:00"), "The payment time cannot be in the future");
 });
 
-test("a completion bonus needs the internship it is for and is paid in INR; a stipend does not", () => {
+test("a completion bonus needs the internship it is for; a stipend does not; neither can be paid in USD", () => {
   const msg = (body: unknown) => {
     const r = createSchema.safeParse(body);
     return r.success ? null : r.error.issues[0].message;
   };
   assert.equal(msg({ ...ok, kind: "completion_bonus" }), "Pick the internship this bonus is for");
-  assert.equal(msg({ ...ok, kind: "completion_bonus", proposalId: "p1", currency: "USD" }), "A completion bonus is paid in INR");
+  assert.equal(msg({ ...ok, kind: "completion_bonus", proposalId: "p1", currency: "USD" }), "Stipends and bonuses are paid in INR");
   assert.equal(msg({ ...ok, kind: "completion_bonus", proposalId: "p1" }), null);
   assert.equal(msg({ ...ok, kind: "stipend" }), null);
 });
@@ -111,9 +112,10 @@ test("an edit needs at least one field, and the patch reports only what changed"
   const existing = { amountMinor: 1_250_000, currency: "INR", referenceId: "UTR123", paidAt: paidAtOf("2026-11-20"), raw: { source: "manual_log", paymentId: "pay_1", opsNote: "n" } };
   const same = manualPayoutPatch(existing, updateSchema.parse({ amountMinor: 1_250_000, referenceId: "UTR123", paidOn: "2026-11-20" }));
   assert.deepEqual(same, { set: {}, changed: {} });
-  const p = manualPayoutPatch(existing, updateSchema.parse({ amountMinor: 1_300_000, currency: "USD", paymentId: "", notes: "new" }));
+  assert.equal(updateSchema.safeParse({ currency: "USD" }).success, false, "an edit cannot move a payout to USD");
+  const p = manualPayoutPatch({ ...existing, currency: "USD" }, updateSchema.parse({ amountMinor: 1_300_000, currency: "INR", paymentId: "", notes: "new" }));
   assert.equal(p.set.amountMinor, 1_300_000);
-  assert.equal(p.set.currency, "USD");
+  assert.equal(p.set.currency, "INR"); // an old dollar row is moved to rupees by the edit
   assert.deepEqual(p.set.raw, { source: "manual_log", opsNote: "new" });
   assert.deepEqual(Object.keys(p.changed).sort(), ["amountMinor", "currency", "notes", "paymentId"]);
   assert.deepEqual(p.changed.amountMinor, { from: 1_250_000, to: 1_300_000 });

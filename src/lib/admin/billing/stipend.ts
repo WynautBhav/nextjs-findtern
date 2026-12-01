@@ -21,7 +21,8 @@ const NO_TIME = "12:00";
 
 const fields = {
   amountMinor: z.number({ error: "Enter the amount" }).int("Enter the amount").positive("The amount must be more than 0").max(MAX_STIPEND_MINOR, "That amount is too large"),
-  currency: z.enum(["INR", "USD"], { error: "Pick INR or USD" }),
+  // Candidate money is ₹ only: the API refuses USD for any intern payout.
+  currency: z.literal("INR", { error: "Stipends and bonuses are paid in INR" }),
   referenceId: trimmed(64).min(1, "Enter the bank reference"),
   // "" means none (and, on an edit, clears it).
   paymentId: trimmed(64).optional(),
@@ -37,9 +38,7 @@ export const PAYOUT_KINDS = ["stipend", "completion_bonus"] as const;
 export const createSchema = z
   .object({ internId: z.string().trim().min(1, "Pick a candidate").max(64), kind: z.enum(PAYOUT_KINDS, { error: "Pick Stipend or Completion bonus" }).optional(), proposalId: trimmed(64).optional(), ...fields })
   .superRefine((b, ctx) => {
-    if (b.kind !== "completion_bonus") return;
-    if (!b.proposalId) ctx.addIssue({ code: "custom", path: ["proposalId"], message: "Pick the internship this bonus is for" });
-    else if (b.currency !== "INR") ctx.addIssue({ code: "custom", path: ["currency"], message: "A completion bonus is paid in INR" });
+    if (b.kind === "completion_bonus" && !b.proposalId) ctx.addIssue({ code: "custom", path: ["proposalId"], message: "Pick the internship this bonus is for" });
   });
 export const updateSchema = z
   .object(fields)
