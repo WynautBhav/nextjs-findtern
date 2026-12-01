@@ -16,7 +16,7 @@ export const SUBSCRIPTION_DEFAULTS: SubscriptionConfig = { priceInrMinor: 1_000_
 
 const MAX_DURATION_DAYS = 3650;
 const DAY_MS = 86_400_000;
-const EXPIRING_DAYS = 30;
+export const EXPIRING_DAYS = 30;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const positive = (v: unknown, max: number): number | null =>

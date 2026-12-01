@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 
 import { orderRefunds } from "@/lib/refund-accounting";
 import { getDb, schema } from "@/lib/db";
@@ -14,6 +14,28 @@ import { orderInternsLabel } from "@/lib/admin/order-list";
 import { invoiceBuyerOf } from "@/lib/invoice-buyer";
 import { notManualInvoice } from "@/lib/payroll-invoice";
 import { waiverFlagOf } from "@/lib/full-waiver";
+import { paymentMetaByOrder, type LinkedProposal, type PaymentMeta } from "@/lib/admin/payment-kind";
+
+/**
+ * Kind, channel, hiring fee and paid state for these orders: two queries however many orders (the links, then the
+ * proposals they and the orders' own notes name), then the pure rules in lib/admin/payment-kind.
+ */
+export async function loadPaymentMeta(orders: readonly { id: string; status: string; currency: string | null; raw: unknown }[]): Promise<Map<string, PaymentMeta>> {
+  if (orders.length === 0) return new Map();
+  const db = getDb();
+  const links = await db
+    .select({ paymentId: schema.employerPaymentProposals.paymentId, proposalId: schema.employerPaymentProposals.proposalId })
+    .from(schema.employerPaymentProposals)
+    .where(inArray(schema.employerPaymentProposals.paymentId, orders.map((o) => o.id)));
+  const ids = [...new Set([...links.map((l) => l.proposalId), ...orders.flatMap((o) => orderProposalIds(o.raw as Record<string, unknown> | null))])];
+  const proposals: LinkedProposal[] = ids.length
+    ? (await db
+        .select({ proposalId: schema.proposals.id, driveId: schema.proposals.driveId, offerDetails: schema.proposals.offerDetails, currency: schema.proposals.currency })
+        .from(schema.proposals)
+        .where(inArray(schema.proposals.id, ids)))
+    : [];
+  return paymentMetaByOrder(orders, links, proposals);
+}
 
 /** Rows plus the ids of test-employer orders: listed, but not revenue (lib/admin/revenue). */
 export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted: Set<string> }> {
@@ -49,6 +71,7 @@ export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted
 
   // Which interns each order paid for (legacy showed them on every order); the loader the employer's page uses.
   const hires = await loadInvoiceHires(db, rawOrders);
+  const meta = await loadPaymentMeta(rawOrders);
   // The same batch builder the employer's Orders page calls, so number, lines and promo note match their copy.
   const legacyPaid = rawOrders.filter(needsLegacyNumber);
   const invoices = employerInvoices({
@@ -70,6 +93,10 @@ export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted
       invoiceLines: inv?.lines,
       invoicePromo: inv ? inv.promo : undefined,
       id: o.id,
+      kind: meta.get(o.id)?.kind,
+      channel: meta.get(o.id)?.channel,
+      hiringFeeMinor: meta.get(o.id)?.hiringFeeMinor,
+      paidState: meta.get(o.id)?.paidState,
       invoiceNumber: o.invoiceNumber,
       orderId: o.orderId,
       paymentId: o.paymentId,

@@ -2,13 +2,14 @@ import Link from "next/link";
 
 import { AdminLoadError, AdminPageHeader, Panel } from "@/components/admin/panel";
 import { AdminTabs } from "@/components/admin/admin-tabs";
+import { StatCard, StatGrid } from "@/components/admin/stat-card";
 import { DataTable, IdentityCell, type Column } from "@/components/admin/data-table";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { canWrite } from "@/lib/admin/permissions";
 import { flattenParams, parsePageRequest, toQueryString, type RawSearchParams } from "@/lib/admin/params";
 import { getSession } from "@/lib/auth";
 import { formatDate, formatMoney } from "@/lib/format";
-import { filterCounts, filterSubscriptionRows, parseStatusFilter, SOURCE_LABELS, STATUS_FILTER_LABELS, STATUS_FILTERS, type SubscriptionRow } from "@/lib/subscription/admin-list";
+import { filterCounts, filterSubscriptionRows, parseStatusFilter, SOURCE_LABELS, STATUS_FILTER_LABELS, STATUS_FILTERS, type SubscriptionRow, type SubscriptionSummary } from "@/lib/subscription/admin-list";
 import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
 import { GrantAccessButton, RowActions, SubscriptionNotice } from "./subscription-actions";
 
@@ -22,16 +23,31 @@ function statusLabel(r: SubscriptionRow): string {
   return r.status === "none" ? "None" : r.status[0].toUpperCase() + r.status.slice(1);
 }
 
+/** The revenue tile: ex-GST money in the currency it was paid in. Rupees lead; dollars ride in the caption and are never added to them. */
+function revenueTile(revenue: SubscriptionSummary["revenue"]): { value: string; hint: string } {
+  const inr = revenue.INR;
+  const usd = revenue.USD;
+  const money = (minor: number, currency: string) => formatMoney(minor, currency, { zeroLabel: false });
+  if (!inr && !usd) return { value: money(0, "INR"), hint: "No paid subscriptions yet" };
+  const parts = [
+    inr ? `${money(inr.gstMinor, "INR")} GST on top` : null,
+    inr && usd ? `${money(usd.exGstMinor, "USD")} paid in dollars` : null,
+  ].filter(Boolean);
+  if (!inr && usd) return { value: money(usd.exGstMinor, "USD"), hint: "Paid in dollars, no GST" };
+  return { value: money(inr!.exGstMinor, "INR"), hint: parts.join(" · ") };
+}
+
 /** Findtern Pro employer subscriptions: who has it, until when, how they got it. Grant and revoke here; the price is in Pricing and fees. */
 export default async function AdminSubscriptionsPage({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
-  const status = parseStatusFilter(params.status);
+  const status = parseStatusFilter(params.status ?? params.tab);
+  const now = new Date();
   const req = parsePageRequest(params);
   const mayWrite = canWrite((await getSession())?.permissions, "/api/admin/subscriptions");
 
   let loaded: Awaited<ReturnType<typeof loadSubscriptionRows>> | null = null;
   try {
-    loaded = await loadSubscriptionRows();
+    loaded = await loadSubscriptionRows(now);
   } catch (error) {
     console.error("[admin/subscriptions] load failed", error);
   }
@@ -54,8 +70,9 @@ export default async function AdminSubscriptionsPage({ searchParams }: { searchP
     );
   }
 
-  const counts = filterCounts(loaded.rows);
-  const filtered = filterSubscriptionRows(loaded.rows, { status, q: req.search });
+  const counts = filterCounts(loaded.rows, now);
+  const filtered = filterSubscriptionRows(loaded.rows, { status, q: req.search, now });
+  const revenue = revenueTile(loaded.summary.revenue);
   const pages = Math.max(1, Math.ceil(filtered.length / req.perPage));
   const current = Math.min(req.page, pages);
   const shown = filtered.slice((current - 1) * req.perPage, current * req.perPage);
@@ -67,6 +84,7 @@ export default async function AdminSubscriptionsPage({ searchParams }: { searchP
     { header: "Status", cell: (r) => <StatusBadge tone={TONE[r.status]} label={statusLabel(r)} /> },
     { header: "Started", cell: (r) => <span className="whitespace-nowrap">{r.startedAt ? formatDate(r.startedAt) : "-"}</span> },
     { header: "Ends", cell: (r) => <span className="whitespace-nowrap">{r.endsAt ? formatDate(r.endsAt) : "-"}</span> },
+    { header: "Days left", numeric: true, cell: (r) => (r.daysLeft === null ? <span className="text-text-subtle">-</span> : <span className="nums">{r.daysLeft}</span>) },
     {
       header: "Source",
       cell: (r) => (
@@ -81,13 +99,14 @@ export default async function AdminSubscriptionsPage({ searchParams }: { searchP
       ),
     },
     {
-      header: "Amount",
+      header: "Fee ex-GST",
       numeric: true,
       cell: (r) => {
-        const amount = r.source === "promo" ? <span className="text-text-subtle">Waived</span> : r.amountMinor === null ? "-" : formatMoney(r.amountMinor, r.currency ?? "INR", { zeroLabel: false });
+        const amount = r.source === "promo" ? <span className="text-text-subtle">Waived</span> : r.feeExGstMinor === null ? "-" : formatMoney(r.feeExGstMinor, r.currency ?? "INR", { zeroLabel: false });
         return (
           <div className="flex flex-col items-end">
             <span>{amount}</span>
+            {r.source === "paid" && r.gstMinor ? <span className="text-[0.8125rem] text-text-subtle">+ {formatMoney(r.gstMinor, r.currency ?? "INR", { zeroLabel: false })} GST</span> : null}
             {r.orderRef ? (
               <Link
                 href={`/admin/orders?q=${encodeURIComponent(r.orderRef)}`}
@@ -122,6 +141,12 @@ export default async function AdminSubscriptionsPage({ searchParams }: { searchP
         </p>
       ) : null}
       <SubscriptionNotice />
+      <StatGrid cols={4} label="Findtern Pro figures" className="mb-6">
+        <StatCard label="Active" value={counts.active} hint="Everyone with access now" href={tabHref("active")} />
+        <StatCard label="Expiring in 30 days" value={counts.expiring} hint="Reminders go out at 30 and 7 days" tone={counts.expiring > 0 ? "warning" : "neutral"} href={tabHref("expiring")} />
+        <StatCard label="Expired" value={counts.expired} hint="Access has ended" href={tabHref("expired")} />
+        <StatCard label="Revenue ex-GST" value={revenue.value} hint={revenue.hint} fit />
+      </StatGrid>
       <section className="space-y-4">
         <AdminTabs
           label="Subscription status"

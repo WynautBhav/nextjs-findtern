@@ -7,6 +7,7 @@ import { readSkills, scoreOf } from "@/lib/employer-candidates";
 import { activeHireWhere, activeProject } from "@/lib/admin/scope";
 import { notify } from "@/lib/notify";
 import { sendPaymentReminders } from "@/lib/payment-reminders-job";
+import { sendProRenewalReminders } from "@/lib/subscription/renewal-job";
 import { hasFeedbackText } from "@/lib/interview-feedback";
 
 /**
@@ -186,6 +187,7 @@ export async function notificationJobs(now: Date = new Date()) {
     ["talent spotlight", talentSpotlight],
     ["interview feedback request", feedbackRequests],
     ["payment reminders", (now: Date) => sendPaymentReminders(now)],
+    ["pro renewal reminders", (now: Date) => sendProRenewalReminders(now)],
   ] as const) {
     await job(now).catch((e) => console.error(`[scheduler] ${name} failed`, e));
   }

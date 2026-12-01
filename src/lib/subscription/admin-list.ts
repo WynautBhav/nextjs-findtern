@@ -1,12 +1,15 @@
 import { isSubscriptionOrderRaw, subscriptionState, type SubscriptionConfig, type SubscriptionOverride, type SubscriptionState } from "../employer-subscription.ts";
 import { csvFilename, toCsv, type CsvColumn } from "../admin/csv.ts";
+import { isReceipt } from "../admin/revenue.ts";
+import { splitGst } from "../gst.ts";
+import { renewalOf } from "./renewal.ts";
 
 /**
  * The admin Subscriptions list, pure: one row per employer that has bought or been granted Findtern Pro, built
  * from their paid subscription orders and their admin override. No database here (`admin-list-load.ts` reads it).
  */
 
-export const STATUS_FILTERS = ["all", "active", "expiring", "expired", "revoked"] as const;
+export const STATUS_FILTERS = ["all", "active", "expiring", "renewals", "expired", "revoked"] as const;
 export type StatusFilter = (typeof STATUS_FILTERS)[number];
 export type SubscriptionSource = "paid" | "promo" | "manual";
 
@@ -14,6 +17,7 @@ export const STATUS_FILTER_LABELS: Record<StatusFilter, string> = {
   all: "All",
   active: "Active",
   expiring: "Expiring (30 days or less)",
+  renewals: "Renewals due",
   expired: "Expired",
   revoked: "Revoked",
 };
@@ -43,6 +47,9 @@ export type SubscriptionRow = {
   daysLeft: number | null;
   source: SubscriptionSource | null;
   amountMinor: number | null;
+  /** What the newest order paid without GST, and the GST on it (same currency); 0 for a waived order, null for a manual grant. */
+  feeExGstMinor: number | null;
+  gstMinor: number | null;
   currency: string | null;
   /** The newest subscription order's row id (links to the order in Orders); null for a pure manual grant. */
   paymentRowId: string | null;
@@ -52,6 +59,16 @@ export type SubscriptionRow = {
 };
 
 const isWaived = (p: { gateway: string | null }) => p.gateway === "promo_full_waiver";
+
+/**
+ * One order's money without GST. INR carries the 18% GST inside what was paid (the buyer is in India: the order is in INR);
+ * USD is an export with none. A waived or zero order moved no money, so it is 0 and 0.
+ */
+export function paymentExGst(p: { gateway: string | null; amountMinor: number; currency: string }): { exGstMinor: number; gstMinor: number } {
+  if (!isReceipt(p)) return { exGstMinor: 0, gstMinor: 0 };
+  const split = splitGst(p.amountMinor, p.currency === "INR" ? { kind: "unknown" } : { kind: "export" });
+  return { exGstMinor: split.baseMinor, gstMinor: split.totalMinor - split.baseMinor };
+}
 
 /** `status` as the list filters know it ("none" cannot occur: every listed employer has a payment or an override). */
 export function buildSubscriptionRows(i: {
@@ -85,6 +102,7 @@ export function buildSubscriptionRows(i: {
     const source: SubscriptionSource | null = grantSetsEnd || (!latest && grantInForce) ? "manual" : latest ? (isWaived(latest) ? "promo" : "paid") : null;
     const startedMs = counting[0]?.paidAt?.getTime() ?? (grantInForce && override?.grantedAt ? Date.parse(override.grantedAt) : null);
     const e = employerOf.get(employerId);
+    const fee = source === "manual" || !latest ? null : paymentExGst(latest);
     rows.push({
       employerId,
       company: e?.name?.trim() || "Unknown company",
@@ -96,6 +114,8 @@ export function buildSubscriptionRows(i: {
       daysLeft: state.daysLeft,
       source,
       amountMinor: source === "manual" || !latest ? null : latest.amountMinor,
+      feeExGstMinor: fee?.exGstMinor ?? null,
+      gstMinor: fee?.gstMinor ?? null,
       currency: source === "manual" || !latest ? null : latest.currency,
       paymentRowId: latest?.id ?? null,
       orderRef: latest?.orderId ?? null,
@@ -113,9 +133,11 @@ export function parseStatusFilter(v: string | null | undefined): StatusFilter {
 }
 
 /** "Active" counts everything with access (including the ones about to end); "Expiring" is the 30-day subset. */
-export function filterSubscriptionRows(rows: readonly SubscriptionRow[], f: { status: StatusFilter; q?: string | null }): SubscriptionRow[] {
+export function filterSubscriptionRows(rows: readonly SubscriptionRow[], f: { status: StatusFilter; q?: string | null; now?: Date }): SubscriptionRow[] {
   const q = (f.q ?? "").trim().toLowerCase();
+  const now = f.now ?? new Date();
   return rows.filter((r) => {
+    if (f.status === "renewals" && !renewalOf(r, now)) return false;
     if (f.status === "active" && !r.active) return false;
     if (f.status === "expiring" && r.status !== "expiring") return false;
     if ((f.status === "expired" || f.status === "revoked") && r.status !== f.status) return false;
@@ -123,8 +145,31 @@ export function filterSubscriptionRows(rows: readonly SubscriptionRow[], f: { st
   });
 }
 
-export function filterCounts(rows: readonly SubscriptionRow[]): Record<StatusFilter, number> {
-  return Object.fromEntries(STATUS_FILTERS.map((s) => [s, filterSubscriptionRows(rows, { status: s }).length])) as Record<StatusFilter, number>;
+export function filterCounts(rows: readonly SubscriptionRow[], now: Date = new Date()): Record<StatusFilter, number> {
+  return Object.fromEntries(STATUS_FILTERS.map((s) => [s, filterSubscriptionRows(rows, { status: s, now }).length])) as Record<StatusFilter, number>;
+}
+
+export type SubscriptionSummary = {
+  active: number;
+  expiring: number;
+  expired: number;
+  renewals: number;
+  /** Subscription money received, without GST and the GST on top, per currency (never added across currencies). */
+  revenue: Record<string, { exGstMinor: number; gstMinor: number }>;
+};
+
+/** The page's tiles. The counts are the tab counts (same filter, same rows); revenue is every paid subscription order, not only each company's newest. */
+export function subscriptionSummary(rows: readonly SubscriptionRow[], payments: readonly SubscriptionPaymentInput[], now: Date = new Date()): SubscriptionSummary {
+  const counts = filterCounts(rows, now);
+  const revenue: SubscriptionSummary["revenue"] = {};
+  for (const p of payments) {
+    if (p.status !== "paid" || !isSubscriptionOrderRaw(p.raw) || !isReceipt(p)) continue;
+    const { exGstMinor, gstMinor } = paymentExGst(p);
+    const cur = (revenue[p.currency] ??= { exGstMinor: 0, gstMinor: 0 });
+    cur.exGstMinor += exGstMinor;
+    cur.gstMinor += gstMinor;
+  }
+  return { active: counts.active, expiring: counts.expiring, expired: counts.expired, renewals: counts.renewals, revenue };
 }
 
 const ist = (iso: string | null) => (iso ? new Date(Date.parse(iso) + 330 * 60_000).toISOString().slice(0, 10) : "");
@@ -138,7 +183,9 @@ const CSV_COLUMNS: CsvColumn<SubscriptionRow>[] = [
   { header: "Ends (IST)", value: (r) => ist(r.endsAt) },
   { header: "Days left", value: (r) => r.daysLeft },
   { header: "Source", value: (r) => (r.source ? SOURCE_LABELS[r.source] : "") },
-  { header: "Amount", value: (r) => (r.amountMinor === null ? "" : (r.amountMinor / 100).toFixed(2)) },
+  { header: "Amount paid (incl. GST)", value: (r) => (r.amountMinor === null ? "" : (r.amountMinor / 100).toFixed(2)) },
+  { header: "Fee ex-GST", value: (r) => (r.feeExGstMinor === null ? "" : (r.feeExGstMinor / 100).toFixed(2)) },
+  { header: "GST", value: (r) => (r.gstMinor === null ? "" : (r.gstMinor / 100).toFixed(2)) },
   { header: "Currency", value: (r) => r.currency ?? "" },
   { header: "Order", value: (r) => r.orderRef ?? "" },
   { header: "Note", value: (r) => r.note },

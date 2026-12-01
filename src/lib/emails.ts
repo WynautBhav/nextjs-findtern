@@ -440,6 +440,31 @@ export const emails = {
     cta: ctaTo("View orders and invoice", "/employer/orders"),
   }),
 
+  /** 30 and 7 days before a Findtern Pro subscription ends. `endsOn` is a readable date. */
+  proRenewalReminder: (o: { name: string; endsOn: string; daysLeft: number }): EmailContent => ({
+    subject: `Findtern Pro ends in ${o.daysLeft} ${o.daysLeft === 1 ? "day" : "days"} | Findtern`,
+    preheader: `Renew by ${o.endsOn} to keep the CGPA and college filters.`,
+    heading: `Findtern Pro ends in ${o.daysLeft} ${o.daysLeft === 1 ? "day" : "days"}`,
+    greeting: hi(o.name),
+    lines: [`Your Findtern Pro subscription ends on ${o.endsOn}. Renew before then to keep the CGPA filter and the college filter and sort on Candidates.`],
+    facts: [["Plan", "Findtern Pro"], ["Ends on", o.endsOn]],
+    status: o.daysLeft <= 7 ? "Ending soon" : "Renewal due",
+    tone: o.daysLeft <= 7 ? "alert" : "wait",
+    cta: ctaTo("Renew Findtern Pro", "/employer/subscription"),
+  }),
+
+  /** To the Findtern team with the same reminder, so accounts can follow up. */
+  proRenewalAdmin: (o: { company: string; endsOn: string; daysLeft: number }): EmailContent => ({
+    subject: `Pro renewal due: ${o.company} | Findtern`,
+    preheader: `Findtern Pro for ${o.company} ends on ${o.endsOn}.`,
+    heading: "A Findtern Pro subscription is ending",
+    greeting: "Hi team,",
+    lines: [`${o.company} has ${o.daysLeft} ${o.daysLeft === 1 ? "day" : "days"} left on Findtern Pro. They were sent the renewal reminder.`],
+    facts: [["Company", o.company], ["Ends on", o.endsOn]],
+    cta: ctaTo("Open renewals", "/admin/subscriptions?status=renewals"),
+    reason: INTERNAL_REASON,
+  }),
+
   /** Sent when accounts re-sends an order's invoice: the PDF is made on the Orders page, so the mail points there. */
   invoiceCopy: (o: { employerName: string; invoiceNumber: string; amount: string }): EmailContent => ({
     subject: `Your Findtern invoice ${o.invoiceNumber}`,

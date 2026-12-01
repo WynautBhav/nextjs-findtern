@@ -1,6 +1,7 @@
 import type { InvoiceBuyerProfile } from "../gst.ts";
 import type { InvoiceLine } from "../invoice.ts";
 import type { StudentCohort } from "./billing/cohorts.ts";
+import type { PaidState, PaymentChannel, PaymentKind } from "./payment-kind.ts";
 
 /**
  * Employer orders and intern activation fees, as one row shape, plus the
@@ -40,6 +41,11 @@ export type AdminInvoiceRow = {
   buyer: InvoiceBuyerProfile;
   /** Interns this order paid for (employer orders). */
   interns?: string;
+  /** Employer orders: what it is, how its hires came, the hiring fee it recorded and whether money arrived (lib/admin/payment-kind). */
+  kind?: PaymentKind;
+  channel?: PaymentChannel | null;
+  hiringFeeMinor?: number | null;
+  paidState?: PaidState;
   promoCode?: string | null;
   /** Discount in minor units (0 = none recorded). */
   discountMinor?: number | null;
@@ -104,7 +110,7 @@ export const hasInvoiceDoc = (r: Pick<AdminInvoiceRow, "status" | "amountMinor" 
   r.invoiceBatchId !== undefined ? Boolean(r.invoiceBatchId) : hasTaxInvoice(r);
 
 /** Statuses where the money reached us (a refund comes after it). Nothing else may show an invoice number. */
-const RECEIVED_STATUSES = new Set(["paid", "refunded", "partially_refunded"]);
+export const RECEIVED_STATUSES = new Set(["paid", "refunded", "partially_refunded"]);
 
 /** The number shown in the table and searched: the stored serial, or the PDF's fallback for paid rows. */
 export function displayInvoiceNumber(r: Pick<AdminInvoiceRow, "id" | "invoiceNumber" | "displayNumber" | "status" | "amountMinor" | "invoiceBatchId"> & { flagOnly?: boolean }, prefix: string): string | null {

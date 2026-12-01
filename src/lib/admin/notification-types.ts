@@ -8,6 +8,7 @@ export const AUTO_NOTIFICATION_TYPES = [
   "employer_profile_completion_nudge",
   "timesheet_reminder",
   "payment_reminder",
+  "pro_renewal_reminder",
   "interview_reminder",
   "intern_onboarding_reminder",
 ];
