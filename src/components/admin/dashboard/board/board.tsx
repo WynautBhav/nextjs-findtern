@@ -459,17 +459,17 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
           </div>
         ) : (
           // A tree: the main line, then a branch drops from AI interviewed into the two sub-lines side by side.
-          <div className="md:min-w-[54rem]">
+          <div className="md:min-w-[54rem] md:pl-2">
             <Metro stations={stations} theme="night" narrow />
-            <div className="relative mt-6 grid gap-x-6 gap-y-8 md:mt-0 md:grid-cols-2 md:pt-14">
+            <div className="relative mt-6 grid gap-x-6 gap-y-8 md:mt-0 md:grid-cols-2 md:pt-16">
               {/* The branch (desktop): down from AI interviewed's ring, across, and down into each sub-line's first ring. */}
               <span aria-hidden className="absolute right-[3rem] top-0 hidden h-7 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
               <span aria-hidden className="absolute left-[3rem] right-[3rem] top-5 hidden h-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
-              <span aria-hidden className="absolute left-[3rem] top-5 hidden h-9 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
-              <span aria-hidden className="absolute left-[calc(50%+0.75rem+3rem)] top-5 hidden h-9 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
+              <span aria-hidden className="absolute left-[3rem] top-5 hidden h-11 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
+              <span aria-hidden className="absolute left-[calc(50%+0.75rem+3rem)] top-5 hidden h-11 w-2 rounded-full md:block" style={{ background: "var(--color-brand-500)" }} />
               {([["Internship", jr.internship, "a proposal"], ["Full-time", jr.fullTime, "an offer"]] as const).map(([title, l, noun]) => (
                 <section key={title} aria-label={`${title} lane`} className="relative min-w-0">
-                  <h3 className="mb-3 text-sm font-medium text-[#f2faf6] md:absolute md:-top-9 md:left-[4.5rem] md:mb-0">
+                  <h3 className="mb-3 text-sm font-medium text-[#f2faf6] md:absolute md:-top-8 md:left-[4.5rem] md:mb-0">
                     {title} <span className="font-normal text-[#a9cbbd]">· {pct(l.received.length, jr.stages[jr.stages.length - 1].reached.length) ?? 0}% of AI-interviewed got {noun}</span>
                   </h3>
                   {l.received.length ? <Metro stations={laneStations(title, l)} theme="night" narrow /> : <p className="text-sm text-[#a9cbbd]">No student has received {noun} yet.</p>}
