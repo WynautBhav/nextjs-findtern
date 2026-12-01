@@ -1,11 +1,13 @@
 import { placeOfSupply } from "../gst.ts";
 import type { InvoiceInput, InvoiceSeller } from "../invoice.ts";
 
-/** The GST tax invoice for a paid seat batch. Pure; the amount is GST-inclusive. */
+/** The GST tax invoice for a seat batch. Pure; the amount is GST-inclusive. */
 export function seatInvoiceInput(
   batch: { id: string; seats: number; amountMinor: number; invoiceNumber: string | null; referenceId?: string | null; paidAt: Date | null; createdAt: Date },
   college: { name: string; gstin: string | null; city: string | null; state: string | null },
   seller: InvoiceSeller,
+  /** Rolled-over bonus credit a set-off invoice took off (the batch amount is already net of it). */
+  credits?: { label: string; minor: number }[],
 ): InvoiceInput {
   return {
     invoiceNo: batch.invoiceNumber ?? "",
@@ -25,6 +27,7 @@ export function seatInvoiceInput(
       place: placeOfSupply({ currency: "INR", gstin: college.gstin, state: college.state }),
     },
     sac: "999293",
+    ...(credits?.length ? { credits } : {}),
   };
 }
 

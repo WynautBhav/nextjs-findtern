@@ -149,7 +149,7 @@ BEGIN
       ('proposals_status_check', 'proposals', 'status', '''draft'', ''sent'', ''interview_scheduled'', ''accepted'', ''processing'', ''hired'', ''completed'', ''rejected'', ''withdrawn'', ''expired'''),
       ('interviews_status_check', 'interviews', 'status', '''pending'', ''proposed'', ''waiting'', ''sent'', ''scheduled'', ''rescheduled'', ''live'', ''completed'', ''missed'', ''no_show'', ''cancelled'', ''canceled'', ''declined'', ''rejected'', ''accepted'', ''expired'''),
       ('intern_payments_status_check', 'intern_payments', 'status', '''created'', ''pending'', ''paid'', ''failed'', ''cancelled'', ''expired'', ''refunded'', ''partially_refunded'''),
-      ('employer_payments_status_check', 'employer_payments', 'status', '''created'', ''pending'', ''paid'', ''failed'', ''cancelled'', ''expired'', ''refunded'', ''partially_refunded'''),
+      ('employer_payments_status_check', 'employer_payments', 'status', '''created'', ''pending'', ''paid'', ''failed'', ''cancelled'', ''expired'', ''refunded'', ''partially_refunded'', ''void'''),
       ('intern_payouts_status_check', 'intern_payouts', 'status', '''pending'', ''paid'', ''completed'', ''failed'', ''cancelled'''),
       ('intern_payouts_kind_check', 'intern_payouts', 'kind', '''stipend'', ''completion_bonus'''),
       ('timesheets_status_check', 'timesheets', 'status', '''draft'', ''submitted'', ''approved'', ''rejected'''),
