@@ -12,3 +12,11 @@ export function statValueClass(fit: boolean, featured: boolean): string {
     "leading-none",
   );
 }
+
+/**
+ * Whether a figure must be sized to its card (the `fit` type) whatever the caller asked: a figure of 9+ characters
+ * ("₹5,25,000", "₹3,56,567.80") at the big fixed size runs out of a narrow tile once real amounts grow.
+ */
+export function needsFit(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length >= 9;
+}

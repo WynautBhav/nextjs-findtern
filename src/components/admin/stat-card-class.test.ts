@@ -14,3 +14,13 @@ for (const fit of [false, true]) {
     });
   }
 }
+
+test("a long figure is sized to its card, a short one keeps the big type", async () => {
+  const { needsFit } = await import("./stat-card-class.ts");
+  // Staging: "₹3,56,567.80" spilled 36px out of a Promo codes tile and "₹5,25,000" out of a Payouts tile at 390.
+  assert.equal(needsFit("₹3,56,567.80"), true);
+  assert.equal(needsFit("₹5,25,000"), true);
+  assert.equal(needsFit("₹40,200"), false);
+  assert.equal(needsFit(14), false);
+  assert.equal(needsFit("76%"), false);
+});

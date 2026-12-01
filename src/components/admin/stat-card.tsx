@@ -2,7 +2,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { Count } from "@/components/admin/motion";
 import { ArrowLinkButton } from "@/components/admin/panel";
-import { statValueClass } from "@/components/admin/stat-card-class";
+import { needsFit, statValueClass } from "@/components/admin/stat-card-class";
 import { cn } from "@/lib/utils";
 
 export type StatTone = "brand" | "accent" | "info" | "success" | "warning" | "neutral";
@@ -61,10 +61,12 @@ export function StatCard({
   /** Size the figure to the card (container query) and keep it on one line: for long money figures in narrow cards. */
   fit?: boolean;
 }) {
-  const valueClass = statValueClass(fit, featured);
+  // The figure that is sized: the rupee part of a ₹ + $ pair, else the value itself.
+  const pair = typeof value === "string" && /^[^+]+ \+ [−-]?\$[\d,.]+$/.test(value) ? (value.split(" + ") as [string, string]) : null;
+  const sized = fit || needsFit(pair ? pair[0] : value);
+  const valueClass = statValueClass(sized, featured);
   // A rupee + dollar figure (formatMoneyTotal "split": "₹4,25,747 + $370") keeps the rupee figure large and the dollar part
   // smaller beside or under it, so a long pair never runs out of the tile. The two are never summed.
-  const pair = typeof value === "string" && /^[^+]+ \+ [−-]?\$[\d,.]+$/.test(value) ? (value.split(" + ") as [string, string]) : null;
   const deltaClass = featured ? "text-[color:var(--admin-tile-ink)]" : deltaTone(delta);
 
   return (
@@ -91,7 +93,7 @@ export function StatCard({
         </p>
         {href ? <ArrowLinkButton href={href} label={`Open ${label}`} inverted={featured} stretch /> : null}
       </div>
-      <div className={cn("mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1", fit && "[container-type:inline-size]")}>
+      <div className={cn("mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1", sized && "[container-type:inline-size]")}>
         {animate && typeof value === "number" ? (
           <Count value={value} className={valueClass} />
         ) : pair ? (
