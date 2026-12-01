@@ -60,3 +60,34 @@ export function funnelRates(steps: number[]) {
   const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
   return steps.map((n, i) => ({ ofFirst: pct(n, steps[0] ?? 0), ofPrev: i === 0 ? 100 : pct(n, steps[i - 1]) }));
 }
+
+/** A promo discount as a share of the price before the code: 0 when nothing came off. */
+export function discountPct(discountMinor: number, paidMinor: number): number {
+  const d = Math.max(0, Number(discountMinor) || 0);
+  const p = Math.max(0, Number(paidMinor) || 0);
+  return d > 0 ? (d / (d + p)) * 100 : 0;
+}
+
+/**
+ * Promo use in ten discount bands (0–10% … 90–100%; exactly 10% falls in 10–20%, 100% in 90–100%), the most-used codes,
+ * and one list per band and per code. `prefix` keeps two series' view keys apart on the All tab.
+ */
+export function promoUsage(items: { pct: number; code: string; record: BillingRecord }[], prefix: string, topCodes = 3) {
+  const bands = Array.from({ length: 10 }, (_, i) => ({ label: `${i * 10}–${i * 10 + 10}%`, rows: [] as BillingRecord[] }));
+  for (const it of items) bands[Math.min(9, Math.max(0, Math.floor(it.pct / 10)))].rows.push(it.record);
+  const byCode = new Map<string, BillingRecord[]>();
+  for (const it of items) byCode.set(it.code, [...(byCode.get(it.code) ?? []), it.record]);
+  const codes = [...byCode.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, topCodes);
+  const views: [string, string, BillingRecord[]][] = [
+    ...bands.map((b, i): [string, string, BillingRecord[]] => [`${prefix}band:${i}`, `Promo codes, ${b.label} off`, b.rows]),
+    ...codes.map(([code, rows], i): [string, string, BillingRecord[]] => [`${prefix}code:${i}`, `Promo code ${code}`, rows]),
+  ];
+  return {
+    total: items.length,
+    avgPct: items.length ? Math.round(items.reduce((s, it) => s + it.pct, 0) / items.length) : 0,
+    distinctCodes: byCode.size,
+    bands: bands.map((b, i) => ({ label: b.label, n: b.rows.length, view: `${prefix}band:${i}` })),
+    codes: codes.map(([code, rows], i) => ({ code, n: rows.length, view: `${prefix}code:${i}` })),
+    views,
+  };
+}

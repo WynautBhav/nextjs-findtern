@@ -9,6 +9,7 @@ import { loadOrders } from "@/lib/admin/employer-orders-load";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { legacyFeeFlag } from "@/lib/admin/fee-flag";
 import { gatewayLabel, hasTaxInvoice } from "@/lib/admin/invoice-rows";
+import { paymentPromo } from "@/lib/admin/payment-promo";
 import { isMoneyReceived, isReceipt, istDayKey, istMonthKeys } from "@/lib/admin/revenue";
 import { isTestEmployer } from "@/lib/admin/scope";
 import { payoutKindLabel } from "@/lib/admin/payout-kind";
@@ -18,9 +19,9 @@ import {
   classifyBatch, classifyOrder, classifyStudent, studentSettled, type StudentFacts,
 } from "./cohorts";
 import { addMoney, consolidateInr, NO_MONEY, sumMoney, type Money } from "./currency";
-import { monthlyFlow, rankBy } from "./insights";
+import { discountPct, monthlyFlow, promoUsage, rankBy } from "./insights";
 import { isManualPayout } from "./stipend";
-import type { BillingInsights, BillingRecord, BillingSummary, BillingTab, InvoiceLink, Kpi, Slice } from "./types";
+import type { BillingInsights, BillingRecord, PromoSeries, BillingSummary, BillingTab, InvoiceLink, Kpi, Slice } from "./types";
 
 /**
  * Billing, read side. Every figure and every list line is computed from the same rows here, so a KPI, its chart slice
@@ -49,6 +50,10 @@ function blank(over: Partial<BillingRecord> & Pick<BillingRecord, "id" | "title"
 
 /** The last twelve India months, oldest first: the window every money-in / money-out chart draws. */
 const flowMonths = () => istMonthKeys(new Date(), 12);
+
+function promoSeries(key: string, label: string, unit: string, u: ReturnType<typeof promoUsage>): PromoSeries {
+  return { key, label, unit, total: u.total, avgPct: u.avgPct, distinctCodes: u.distinctCodes, bands: u.bands, codes: u.codes };
+}
 
 function viewMap(entries: [string, string, BillingRecord[]][]) {
   return new Map(entries.map(([key, title, rows]) => [key, { title, rows: rows.slice().sort(newestFirst) }]));
@@ -112,7 +117,7 @@ export async function buildIntern(): Promise<Built> {
 
   const paymentRecord = (p: (typeof payments)[number]): BillingRecord => {
     const u = userOf.get(p.internId);
-    const promo = (p.raw as { promoCode?: unknown } | null)?.promoCode;
+    const promo = paymentPromo(p.raw, undefined, p.amountMinor).code;
     return blank({
       id: p.id,
       title: fullName(u),
@@ -169,7 +174,19 @@ export async function buildIntern(): Promise<Built> {
   const flow = monthlyFlow(receivedRecords, [...stipends, ...bonuses].map(payoutRecord), flowMonths());
   const routes = rankBy(receivedRecords, (r) => r.tag, (r) => r.tag);
   const reached = students.filter((s) => s.settled || s.rows.length > 0);
+  // One use per student: their latest paid payment that carried a code.
+  const studentPromos = students.flatMap((s) => {
+    const used = s.paidRows
+      .map((p) => ({ p, promo: paymentPromo(p.raw, undefined, p.amountMinor) }))
+      .filter((x) => x.promo.code)
+      .sort((a, b) => (b.p.paidAt?.getTime() ?? 0) - (a.p.paidAt?.getTime() ?? 0))[0];
+    if (!used?.promo.code) return [];
+    const pct = discountPct(used.promo.discountMinor, used.p.amountMinor);
+    return [{ pct, code: used.promo.code, record: { ...studentRecord(s), tag: `Promo ${used.promo.code} · ${Math.round(pct)}% off` } }];
+  });
+  const promoUse = promoUsage(studentPromos, "s:");
   const insights: BillingInsights = {
+    promos: [promoSeries("students", "Students", "student", promoUse)],
     flow: { inLabel: "Fees received", outLabel: "Stipends and bonuses paid", months: flow.points, approx: flow.approx, note: "" },
     funnel: {
       title: "From sign-up to paid",
@@ -187,6 +204,7 @@ export async function buildIntern(): Promise<Built> {
   const views = viewMap([
     ...flow.views,
     ...routes.views,
+    ...promoUse.views,
     ["reached", "Students who reached payment", reached.map(studentRecord)],
     ["signed_up", "All signed-up students", records],
     ["paid_students", "Paid students", students.filter((s) => s.settled).map(studentRecord)],
@@ -275,9 +293,18 @@ export async function buildEmployer(): Promise<Built> {
   const flow = monthlyFlow(paidRecords, refundRecords, flowMonths());
   const top = rankBy(paidRecords, (r) => r.subtitle || r.title, (r) => r.title);
   const orderedIds = new Set(real.map((o) => o.partyId));
+  // One use per paid order that carried a code.
+  const orderPromos = real
+    .filter((o) => o.status === "paid" && o.promoCode)
+    .map((o) => {
+      const pct = discountPct(o.discountMinor ?? 0, o.amountMinor);
+      return { pct, code: o.promoCode as string, record: { ...orderRecord(o), tag: `Promo ${o.promoCode} · ${Math.round(pct)}% off` } };
+    });
+  const promoUse = promoUsage(orderPromos, "e:");
   const ordered = realEmployers.filter((e) => orderedIds.has(e.id));
   const paying = realEmployers.filter((e) => payingIds.has(e.id));
   const insights: BillingInsights = {
+    promos: [promoSeries("employers", "Employer orders", "order", promoUse)],
     flow: { inLabel: "Orders paid", outLabel: "Refunded", months: flow.points, approx: flow.approx, note: "Refunds are shown in the month the order was paid." },
     funnel: {
       title: "From sign-up to paying",
@@ -295,6 +322,7 @@ export async function buildEmployer(): Promise<Built> {
   const views = viewMap([
     ...flow.views,
     ...top.views,
+    ...promoUse.views,
     ["ordered", "Employers who placed an order", ordered.map(employerRecord)],
     ["refund_money", "Money refunded to employers", refundRecords],
     ["employers", "All employers", realEmployers.map(employerRecord)],
@@ -381,6 +409,7 @@ export async function buildCollege(): Promise<Built> {
   const ordered = colleges.filter((c) => orderedIds.has(c.id));
   const payingColleges = colleges.filter((c) => paidIds.has(c.id));
   const insights: BillingInsights = {
+    promos: [],
     flow: { inLabel: "Batches paid", outLabel: "Paid out to colleges", months: flow.points, approx: false, note: "" },
     funnel: {
       title: "From listed to paying",
@@ -461,6 +490,7 @@ export async function buildAll(): Promise<Built> {
     return `${src}|${src === "College" ? r.title : r.subtitle || r.title}`;
   }, (r) => r.title);
   const insights: BillingInsights = {
+    promos: [...i.summary.insights.promos, ...e.summary.insights.promos],
     flow: { inLabel: "Received", outLabel: "Paid out and refunded", months: flow.points, approx: flow.approx, note: "Employer refunds are shown in the month the order was paid." },
     funnel: null,
     balance: { received: total, paidOut: out, refunded },
@@ -470,6 +500,8 @@ export async function buildAll(): Promise<Built> {
   const views = viewMap([
     ...flow.views,
     ...top.views,
+    // The promo bars open the same lists as on the Intern and Employer tabs.
+    ...[...i.views, ...e.views].filter(([k]) => /^[se]:(band|code):/.test(k)).map(([k, v]): [string, string, BillingRecord[]] => [k, v.title, v.rows]),
     ["received", "Everything received", [...receipts.intern, ...receipts.employer, ...receipts.college]],
     ["paid_out", "Everything paid out", outRows],
     ["awaiting", "Waiting on a payment", [...tagged("student", rec(i, "pending_students")), ...tagged("employer", rec(e, "unpaid")), ...tagged("college", rec(c, "pending"))]],

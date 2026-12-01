@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { funnelRates, monthlyFlow, rankBy } from "./insights.ts";
+import { discountPct, funnelRates, monthlyFlow, promoUsage, rankBy } from "./insights.ts";
 import type { BillingRecord } from "./types.ts";
 
 const rec = (id: string, at: string | null, inr: number, usd = 0, over: Partial<BillingRecord> = {}): BillingRecord => ({
@@ -52,4 +52,28 @@ test("rankBy groups, ranks by INR-equivalent money, caps at the limit and keeps 
 test("funnelRates gives share of the first and of the previous step, and 0 on an empty base", () => {
   assert.deepEqual(funnelRates([200, 50, 30]), [{ ofFirst: 100, ofPrev: 100 }, { ofFirst: 25, ofPrev: 25 }, { ofFirst: 15, ofPrev: 60 }]);
   assert.deepEqual(funnelRates([0, 0]), [{ ofFirst: 0, ofPrev: 100 }, { ofFirst: 0, ofPrev: 0 }]);
+});
+
+test("discountPct is the share of the pre-code price, 0 without a discount", () => {
+  assert.equal(discountPct(0, 1000), 0);
+  assert.equal(discountPct(250, 750), 25);
+  assert.equal(discountPct(1000, 0), 100);
+});
+
+test("promoUsage bands every use once (edges go up, 100% in the last band) and ranks codes", () => {
+  const r = (id: string) => rec(id, null, 0);
+  const items = [
+    { pct: 0, code: "A", record: r("1") },
+    { pct: 9.99, code: "A", record: r("2") },
+    { pct: 10, code: "B", record: r("3") },
+    { pct: 55, code: "B", record: r("4") },
+    { pct: 100, code: "A", record: r("5") },
+  ];
+  const u = promoUsage(items, "s:");
+  assert.deepEqual(u.bands.map((b) => b.n), [2, 1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  assert.equal(u.bands.reduce((s, b) => s + b.n, 0), u.total);
+  assert.equal(u.bands[9].label, "90–100%");
+  assert.deepEqual(u.codes.map((c) => [c.code, c.n, c.view]), [["A", 3, "s:code:0"], ["B", 2, "s:code:1"]]);
+  assert.equal(u.avgPct, 35);
+  assert.deepEqual(u.views.find(([k]) => k === "s:band:0")?.[2].map((x) => x.id), ["1", "2"]);
 });

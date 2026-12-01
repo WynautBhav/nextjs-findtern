@@ -43,7 +43,20 @@ export type FunnelStep = { label: string; n: number; view: string };
 /** One ranked payer or payment route. `minor` (INR-equivalent) sizes the bar. */
 export type RankRow = { key: string; label: string; money: Money; minor: number; count: number; view: string };
 
+/** Promo-code use in ten discount bands, for one kind of payer. `unit` names what one use is (a student, an order). */
+export type PromoSeries = {
+  key: string;
+  label: string;
+  unit: string;
+  total: number;
+  avgPct: number;
+  distinctCodes: number;
+  bands: FunnelStep[];
+  codes: { code: string; n: number; view: string }[];
+};
+
 export type BillingInsights = {
+  promos: PromoSeries[];
   flow: { inLabel: string; outLabel: string; months: FlowMonth[]; approx: boolean; note: string };
   funnel: { title: string; caption: string; steps: FunnelStep[] } | null;
   /** All tab only: received against everything that went back out. */

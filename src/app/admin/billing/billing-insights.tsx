@@ -7,7 +7,7 @@ import { useWidth } from "@/components/admin/charts/use-width";
 import { niceTicks } from "@/lib/admin/chart-geometry";
 import { consolidateInr, formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
 import { funnelRates } from "@/lib/admin/billing/insights";
-import type { BillingInsights, FlowMonth } from "@/lib/admin/billing/types";
+import type { BillingInsights, FlowMonth, PromoSeries } from "@/lib/admin/billing/types";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -331,6 +331,117 @@ export function RankingPanel({ ranking, inrView, onOpen }: { ranking: BillingIns
           <button type="button" onClick={() => onOpen(ranking.allView, ranking.title)} aria-haspopup="dialog" className="apple-spring rounded-full px-3 py-1.5 font-medium text-foreground hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11">
             View all
           </button>
+        </div>
+      </PanelBody>
+    </Panel>
+  );
+}
+
+/* ── Promo codes by discount band ────────────────────────────────────────── */
+
+const PROMO_TONE = ["bg-[color:var(--admin-tile)]", "bg-[color:var(--color-accent-500)]"];
+
+export function PromoPanel({ promos, onOpen }: { promos: PromoSeries[]; onOpen: Open }) {
+  const max = Math.max(1, ...promos.flatMap((s) => s.bands.map((b) => b.n)));
+  const total = promos.reduce((s, x) => s + x.total, 0);
+  const two = promos.length > 1;
+  const busiest = promos.map((s) => s.bands.reduce((best, b) => (b.n > best.n ? b : best), s.bands[0]));
+  const finding = promos
+    .filter((s) => s.total > 0)
+    .map((s, i) => `${n(s.total)} ${s.label.toLowerCase()} used a code, most at ${busiest[i]?.label} off`)
+    .join("; ");
+  return (
+    <Panel>
+      <PanelHeader
+        title="Promo codes by discount"
+        description={total ? `${finding}.` : "No promo code has been used yet."}
+        action={
+          two ? (
+            <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-subtle">
+              {promos.map((s, i) => (
+                <li key={s.key} className="flex items-center gap-1.5">
+                  <span aria-hidden className={cn("inline-block size-2.5 rounded-[3px]", PROMO_TONE[i])} />
+                  {s.label}
+                </li>
+              ))}
+            </ul>
+          ) : null
+        }
+      />
+      <PanelBody className="grid gap-6 pt-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <div className="grid h-56 grid-cols-10 items-end gap-1 border-b border-[color:var(--admin-rule)] sm:gap-2" role="group" aria-label="Promo code uses by discount band. Each bar opens its list.">
+            {promos[0]?.bands.map((band, b) => (
+              <div key={band.label} className="flex h-full min-w-0 items-end justify-center gap-0.5">
+                {promos.map((s, i) => {
+                  const x = s.bands[b];
+                  const h = (x.n / max) * 100;
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => onOpen(x.view, `${s.label}, ${x.label} off`)}
+                      aria-haspopup="dialog"
+                      aria-label={`${s.label}, ${x.label} off: ${n(x.n)} ${x.n === 1 ? s.unit : `${s.unit}s`}. Open the list`}
+                      disabled={x.n === 0}
+                      className="group flex h-full w-full max-w-9 min-w-0 flex-col items-center justify-end rounded-t-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default"
+                    >
+                      <span className={cn("nums mb-1 text-[11px]", x.n ? "font-semibold text-foreground" : "text-text-subtle")}>{n(x.n)}</span>
+                      <span
+                        aria-hidden
+                        className={cn("block w-full rounded-t-[3px] transition-opacity group-hover:opacity-80", PROMO_TONE[i])}
+                        style={{ height: x.n ? `max(3px, calc(${h}% - 1.5rem))` : 0 }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <div aria-hidden className="mt-2 grid grid-cols-10 gap-1 text-center text-[11px] leading-tight text-text-subtle sm:gap-2">
+            {promos[0]?.bands.map((band, b) => (
+              <span key={band.label} className={b % 2 ? "max-sm:invisible" : undefined}>
+                {band.label.replace("%", "")}%
+              </span>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-text-subtle">Discount = what the code took off, as a share of the price before it. Click a bar for the list.</p>
+        </div>
+        <div className="space-y-5">
+          {promos.map((s, i) => (
+            <section key={s.key} aria-label={s.label}>
+              <h3 className="flex items-center gap-2 text-sm font-medium text-foreground">
+                {two ? <span aria-hidden className={cn("inline-block size-2.5 rounded-[3px]", PROMO_TONE[i])} /> : null}
+                {s.label}
+              </h3>
+              <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
+                <div>
+                  <dt className="text-xs text-text-subtle">Used a code</dt>
+                  <dd className="nums font-semibold text-foreground">{n(s.total)}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-text-subtle">Average off</dt>
+                  <dd className="nums font-semibold text-foreground">{s.total ? `${s.avgPct}%` : "–"}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-text-subtle">Codes</dt>
+                  <dd className="nums font-semibold text-foreground">{n(s.distinctCodes)}</dd>
+                </div>
+              </dl>
+              {s.codes.length ? (
+                <ol className="mt-2 divide-y divide-[color:var(--admin-rule)]">
+                  {s.codes.map((c) => (
+                    <li key={c.code}>
+                      <button type="button" onClick={() => onOpen(c.view, `Promo code ${c.code}`)} aria-haspopup="dialog" className={cn(ROW_BTN, "flex items-baseline justify-between gap-3 px-2 py-2 text-sm touch:min-h-11")}>
+                        <span className="truncate font-mono text-foreground">{c.code}</span>
+                        <span className="nums shrink-0 text-text-subtle">{n(c.n)} {c.n === 1 ? s.unit : `${s.unit}s`}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              ) : null}
+            </section>
+          ))}
         </div>
       </PanelBody>
     </Panel>

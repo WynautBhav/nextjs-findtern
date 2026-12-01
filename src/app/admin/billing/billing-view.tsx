@@ -12,7 +12,7 @@ import { formatMoneyTotal } from "@/lib/admin/billing/currency";
 import type { BillingSummary, InvoiceLink, Kpi, ManualStipend, Slice } from "@/lib/admin/billing/types";
 import { cn } from "@/lib/utils";
 
-import { BalancePanel, FlowPanel, FunnelPanel, RankingPanel } from "./billing-insights";
+import { BalancePanel, FlowPanel, FunnelPanel, PromoPanel, RankingPanel } from "./billing-insights";
 import { InvoiceDialog } from "./invoice-dialog";
 import { RecordsDialog } from "./records-dialog";
 import { StipendDialog } from "./stipend-dialog";
@@ -177,6 +177,8 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
         <Breakdown summary={summary} inr={inr} onOpen={(s) => setList({ view: s.view, title: s.label })} />
         <RankingPanel ranking={summary.insights.ranking} inrView={inr} onOpen={open} />
       </div>
+
+      {summary.insights.promos.length ? <PromoPanel promos={summary.insights.promos} onOpen={open} /> : null}
 
       {list ? (
         <RecordsDialog
