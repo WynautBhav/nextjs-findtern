@@ -11,7 +11,7 @@ export type InvoiceKind = "intern" | "employer" | "college" | "payout";
 export type InvoiceLink = { kind: InvoiceKind; id: string } | { reason: string };
 
 /** A manually logged stipend, with what the edit form needs. */
-export type ManualStipend = { id: string; internId: string; amountMinor: number; currency: "INR" | "USD"; referenceId: string; paymentId: string; paidOn: string; notes: string };
+export type ManualStipend = { id: string; internId: string; amountMinor: number; currency: "INR" | "USD"; referenceId: string; paymentId: string; paidOn: string; paidTime: string; notes: string };
 
 /** One line of any drill-down list (a student, a payment, an order, a seat batch, a payout). */
 export type BillingRecord = {

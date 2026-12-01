@@ -1,46 +1,40 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, Pencil, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { sendInline } from "@/components/admin/inline-control";
-import { useConfirm } from "@/components/app/use-confirm";
 import { buttonClass } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-const OPTIONS = [
-  { value: "paid", label: "Paid" },
-  { value: "failed", label: "Failed" },
-] as const;
+const FIELD =
+  "h-10 w-full rounded-md border border-ink-300 bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 md:text-sm touch:h-11 disabled:opacity-60";
 
-type Status = (typeof OPTIONS)[number]["value"];
-
-const fieldClass =
-  "h-9 w-full rounded-apple-sm border border-ink-200 bg-surface px-2.5 text-base font-normal text-ink-900 placeholder:text-text-subtle focus-visible:border-brand-600 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600 max-lg:h-11 sm:text-sm";
+/** Now in India time, as the `YYYY-MM-DD` and `HH:mm` the inputs and the API use (the server reads them as India time). */
+function istNow() {
+  const iso = new Date(Date.now() + 330 * 60_000).toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+}
 
 /**
- * Row-level payout editor for the payout and transaction tables.
+ * Row-level payout editor for the payout and transaction tables: one button, "Mark paid", that opens a dialog.
  *
- * Bank transfers happen outside the app, so the ledger needs a hand: pick
- * paid or failed, type the UTR / bank reference, optionally leave a note for
- * the team. Paid requires the reference (the API refuses it otherwise, and
- * the refusal is shown as is). Only a pending payout can be settled
- * (ADP-31); a settled one is history, so nothing renders for it when
+ * Bank transfers happen outside the app, so the dialog asks for what the ledger needs: the bank Reference ID (required),
+ * the date and time it was paid (now by default, never in the future) and an optional note for the team. OK marks it
+ * paid in one step (the API repeats every check). "Mark failed" is in the same dialog for a transfer that did not go
+ * through. Only a pending payout can be settled (ADP-31); a settled one is history, so nothing renders for it when
  * `status` is passed.
  *
- * Both outcomes are final for the ledger (a paid payout is never reopened and
- * a failed one is re-queued by hand), so saving asks first, with Cancel
- * focused.
- *
- * The note is an ops note (`raw.opsNote`); the payout's `notes` column keeps
- * its legacy meaning, the role name in the stipend email (DB-17).
+ * The note is an ops note (`raw.opsNote`); the payout's `notes` column keeps its legacy meaning, the role name in the
+ * stipend email (DB-17).
  */
 export function PayoutEditor({
   payoutId,
   initialReference,
   initialNote,
   status,
+  summary,
   onSaved,
 }: {
   payoutId: string;
@@ -48,158 +42,133 @@ export function PayoutEditor({
   initialNote?: string | null;
   /** Current status; when given and not pending, nothing is rendered. */
   status?: string;
+  /** One line saying which payout this is, e.g. "₹2,000 completion bonus to Sana Kapoor". */
+  summary?: string;
   /** Called once after the ledger accepted the change, before the page refreshes (the dashboard peek uses it to clear the row). */
   onSaved?: () => void;
 }) {
   const router = useRouter();
-  const { ask, dialog } = useConfirm();
-  const errorId = useId();
+  const uid = useId();
   const [open, setOpen] = useState(false);
-  const [choice, setChoice] = useState<Status>("paid");
   const [reference, setReference] = useState(initialReference ?? "");
+  const [paidOn, setPaidOn] = useState("");
+  const [paidTime, setPaidTime] = useState("");
   const [note, setNote] = useState(initialNote ?? "");
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<"paid" | "failed" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const formRef = useRef<HTMLFormElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (open) formRef.current?.querySelector<HTMLElement>("[role=radio]")?.focus();
-  }, [open]);
 
   if (status !== undefined && status !== "pending") return null;
 
-  function close() {
-    setOpen(false);
+  function show() {
+    const now = istNow();
+    setReference(initialReference ?? "");
+    setPaidOn(now.date);
+    setPaidTime(now.time);
+    setNote(initialNote ?? "");
     setError(null);
-    triggerRef.current?.focus();
+    setOpen(true);
   }
 
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
+  async function save(choice: "paid" | "failed") {
     const ref = reference.trim();
-    // Said here too, so a missing reference is named before a request goes out (QA-103).
-    if (choice === "paid" && !ref) {
-      setError("Add the bank reference to mark it paid.");
-      return;
-    }
-    const paid = choice === "paid";
-    const ok = await ask({
-      title: paid ? "Mark this payout as paid?" : "Mark this payout as failed?",
-      body: paid
-        ? `Records the transfer as sent (reference ${ref}) and emails the candidate. A paid payout cannot be reopened.`
-        : "Records that the transfer did not go through. The payout leaves the pending queue.",
-      confirmLabel: paid ? "Yes, mark paid" : "Yes, mark failed",
-    });
-    if (!ok) return;
-    setSaving(true);
-    setError(null);
     const body: Record<string, unknown> = { status: choice, referenceId: ref || null };
-    if (note.trim() !== (initialNote ?? "").trim()) body.opsNote = note.trim() || null;
-    const result = await sendInline({ url: `/api/admin/payouts/${encodeURIComponent(payoutId)}`, method: "PATCH" }, body);
-    setSaving(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    if (choice === "paid") {
+      // Said here too, so a missing reference or a future time is named before a request goes out (QA-103).
+      if (!ref) return setError("Add the bank reference to mark it paid.");
+      if (!paidOn || !paidTime) return setError("Pick the date and time it was paid.");
+      const now = istNow();
+      if (`${paidOn}T${paidTime}` > `${now.date}T${now.time}`) return setError("The paid time cannot be in the future.");
+      body.paidOn = paidOn;
+      body.paidTime = paidTime;
     }
+    if (note.trim() !== (initialNote ?? "").trim()) body.opsNote = note.trim() || null;
+    setSaving(choice);
+    setError(null);
+    const result = await sendInline({ url: `/api/admin/payouts/${encodeURIComponent(payoutId)}`, method: "PATCH" }, body);
+    setSaving(null);
+    if (!result.ok) return setError(result.error);
     onSaved?.();
     setOpen(false);
-    triggerRef.current?.focus();
     router.refresh();
   }
 
+  const busy = saving !== null;
   return (
     <div className="min-w-0">
-      {dialog}
-      {!open ? (
-        <button
-          ref={triggerRef}
-          type="button"
-          onClick={() => {
-            setChoice("paid");
-            setReference(initialReference ?? "");
-            setNote(initialNote ?? "");
-            setOpen(true);
-          }}
-          className="group inline-flex min-h-9 items-center gap-2 rounded-apple-sm px-1.5 text-left text-sm text-ink-800 hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-brand-600 max-lg:min-h-11"
-        >
-          <span className="min-w-0">
-            <span className="font-medium text-brand-800">Mark paid or failed</span>
-          </span>
-          <span className="sr-only"> (edit payout status)</span>
-          <Pencil className="size-3.5 shrink-0 text-text-subtle group-hover:text-brand-700" aria-hidden />
-        </button>
-      ) : (
-        <form
-          ref={formRef}
-          onSubmit={save}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && !saving) {
-              e.stopPropagation();
-              close();
-            }
-          }}
-          aria-label="Edit payout status"
-          aria-describedby={error ? errorId : undefined}
-          className="flex min-w-56 max-w-full flex-col gap-2 rounded-apple-md border border-brand-200 bg-card p-2.5 shadow-sm"
-        >
-          <div className="grid gap-2">
-            <div className="grid gap-1 text-xs font-medium text-ink-700">
-              <span id={`${errorId}-status`}>New status</span>
-              <div role="radiogroup" aria-labelledby={`${errorId}-status`} className="grid auto-cols-fr grid-flow-col gap-1.5">
-                {OPTIONS.map((o) => (
-                  <label
-                    key={o.value}
-                    className={cn(
-                      "flex h-9 cursor-pointer items-center justify-center rounded-apple-sm border px-2 text-sm font-semibold touch:h-11 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
-                      choice === o.value ? "border-brand-600 bg-brand-50 text-brand-800" : "border-ink-200 bg-card text-ink-600 hover:bg-ink-50",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name={`${errorId}-status`}
-                      value={o.value}
-                      checked={choice === o.value}
-                      onChange={() => setChoice(o.value)}
-                      className="sr-only"
-                    />
-                    {o.label}
-                  </label>
-                ))}
-              </div>
-            </div>
-            <label className="grid gap-1 text-xs font-medium text-ink-700">
-              Bank reference (required when paid)
+      <button type="button" onClick={show} className={buttonClass({ variant: "outline", size: "sm" })}>
+        Mark paid
+        <span className="sr-only"> (record this payout as paid or failed)</span>
+      </button>
+      <Dialog open={open} onOpenChange={(next) => !next && !busy && setOpen(false)}>
+        <DialogContent className="max-w-[calc(100%-1rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mark payout paid</DialogTitle>
+            <DialogDescription>{summary ?? "Record the bank transfer you made."}</DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save("paid");
+            }}
+            className="space-y-4"
+            noValidate
+          >
+            <div className="space-y-1.5">
+              <label htmlFor={`${uid}-ref`} className="text-sm font-medium text-foreground">
+                Reference ID
+              </label>
               <input
-                value={reference}
-                onChange={(e) => { setReference(e.target.value); setError(null); }}
-                placeholder="UTR / NEFT reference"
+                id={`${uid}-ref`}
+                autoFocus
+                required
+                autoComplete="off"
                 maxLength={64}
-                className={fieldClass}
+                placeholder="UTR / NEFT reference"
+                value={reference}
+                onChange={(e) => {
+                  setReference(e.target.value);
+                  setError(null);
+                }}
+                aria-describedby={error ? `${uid}-err` : undefined}
+                className={FIELD}
               />
-            </label>
-            <label className="grid gap-1 text-xs font-medium text-ink-700">
-              Note for the team (optional)
-              <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} className={fieldClass} />
-            </label>
-          </div>
-          {error ? (
-            <span id={errorId} role="alert" className="block max-w-56 whitespace-normal text-xs font-medium text-danger">
-              {error}
-            </span>
-          ) : null}
-          <div className="flex items-center gap-1.5">
-            <button type="submit" disabled={saving} className={buttonClass({ variant: "primary", size: "sm" })}>
-              {saving ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
-              Done
-            </button>
-            <button type="button" onClick={close} disabled={saving} className={buttonClass({ variant: "ghost", size: "sm" })}>
-              <X className="size-3.5" aria-hidden />
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
+            </div>
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium text-foreground">Paid date and time (India time)</legend>
+              <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-3">
+                <input type="date" aria-label="Paid date" required max={istNow().date} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={FIELD} />
+                <input type="time" aria-label="Paid time" required value={paidTime} onChange={(e) => setPaidTime(e.target.value)} className={FIELD} />
+              </div>
+            </fieldset>
+            <div className="space-y-1.5">
+              <label htmlFor={`${uid}-note`} className="text-sm font-medium text-foreground">
+                Note for the team (optional)
+              </label>
+              <textarea id={`${uid}-note`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={`${FIELD} h-auto py-2`} />
+            </div>
+            {error ? (
+              <p id={`${uid}-err`} role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-sm font-medium text-danger">
+                {error}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button type="button" onClick={() => void save("failed")} disabled={busy} className={buttonClass({ variant: "ghost", size: "md" })}>
+                {saving === "failed" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                Mark failed
+              </button>
+              <span className="flex gap-2">
+                <button type="button" onClick={() => setOpen(false)} disabled={busy} className={buttonClass({ variant: "outline", size: "md" })}>
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy} className={buttonClass({ variant: "primary", size: "md" })}>
+                  {saving === "paid" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                  OK
+                </button>
+              </span>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

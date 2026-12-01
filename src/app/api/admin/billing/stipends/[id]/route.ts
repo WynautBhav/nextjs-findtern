@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 
 import { withLock } from "@/lib/advisory-lock";
 import { recordAdminAudit } from "@/lib/admin/audit";
-import { isManualPayout, manualPayoutPatch, paidOnProblem, updateSchema } from "@/lib/admin/billing/stipend";
+import { isManualPayout, istHm, manualPayoutPatch, paidOnProblem, updateSchema } from "@/lib/admin/billing/stipend";
+import { istDayKey } from "@/lib/admin/revenue";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 
@@ -20,11 +21,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const parsed = updateSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid input" }, { status: 400 });
   const body = parsed.data;
-  if (body.paidOn !== undefined) {
-    const late = paidOnProblem(body.paidOn);
-    if (late) return NextResponse.json({ error: late }, { status: 400 });
-  }
-
   // A new bank reference also takes the create route's lock (stipend-log:{intern}:{ref}), so an edit and a new log
   // with the same reference cannot both pass the duplicate check.
   let refLock: string | null = null;
@@ -43,6 +39,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         .where(and(eq(schema.internPayouts.internId, row.internId), ne(schema.internPayouts.id, id), sql`lower(${schema.internPayouts.referenceId}) = ${body.referenceId.toLowerCase()}`))
         .limit(1);
       if (dup) return { error: "This bank reference is already recorded for this candidate", status: 409 } as const;
+    }
+    if ((body.paidOn !== undefined || body.paidTime !== undefined) && row.paidAt) {
+      const late = paidOnProblem(body.paidOn ?? istDayKey(row.paidAt) ?? "", new Date(), body.paidTime ?? istHm(row.paidAt));
+      if (late) return { error: late, status: 400 } as const;
     }
     const { set, changed } = manualPayoutPatch(row, body);
     if (Object.keys(changed).length === 0) return { ok: true, changed } as const;

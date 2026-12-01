@@ -13,7 +13,11 @@ export const MANUAL_SOURCE = "manual_log";
 export const MAX_STIPEND_MINOR = 1_000_000_000;
 
 const trimmed = (max: number) => z.string().trim().max(max);
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the payment date").refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "Pick a real date");
+export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the payment date").refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), "Pick a real date");
+
+export const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a real time");
+/** The time of day a payment gets when none is given (and what rows logged before times existed carry). */
+const NO_TIME = "12:00";
 
 const fields = {
   amountMinor: z.number({ error: "Enter the amount" }).int("Enter the amount").positive("The amount must be more than 0").max(MAX_STIPEND_MINOR, "That amount is too large"),
@@ -22,23 +26,38 @@ const fields = {
   // "" means none (and, on an edit, clears it).
   paymentId: trimmed(64).optional(),
   paidOn: isoDate,
+  // India time. Optional: an old client that sends only a date still works (noon).
+  paidTime: hhmm.optional(),
   notes: trimmed(500).optional(),
 };
 
-export const createSchema = z.object({ internId: z.string().trim().min(1, "Pick a candidate").max(64), ...fields });
+export const PAYOUT_KINDS = ["stipend", "completion_bonus"] as const;
+
+/** `kind` is an allow-list; `proposalId` (the internship) is only read for a completion bonus, whose row must be tied to one. */
+export const createSchema = z
+  .object({ internId: z.string().trim().min(1, "Pick a candidate").max(64), kind: z.enum(PAYOUT_KINDS, { error: "Pick Stipend or Completion bonus" }).optional(), proposalId: trimmed(64).optional(), ...fields })
+  .superRefine((b, ctx) => {
+    if (b.kind !== "completion_bonus") return;
+    if (!b.proposalId) ctx.addIssue({ code: "custom", path: ["proposalId"], message: "Pick the internship this bonus is for" });
+    else if (b.currency !== "INR") ctx.addIssue({ code: "custom", path: ["currency"], message: "A completion bonus is paid in INR" });
+  });
 export const updateSchema = z
   .object(fields)
   .partial()
   .refine((b) => Object.values(b).some((v) => v !== undefined), { message: "Nothing to update" });
 
-/** A payment date cannot be in the future (India day), so a typo does not book next year's stipend. */
-export function paidOnProblem(paidOn: string, now: Date = new Date()): string | null {
+/** A payment cannot be in the future (India time), so a typo does not book next year's stipend. Without a time only the day is checked. */
+export function paidOnProblem(paidOn: string, now: Date = new Date(), paidTime?: string): string | null {
+  if (paidTime) return paidAtOf(paidOn, paidTime).getTime() > now.getTime() ? "The payment time cannot be in the future" : null;
   const today = istDayKey(now);
   return today && paidOn > today ? "The payment date cannot be in the future" : null;
 }
 
-/** The moment stored for a payment date: noon India time, so every clock reads the same calendar day. */
-export const paidAtOf = (paidOn: string) => new Date(`${paidOn}T12:00:00+05:30`);
+/** The moment stored for a payment: the given India time, else noon, so every clock reads the same calendar day. */
+export const paidAtOf = (paidOn: string, paidTime: string = NO_TIME) => new Date(`${paidOn}T${paidTime}:00+05:30`);
+
+/** `HH:mm` India time of an instant. */
+export const istHm = (when: Date) => new Date(when.getTime() + 330 * 60_000).toISOString().slice(11, 16);
 
 export type ManualRaw = { source: typeof MANUAL_SOURCE; paymentId?: string; opsNote?: string; loggedBy: string; loggedAt: string };
 
@@ -60,8 +79,10 @@ export function manualPayoutValues(input: z.infer<typeof createSchema>, adminId:
     status: "paid" as const,
     method: "bank",
     referenceId: input.referenceId,
-    kind: "stipend" as const,
-    paidAt: paidAtOf(input.paidOn),
+    kind: input.kind ?? "stipend",
+    // A bonus row must carry its internship (db check); its raw never gets `proposalId`, which would tie it to a stipend placement.
+    bonusProposalId: input.kind === "completion_bonus" ? (input.proposalId ?? null) : null,
+    paidAt: paidAtOf(input.paidOn, input.paidTime),
     raw: raw as unknown as Record<string, unknown>,
   };
 }
@@ -86,9 +107,13 @@ export function manualPayoutPatch(existing: { amountMinor: number; currency: str
     set.referenceId = body.referenceId;
     changed.referenceId = { from: existing.referenceId, to: body.referenceId };
   }
-  if (body.paidOn !== undefined && istDayKey(existing.paidAt) !== body.paidOn) {
-    set.paidAt = paidAtOf(body.paidOn);
-    changed.paidOn = { from: istDayKey(existing.paidAt), to: body.paidOn };
+  if (body.paidOn !== undefined || body.paidTime !== undefined) {
+    const was = existing.paidAt ? { day: istDayKey(existing.paidAt) ?? "", time: istHm(existing.paidAt) } : { day: "", time: NO_TIME };
+    const to = { day: body.paidOn ?? was.day, time: body.paidTime ?? was.time };
+    if (to.day && (to.day !== was.day || to.time !== was.time)) {
+      set.paidAt = paidAtOf(to.day, to.time);
+      changed.paidOn = { from: `${was.day} ${was.time}`, to: `${to.day} ${to.time}` };
+    }
   }
   for (const [field, key] of [["paymentId", "paymentId"], ["notes", "opsNote"]] as const) {
     const to = body[field];

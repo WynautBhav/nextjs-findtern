@@ -461,35 +461,28 @@ it("5 DataTable at 390: sort select changes the URL; 'Nothing matches' only when
   void t;
 });
 
-it("6 payouts: mark-paid asks first (Cancel focused), cancel leaves the DB alone, status is a native radio group", async (t) => {
+it("6 payouts: Mark paid opens a dialog (reference, date and time), Cancel leaves the DB alone", async (t) => {
   const row = await one(
     `SELECT p.id, p.reference_id, u.email FROM intern_payouts p JOIN users u ON u.id = p.intern_id
       WHERE p.status = 'pending' AND coalesce(u.email, '') <> ''
         AND (SELECT count(*) FROM intern_payouts x WHERE x.intern_id = p.intern_id AND x.status = 'pending') = 1
       ORDER BY p.created_at LIMIT 1`,
   );
-  if (!row) return skip(t, `no pending payout whose intern has just one: ${NOT_SEEDED}`);
+  if (!row) return skip(t, `no pending payout whose intern has just one: `);
   const page = await open(1440);
   const patches = [];
-  page.on("request", (r) => r.method() !== "GET" && /\/api\/admin\/payouts/.test(r.url()) && patches.push(`${r.method()} ${r.url()}`));
-  await go(page, `/admin/payouts?status=pending&q=${encodeURIComponent(row.email)}`);
-  await page.getByRole("button", { name: /Mark paid or failed/ }).first().click();
-  const form = page.getByRole("form", { name: "Edit payout status" });
-  await form.waitFor();
-  const group = form.getByRole("radiogroup", { name: "New status" });
-  const radios = group.locator('input[type="radio"]');
-  assert.equal(await radios.count(), 2, "the status control should be two native radio inputs");
-  await radios.first().focus();
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await group.getByRole("radio", { name: "Failed" }).isChecked(), true, "ArrowRight did not select Failed");
-  await page.keyboard.press("ArrowLeft");
-  assert.equal(await group.getByRole("radio", { name: "Paid" }).isChecked(), true, "ArrowLeft did not select Paid");
-
-  await form.getByLabel(/^Bank reference/).fill(`E2E-UTR-${stamp}`);
-  await form.getByRole("button", { name: "Done" }).click();
-  const dialog = page.getByRole("dialog", { name: /Mark this payout as paid/ });
+  page.on("request", (r) => r.method() !== "GET" && /\/api\/admin\/payouts/.test(r.url()) && patches.push(` `));
+  await go(page, `/admin/payouts?status=pending&q=`);
+  await page.getByRole("button", { name: /^Mark paid/ }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Mark payout paid" });
   await dialog.waitFor({ state: "visible" });
-  await until(() => page.evaluate(() => document.activeElement?.textContent?.trim() === "Cancel"), "Cancel to hold focus in the confirm dialog", 3_000);
+  await until(() => page.evaluate(() => document.activeElement?.getAttribute("placeholder") === "UTR / NEFT reference"), "the Reference ID field to hold focus", 3_000);
+  assert.equal(await dialog.getByLabel("Paid date").count(), 1, "the dialog should ask for the paid date");
+  assert.equal(await dialog.getByLabel("Paid time").count(), 1, "the dialog should ask for the paid time");
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await dialog.getByText("Add the bank reference to mark it paid.").waitFor();
+  assert.deepEqual(patches, [], "OK with no reference sent a request");
+  await dialog.getByLabel("Reference ID").fill(`E2E-UTR-`);
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "hidden" });
   await page.waitForTimeout(500);

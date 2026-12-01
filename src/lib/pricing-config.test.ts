@@ -106,20 +106,20 @@ test("validation: whole minor units, fee above 0, activation above 0, fixed rang
 });
 
 test("completion bonus: nothing stored is today's three amounts", () => {
-  assert.deepEqual(COMPLETION_BONUS_DEFAULT, { standard: 200000, skilled: 250000, assured: 300000 });
+  assert.deepEqual(COMPLETION_BONUS_DEFAULT, { standard: 150000, skilled: 200000, assured: 250000 });
   assert.deepEqual(parseCompletionBonusBands(undefined), COMPLETION_BONUS_DEFAULT);
   assert.deepEqual(parseCompletionBonusBands("{not json"), COMPLETION_BONUS_DEFAULT);
   assert.deepEqual(parseCompletionBonusBands([1, 2, 3]), COMPLETION_BONUS_DEFAULT);
 });
 
 test("completion bonus: each band falls back on its own; JSON strings are read", () => {
-  assert.deepEqual(parseCompletionBonusBands({ standard: 150000, skilled: "lots", assured: 12.5 }), { standard: 150000, skilled: 250000, assured: 300000 });
+  assert.deepEqual(parseCompletionBonusBands({ standard: 120000, skilled: "lots", assured: 12.5 }), { standard: 120000, skilled: 200000, assured: 250000 });
   assert.deepEqual(parseCompletionBonusBands({ standard: 0, skilled: -1, assured: 10_000_001 }), COMPLETION_BONUS_DEFAULT);
   assert.deepEqual(parseCompletionBonusBands(JSON.stringify({ skilled: 275000 })), { ...COMPLETION_BONUS_DEFAULT, skilled: 275000 });
 });
 
 test("completion bonus reaches each band of the config", () => {
-  assert.deepEqual(PRICING_DEFAULTS.bands.map((b) => b.bonusInrMinor), [200000, 250000, 300000]);
+  assert.deepEqual(PRICING_DEFAULTS.bands.map((b) => b.bonusInrMinor), [150000, 200000, 250000]);
   const c = parsePricingConfig({ completionBonus: { standard: 100000, skilled: 275000, assured: 400000 } });
   assert.deepEqual(c.bands.map((b) => b.bonusInrMinor), [100000, 275000, 400000]);
   assert.deepEqual(validatePricingConfig(c), []);
