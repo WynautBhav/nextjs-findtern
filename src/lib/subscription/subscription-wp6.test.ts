@@ -287,11 +287,12 @@ test("list filters: Active holds everyone with access, Expiring the 30-day subse
   assert.deepEqual(names("active"), ["Acme Labs", "Beta Co", "Delta", "Echo"]);
   assert.deepEqual(names("expiring"), ["Beta Co"]);
   assert.deepEqual(names("expired"), ["Cobalt"]);
+  assert.deepEqual(names("renewals"), ["Beta Co"], "Cobalt ended 35 days ago: past the 30-day window");
   assert.deepEqual(names("revoked"), []);
   assert.deepEqual(names("all", "ACME"), ["Acme Labs"]);
   assert.deepEqual(names("all", "beta.test"), ["Beta Co"]);
   assert.deepEqual(names("active", "cobalt"), []);
-  assert.deepEqual(filterCounts(rows), { all: 5, active: 4, expiring: 1, expired: 1, revoked: 0 });
+  assert.deepEqual(filterCounts(rows), { all: 5, active: 4, expiring: 1, renewals: 1, expired: 1, revoked: 0 });
   assert.equal(parseStatusFilter("expired"), "expired");
   assert.equal(parseStatusFilter("<script>"), "all");
   assert.equal(parseStatusFilter(null), "all");
@@ -311,8 +312,8 @@ test("CSV: header, one line per row, IST dates, money as a decimal, formula-look
     now: NOW,
   });
   const csv = subscriptionsCsv(rows).replace(/^\uFEFF/, "").split("\r\n");
-  assert.equal(csv[0], "Company,Email,Plan,Status,Started (IST),Ends (IST),Days left,Source,Amount,Currency,Order,Note");
-  assert.ok(csv[1].startsWith(`"'=HYPERLINK(""x"")",hr@acme.test,Findtern Pro,active,2026-11-07,2027-11-07,355,Paid,10000.00,INR,order_a,`), csv[1]);
+  assert.equal(csv[0], "Company,Email,Plan,Status,Started (IST),Ends (IST),Days left,Source,Amount paid (incl. GST),Fee ex-GST,GST,Currency,Order,Note");
+  assert.ok(csv[1].startsWith(`"'=HYPERLINK(""x"")",hr@acme.test,Findtern Pro,active,2026-11-07,2027-11-07,355,Paid,10000.00,8474.58,1525.42,INR,order_a,`), csv[1]);
 });
 
 // ---- the editor's draft ------------------------------------------------------------------------------------------

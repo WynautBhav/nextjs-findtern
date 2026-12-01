@@ -5,6 +5,8 @@ import { getDb, schema } from "@/lib/db";
 import { acceptedUnpaidWhere, AI_INTERVIEW_EMAIL, realEmployerId, TEST_EMPLOYER_ID } from "@/lib/admin/scope";
 import { settleCount } from "@/lib/admin/queue-badge";
 import { meetingsNoLinkWhere } from "@/lib/admin/meetings-load";
+import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
+import { renewalRows } from "@/lib/subscription/renewal";
 
 /**
  * Counts for the rail's live queue (Payouts, Candidates, Proposal pipeline).
@@ -20,8 +22,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** An AI-interview row (the internal "admin" employer or the AI employer). */
 const AI_INTERVIEW = sql`(i.employer_id = ${TEST_EMPLOYER_ID} OR i.employer_id IN (SELECT id FROM ${schema.employers} WHERE lower(company_email) = ${AI_INTERVIEW_EMAIL}))`;
 
-export type QueueWant = { payouts: boolean; candidates: boolean; pipeline: boolean; collegePayouts?: boolean; meetings?: boolean };
-export type QueueCounts = { payouts: number | null; candidates: number | null; pipeline: number | null; collegePayouts: number | null; meetingsNoLink: number | null };
+export type QueueWant = { payouts: boolean; candidates: boolean; pipeline: boolean; collegePayouts?: boolean; meetings?: boolean; renewals?: boolean };
+export type QueueCounts = { payouts: number | null; candidates: number | null; pipeline: number | null; collegePayouts: number | null; meetingsNoLink: number | null; proRenewals: number | null };
 
 /** Stipend payouts due now or within 3 days with no bank reference yet. */
 function payoutsDue(): Promise<number | null> {
@@ -87,13 +89,19 @@ function collegePayoutsOpen(): Promise<number | null> {
   });
 }
 
+/** Findtern Pro subscriptions to chase: the Subscriptions page's "Renewals due" tab and the dashboard queue (lib/subscription/renewal). */
+function proRenewalsDue(): Promise<number | null> {
+  return settleCount(async () => renewalRows((await loadSubscriptionRows()).rows, new Date()).length);
+}
+
 export async function loadQueueCounts(want: QueueWant): Promise<QueueCounts> {
-  const [payouts, candidates, pipeline, collegePayouts, meetingsNoLinkCount] = await Promise.all([
+  const [payouts, candidates, pipeline, collegePayouts, meetingsNoLinkCount, proRenewals] = await Promise.all([
     want.payouts ? payoutsDue() : null,
     want.candidates ? candidatesAwaitingScore() : null,
     want.pipeline ? pipelineNeedingAction() : null,
     want.collegePayouts ? collegePayoutsOpen() : null,
     want.meetings ? meetingsNoLink() : null,
+    want.renewals ? proRenewalsDue() : null,
   ]);
-  return { payouts, candidates, pipeline, collegePayouts, meetingsNoLink: meetingsNoLinkCount };
+  return { payouts, candidates, pipeline, collegePayouts, meetingsNoLink: meetingsNoLinkCount, proRenewals };
 }

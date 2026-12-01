@@ -21,6 +21,7 @@ export const FILTER_LABEL: Record<QueueKey, string> = {
   messages: "Messages",
   accepted: "Offers",
   sheets: "Timesheets",
+  renewals: "Pro renewals",
 };
 
 /**
@@ -111,12 +112,12 @@ export function agoLabel(whenIso: string, nowMs: number): string | null {
 }
 
 /** Queues whose `when` is a deadline or a slot: only these read as "in 2 h" or "overdue 6 d". */
-const DEADLINE_QUEUES: ReadonlySet<QueueKey> = new Set<QueueKey>(["payouts", "nolink"]);
+const DEADLINE_QUEUES: ReadonlySet<QueueKey> = new Set<QueueKey>(["payouts", "nolink", "renewals"]);
 
 /**
  * The two figures on a row's right edge: the key number, and a muted line under it.
  * A message that arrived 2 h ago or an offer accepted 29 d ago is not "overdue": only a
- * payout's due date and an interview slot are deadlines; the rest say how long they have waited.
+ * payout's due date, an interview slot and a subscription's end date are deadlines; the rest say how long they have waited.
  */
 export function rowFigures(
   r: { queue: QueueKey; amountMinorInr: number | null; ageDays: number | null; when: string | null },

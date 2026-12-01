@@ -10,6 +10,8 @@ import { formatPeriodDays } from "@/lib/timesheet-days";
 import { acceptedUnpaidWhere, AI_INTERVIEW_EMAIL, inrMinorSql, realEmployerId, TEST_EMPLOYER_ID } from "@/lib/admin/scope";
 import { loadNetCollectedLastDays } from "@/lib/admin/receivables-load";
 import { meetingsNoLinkWhere } from "@/lib/admin/meetings-load";
+import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
+import { renewalRecord, renewalRows } from "@/lib/subscription/renewal";
 import type { DashboardQueues, MoneyStuck, QueueGroup, QueueKey, QueueRecord } from "@/lib/admin/dashboard-queues.types";
 import {
   ageInDays,
@@ -103,6 +105,13 @@ const META: Record<QueueKey, Meta> = {
     detail: "Interns are not paid until these are approved.",
     moreHref: "/admin/payouts?tab=payouts",
     moreLabel: "Review",
+  },
+  renewals: {
+    key: "renewals",
+    label: "Findtern Pro renewals",
+    detail: "Ending within 30 days, or ended in the last 30 and not renewed. A reminder email goes out at 30 and 7 days.",
+    moreHref: "/admin/subscriptions?status=renewals",
+    moreLabel: "Open subscriptions",
   },
 };
 
@@ -491,6 +500,14 @@ async function loadSheets(now: Date, weekAgo: Date): Promise<Result> {
   return { count: num(agg?.value), fresh: num(agg?.fresh), records };
 }
 
+// ----------------------------------------------------------------- renewals
+
+/** The Subscriptions page's "Renewals due" tab (lib/subscription/renewal), so the count and the list it opens are one rule. */
+async function loadRenewals(now: Date): Promise<Result> {
+  const due = renewalRows((await loadSubscriptionRows(now)).rows, now);
+  return { count: due.length, fresh: 0, records: due.slice(0, RECORD_CAP).map((d) => renewalRecord(d.row, d.info)) };
+}
+
 // ----------------------------------------------------------------- calendar
 
 async function loadCalendar(): Promise<Result> {
@@ -499,14 +516,14 @@ async function loadCalendar(): Promise<Result> {
 
 // --------------------------------------------------------------------- main
 
-/** The seven triage queues, in the rail's order, with the money that is stuck. */
+/** The eight triage queues, in the rail's order, with the money that is stuck. */
 export async function loadDashboardQueues(now: Date = new Date()): Promise<DashboardQueues> {
   const weekAgo = new Date(now.getTime() - WEEK_MS);
 
   let payoutMoney = { dueToInternsMinor: 0, payoutCount: 0 };
   let acceptedMoney = { owedByEmployersMinor: 0, employerOfferCount: 0 };
 
-  const [calendar, payouts, nolink, unscored, messages, accepted, sheets, collected] = await Promise.all([
+  const [calendar, payouts, nolink, unscored, messages, accepted, sheets, renewals, collected] = await Promise.all([
     settle("calendar", loadCalendar),
     settle("payouts", async () => {
       const r = await loadPayouts(now, weekAgo);
@@ -522,6 +539,7 @@ export async function loadDashboardQueues(now: Date = new Date()): Promise<Dashb
       return r;
     }),
     settle("sheets", () => loadSheets(now, weekAgo)),
+    settle("renewals", () => loadRenewals(now)),
     // The one money layer; the week is the last 7 India days, as on Transactions. MoneyStuck has no error flag, so a failure is logged and reads 0.
     // Net of refunds (money back in the same week), with both parts kept so the tile can label them.
     loadNetCollectedLastDays(7, now).catch((error) => {
@@ -530,7 +548,7 @@ export async function loadDashboardQueues(now: Date = new Date()): Promise<Dashb
     }),
   ]);
 
-  const byKey: Record<QueueKey, QueueGroup> = { calendar, payouts, nolink, unscored, messages, accepted, sheets };
+  const byKey: Record<QueueKey, QueueGroup> = { calendar, payouts, nolink, unscored, messages, accepted, sheets, renewals };
   const groups = QUEUE_ORDER.map((k) => byKey[k]);
   return {
     groups,
