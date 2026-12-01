@@ -10,7 +10,7 @@ import {
   SIZE_UNKNOWN,
   pct,
   funnel,
-  stopParts,
+  journey,
   stackOf,
   studentMetrics,
   trackCounts,
@@ -27,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 import { COLLEGE_HEALTH, collegeJourney, weeklyReportRows } from "@/lib/admin/college-journey";
 import { WeeklyCollegeReportButton } from "@/components/admin/weekly-college-report-button";
+import { JourneyFlow } from "./journey-flow";
 import { Metro, type Station } from "./metro";
 import { PeopleDrawer, type DrawerRow, type DrawerSpec } from "./people-drawer";
 import { BoardMotion, Breakdown, CountUp, DotField, FacePile, initials, Versus, type Face } from "./visuals";
@@ -363,49 +364,19 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
     return out;
   };
   const tag = track === "all" ? "" : track === "tech" ? " (tech)" : " (non-tech)";
-  // One journey: a stop counts everyone who got this far, so the drop between stops is exactly who waits there.
-  const path = funnel([m.signedUp.ids, m.profileComplete.ids, m.aiApplied.ids, m.aiInterviewed.ids, m.hired.ids]);
-  const parts = stopParts(path, data.students);
-  const st = (i: number, key: string, label: string, extra: Partial<Station> = {}): Station => {
-    const f = path[i];
-    const list: MetricList = { kind: "students", ids: f.reached };
-    const waiting: MetricList | null = i < path.length - 1 ? { kind: "students", ids: f.waiting } : null;
-    const skipped: MetricList = { kind: "students", ids: f.skipped };
-    const skipSpur = n(skipped) ? [{ key: "skip", label: "Moved on without it", count: n(skipped), onOpen: () => open(`${label}: moved on without it` + tag, skipped) }] : [];
-    return {
-      key, label, reached: n(list), waiting: waiting ? n(waiting) : undefined,
-      faces: waiting ? faces(waiting, 4) : undefined,
-      onOpenWaiting: waiting ? () => open(label + tag, list, waiting) : undefined,
-      onOpen: () => open(label + tag, list, waiting ?? undefined),
-      ...extra,
-      spurs: [...skipSpur, ...(extra.spurs ?? [])],
-    };
-  };
-  const stations: Station[] = [
-    st(0, "signedUp", "Signed up"),
-    st(1, "profile", "Profile completed", {
-      spurs: [{ key: "pay", label: "Not paid yet", count: n(parts.notPaid), onOpen: () => open("Profile complete, activation fee not paid" + tag, parts.notPaid) }],
-    }),
-    // The three badges are every status still at this step, so they add up to "still at this step".
-    st(2, "applied", "Applied for AI interview", {
-      spurs: [
-        { key: "wait", label: "Waiting for link", count: n(parts.aiWaiting), onOpen: () => open("Applied, waiting for an AI interview link" + tag, parts.aiWaiting) },
-        { key: "sent", label: "Link sent", count: n(parts.aiSent), onOpen: () => open("AI interview link sent, not taken yet" + tag, parts.aiSent) },
-        { key: "exp", label: "Link expired", count: n(parts.aiExpired), onOpen: () => open("AI interview link expired" + tag, parts.aiExpired) },
-      ],
-    }),
-    st(3, "interviewed", "AI interviewed"),
-    {
-      // A student hired both ways is in both branches; the caption says how many, so the branches add up to Hired.
-      ...st(4, "hired", "Hired", { tone: "end", caption: `${pct(n(m.hired), n(m.signedUp)) ?? 0}% of signups${n(m.hiredBoth) ? ` · ${fmt(n(m.hiredBoth))} hired both ways` : ""}` }),
-      branch: [
-        { key: "int", label: "Internship", count: n(m.hiredInternship), onOpen: () => open("Hired: internship" + tag, m.hiredInternship) },
-        { key: "ft", label: "Full-time", count: n(m.hiredFullTime), onOpen: () => open("Hired: full-time" + tag, m.hiredFullTime) },
-      ],
-    },
-  ];
-  // The stop where the most people are waiting is the board's finding.
-  const stuck = stations.filter((s) => s.waiting).sort((a, b) => (b.waiting ?? 0) - (a.waiting ?? 0))[0];
+  // The pipeline (Vaibhav's list, 1 Dec 2026): six stages, then the internship and full-time lanes. Same students and
+  // offers as every other number here, narrowed by the tech filter.
+  const jr = useMemo(() => {
+    const ids = new Set(m.signedUp.ids);
+    return journey(data.students.filter((s) => ids.has(s.id)), data.offers.filter((o) => ids.has(o.internId)));
+  }, [data.students, data.offers, m.signedUp.ids]);
+  const openIds = (title: string, ids: string[], waiting?: string[]) => open(title + tag, { kind: "students", ids }, waiting ? { kind: "students", ids: waiting } : undefined);
+  // The stop where the most people are waiting (a stage, or a lane's unanswered offers) is the board's finding.
+  const stuck = [
+    ...jr.stages.slice(0, -1).map((s) => ({ label: s.label, waiting: s.waiting.length, reached: s.reached.length })),
+    { label: "an internship proposal with no reply", waiting: jr.internship.awaiting.length, reached: jr.internship.received.length },
+    { label: "a full-time offer with no reply", waiting: jr.fullTime.awaiting.length, reached: jr.fullTime.received.length },
+  ].filter((x) => x.waiting > 0).sort((a, b) => b.waiting - a.waiting)[0];
 
   return (
     <div className="space-y-[var(--admin-gap)]">
@@ -414,7 +385,7 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
           <>
             {stuck ? (
               <>
-                <span className="text-accent-300">{fmt(stuck.waiting ?? 0)}</span> of {fmt(stuck.reached)} are stuck at {stuck.label}.{" "}
+                <span className="text-accent-300">{fmt(stuck.waiting)}</span> of {fmt(stuck.reached)} are stuck at {stuck.label}.{" "}
               </>
             ) : null}
             {n(m.signedUp) === 0 ? (
@@ -454,7 +425,7 @@ function StudentsView({ data, track, setTrack, open, links }: { data: DashboardB
             </div>
           </div>
         ) : (
-          <Metro stations={stations} theme="night" className="md:min-w-[48rem]" />
+          <JourneyFlow journey={jr} open={openIds} faces={(ids) => faces({ kind: "students", ids }, 4)} />
         )}
       </NightPanel>
 

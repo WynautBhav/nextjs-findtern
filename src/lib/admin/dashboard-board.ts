@@ -11,7 +11,10 @@ import { ONLINE_WINDOW_MS } from "@/lib/presence-logic";
 import { getDb, schema } from "@/lib/db";
 import { aiInterviewStatus, findternScoreSql, realEmployers } from "@/lib/admin/scope";
 import { loadCompleteProfileIds } from "@/lib/admin/profile-state-load";
-import { getAiLinkExpiryDays } from "@/lib/platform-settings";
+import { getAiLinkExpiryDays, getInternActivationFeeMinor } from "@/lib/platform-settings";
+import { PRICING_DEFAULTS } from "@/lib/pricing-config";
+import { legacyFeeFlag } from "@/lib/admin/fee-flag";
+import { classifyStudent, type StudentCohort } from "@/lib/admin/billing/cohorts";
 import { profileCompletion } from "@/lib/onboarding";
 import { profileDocsOf } from "@/lib/admin/profile-state";
 import { loadMeetings } from "@/lib/admin/meetings-load";
@@ -40,8 +43,10 @@ export async function loadDashboardBoard(now: Date = new Date()) {
   const NOW = now.getTime();
   const ex = <T,>(q: ReturnType<typeof sql>) => db.execute(q).then((r) => r.rows as T[]);
   const aiDays = await getAiLinkExpiryDays();
+  const feeSetting = await getInternActivationFeeMinor().catch(() => NaN);
+  const fullFeeInrMinor = Number.isFinite(feeSetting) && feeSetting > 0 ? feeSetting : PRICING_DEFAULTS.activationFeeInrMinor;
 
-  const [internsRaw, onboardingRows, docs, memberships, completeIds, proposals, meetingsLoaded, employersRaw, driveJoins, collegesRaw] = await Promise.all([
+  const [internsRaw, onboardingRows, docs, memberships, completeIds, proposals, meetingsLoaded, employersRaw, driveJoins, collegesRaw, feeRows] = await Promise.all([
     ex<Record<string, unknown>>(sql`
       SELECT "users".id, "users".first_name, "users".last_name, "users".email, "users".country_code, "users".phone_number, ("users".created_at AT TIME ZONE 'UTC') AS created_at,
              ${aiInterviewStatus(aiDays)} AS ai_status, ${findternScoreSql()} AS score, ${feePaidSql(schema.users.id, schema.internOnboarding.extraData)} AS fee_paid,
@@ -86,7 +91,11 @@ export async function loadDashboardBoard(now: Date = new Date()) {
              (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND d.revoked_at IS NULL)::int AS drives,
              (SELECT count(*) FROM college_drives d WHERE d.college_id = c.id AND ${driveActiveSql("d")})::int AS active_drives
         FROM colleges c ORDER BY c.name`),
+    // The activation fee rows, for how each student settled it (Billing's cohorts: paid, college promo, other promo).
+    db.select({ internId: schema.internPayments.internId, status: schema.internPayments.status, gateway: schema.internPayments.gateway, amountMinor: schema.internPayments.amountMinor, currency: schema.internPayments.currency, raw: schema.internPayments.raw }).from(schema.internPayments),
   ]);
+  const feeRowsOf = Map.groupBy(feeRows, (r) => r.internId);
+  const ROUTE: Record<StudentCohort, BoardStudent["feeRoute"]> = { full: "paid", college: "college", promo: "promo", waived: "promo", unpaid: null };
 
   const latestOnb = new Map<string, (typeof onboardingRows)[number]>();
   for (const r of onboardingRows.sort((a, b) => +new Date(b.createdAt ?? 0) - +new Date(a.createdAt ?? 0))) if (!latestOnb.has(r.userId)) latestOnb.set(r.userId, r);
@@ -138,6 +147,13 @@ export async function loadDashboardBoard(now: Date = new Date()) {
       track: trackOf(extra),
       profilePct: Math.round((comp.done / comp.total) * 100), profileComplete: completeIds.has(id),
       aiStatus, feePaid: u.fee_paid === true,
+      feeRoute: ROUTE[classifyStudent({
+        payments: feeRowsOf.get(id) ?? [],
+        flagPaid: legacyFeeFlag(extra),
+        flagAmountMinor: Number(obj(extra.payment).finalAmountMinor ?? obj(extra.payment).amountMinor ?? 0) || 0,
+        collegeRoute: memOf.get(id)?.verifiedBy ?? null,
+        fullFeeInrMinor,
+      })],
       cgpaPending: obj(extra.cgpaVerification).status === "pending",
       openToWork: extra.openToWork !== false,
       accountType: getAccountType(extra), membership: str(u.membership),

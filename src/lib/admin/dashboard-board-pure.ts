@@ -46,6 +46,8 @@ export type BoardStudent = {
   aiStatus: string;
   /** The activation fee is paid (feePaidSql, the apply route's own gate). */
   feePaid: boolean;
+  /** How the fee was settled, by Billing's cohort rule: paid in money, a college promo, any other promo or waiver; null = not settled. */
+  feeRoute: "paid" | "college" | "promo" | null;
   cgpaPending: boolean;
   openToWork: boolean;
   /** What the student chose on the profile (intern-account.ts getAccountType); null = never chose (older accounts). */
@@ -366,3 +368,75 @@ export function funnel(steps: string[][]): FunnelStop[] {
   out[steps.length - 1].waiting = [];
   return out;
 }
+
+// ---------- The student journey (the dashboard's pipeline) ----------
+
+export type JourneyPart = { key: string; label: string; ids: string[] };
+export type JourneyStage = { key: string; label: string; reached: string[]; waiting: string[]; parts: JourneyPart[]; waitingParts: JourneyPart[] };
+/** One offer lane. Every student who received an offer of this kind is in exactly one of hired, accepted, awaiting, closed. */
+export type JourneyLane = { received: string[]; hired: string[]; acceptedOnly: string[]; awaiting: string[]; closed: string[] };
+
+const SCHEDULED = new Set(["sent", "expired", "completed"]);
+
+/**
+ * The pipeline Vaibhav set out (1 Dec 2026): six stages every student walks, then two lanes, internship and full-time,
+ * each received → awaiting reply / accepted / declined → hired. The six stages use `funnel`, so each sits inside the one
+ * before and "waiting" is exactly who stopped there. Fee: paid in money, a college promo, or any other promo or waiver
+ * (Billing's cohort rule); who reached it by a later step with no fee on record is its own part, so the parts add up.
+ */
+export function journey(students: Pick<BoardStudent, "id" | "profileComplete" | "feePaid" | "feeRoute" | "aiStatus">[], offers: Pick<BoardOffer, "internId" | "track" | "reply" | "hired">[]) {
+  const ids = (f: (s: (typeof students)[number]) => boolean) => students.filter(f).map((s) => s.id);
+  const path = funnel([
+    ids(() => true),
+    ids((s) => s.profileComplete),
+    ids((s) => s.feePaid),
+    ids((s) => AI_APPLIED.has(s.aiStatus)),
+    ids((s) => SCHEDULED.has(s.aiStatus)),
+    ids((s) => s.aiStatus === "completed"),
+  ]);
+  const by = new Map(students.map((s) => [s.id, s]));
+  const pick = (list: string[], f: (s: (typeof students)[number]) => boolean) => list.filter((id) => { const s = by.get(id); return s ? f(s) : false; });
+  const part = (key: string, label: string, list: string[]): JourneyPart => ({ key, label, ids: list });
+  const withOffer = new Set(offers.map((o) => o.internId));
+
+  const stages: JourneyStage[] = [
+    { key: "signed", label: "Signed up", ...path[0], parts: [], waitingParts: [part("profile", "Profile not complete", path[0].waiting)] },
+    { key: "profile", label: "Profile completed", ...path[1], parts: [], waitingParts: [part("unpaid", "Not paid yet", path[1].waiting)] },
+    {
+      key: "fee", label: "Paid or promo", ...path[2],
+      parts: [
+        part("paid", "Paid", pick(path[2].reached, (s) => s.feeRoute === "paid")),
+        part("college", "College promo", pick(path[2].reached, (s) => s.feeRoute === "college")),
+        part("promo", "Other promo", pick(path[2].reached, (s) => s.feeRoute === "promo")),
+        part("none", "No fee on record", pick(path[2].reached, (s) => s.feeRoute === null)),
+      ].filter((p) => p.ids.length > 0),
+      waitingParts: [part("notApplied", "Not applied yet", path[2].waiting)],
+    },
+    { key: "applied", label: "Applied for AI interview", ...path[3], parts: [], waitingParts: [part("noLink", "Waiting for link", path[3].waiting)] },
+    {
+      key: "scheduled", label: "Scheduled", ...path[4], parts: [],
+      waitingParts: [part("sent", "Link sent, not taken", pick(path[4].waiting, (s) => s.aiStatus === "sent")), part("expired", "Link expired", pick(path[4].waiting, (s) => s.aiStatus !== "sent"))],
+    },
+    { key: "interviewed", label: "AI interviewed", ...path[5], waiting: path[5].reached.filter((id) => !withOffer.has(id)), parts: [], waitingParts: [] },
+  ];
+  stages[5].waitingParts = [part("noOffer", "No proposal yet", stages[5].waiting)];
+
+  const lane = (t: BoardOffer["track"]): JourneyLane => {
+    const mine = Map.groupBy(offers.filter((o) => o.track === t), (o) => o.internId);
+    const out: JourneyLane = { received: [], hired: [], acceptedOnly: [], awaiting: [], closed: [] };
+    // Keep the students' order (sign-up order) so lists read the same everywhere.
+    for (const s of students) {
+      const list = mine.get(s.id);
+      if (!list) continue;
+      out.received.push(s.id);
+      if (list.some((o) => o.hired)) out.hired.push(s.id);
+      else if (list.some((o) => o.reply === "accepted")) out.acceptedOnly.push(s.id);
+      else if (list.some((o) => o.reply === "pending")) out.awaiting.push(s.id);
+      else out.closed.push(s.id);
+    }
+    return out;
+  };
+  return { stages, internship: lane("internship"), fullTime: lane("full_time") };
+}
+
+export type Journey = ReturnType<typeof journey>;

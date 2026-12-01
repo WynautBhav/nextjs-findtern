@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  journey,
   employerMetrics,
   funnel,
   stopParts,
@@ -25,7 +26,7 @@ import {
 const student = (id: string, o: Partial<BoardStudent> = {}): BoardStudent => ({
   id, name: id, email: `${id}@x.in`, phone: null, college: null, collegeId: null, year: null, branch: null, createdAt: null,
   lastSeenAt: null, activityHidden: false, online: false, track: null, profilePct: 0, profileComplete: false, aiStatus: "not_applied",
-  feePaid: false, cgpaPending: false, openToWork: true, accountType: null, membership: null, guarantee: null, guaranteeWhy: null, score: null, ...o,
+  feePaid: false, feeRoute: null, cgpaPending: false, openToWork: true, accountType: null, membership: null, guarantee: null, guaranteeWhy: null, score: null, ...o,
 });
 const offer = (id: string, internId: string, o: Partial<BoardOffer> = {}): BoardOffer => ({
   id, internId, employerId: "e-in", employer: "E", track: "internship", status: "sent", reply: "pending", hired: false, ppo: false, roleTitle: null, createdAt: null, ...o,
@@ -337,4 +338,40 @@ test("stopParts: Not paid yet sits under Profile completed; Applied splits into 
   // The Applied badges are exactly who is still at that step; Not paid yet is a part of Profile completed's.
   assert.equal(parts.aiWaiting.ids.length + parts.aiSent.ids.length + parts.aiExpired.ids.length, path[2].waiting.length);
   assert.ok(parts.notPaid.ids.every((id) => path[1].waiting.includes(id)));
+});
+
+test("journey: six nested stages, parts and stop-points add up, lanes split every receiver once", () => {
+  const S = (id: string, o: Partial<{ profileComplete: boolean; feePaid: boolean; feeRoute: "paid" | "college" | "promo" | null; aiStatus: string }> = {}) => ({
+    id, profileComplete: false, feePaid: false, feeRoute: null, aiStatus: "not_applied", ...o,
+  });
+  const students = [
+    S("a"),
+    S("b", { profileComplete: true }),
+    S("c", { profileComplete: true, feePaid: true, feeRoute: "paid" }),
+    S("d", { profileComplete: true, feePaid: true, feeRoute: "college", aiStatus: "applied" }),
+    S("e", { profileComplete: true, feePaid: true, feeRoute: "promo", aiStatus: "sent" }),
+    S("f", { profileComplete: true, feePaid: true, feeRoute: "promo", aiStatus: "expired" }),
+    S("g", { profileComplete: true, feePaid: true, feeRoute: "college", aiStatus: "completed" }),
+    // Interviewed with an unfinished profile and no fee row (legacy): reaches every stage by its later step.
+    S("h", { aiStatus: "completed" }),
+    S("i", { profileComplete: true, feePaid: true, feeRoute: "paid", aiStatus: "completed" }),
+  ];
+  const offers = [
+    { internId: "g", track: "internship" as const, reply: "accepted" as const, hired: true },
+    { internId: "g", track: "full_time" as const, reply: "pending" as const, hired: false },
+    { internId: "h", track: "internship" as const, reply: "rejected" as const, hired: false },
+    { internId: "h", track: "internship" as const, reply: "pending" as const, hired: false },
+  ];
+  const j = journey(students, offers);
+  assert.deepEqual(j.stages.map((s) => s.reached.length), [9, 8, 7, 6, 5, 3]);
+  // Each stage's reached = next stage's reached + who stopped there (the last stage: no proposal yet).
+  for (let k = 0; k < 5; k++) assert.equal(j.stages[k].reached.length, j.stages[k + 1].reached.length + j.stages[k].waiting.length);
+  const fee = j.stages[2];
+  assert.deepEqual(fee.parts.map((p) => [p.key, p.ids.length]), [["paid", 2], ["college", 2], ["promo", 2], ["none", 1]]);
+  assert.equal(fee.parts.reduce((n, p) => n + p.ids.length, 0), fee.reached.length);
+  for (const s of j.stages) assert.equal(s.waitingParts.reduce((n, p) => n + p.ids.length, 0), s.waiting.length, s.key);
+  assert.deepEqual(j.stages[4].waitingParts.map((p) => p.ids), [["e"], ["f"]]);
+  assert.deepEqual(j.stages[5].waiting, ["i"]);
+  assert.deepEqual(j.internship, { received: ["g", "h"], hired: ["g"], acceptedOnly: [], awaiting: ["h"], closed: [] });
+  assert.deepEqual(j.fullTime, { received: ["g"], hired: [], acceptedOnly: [], awaiting: ["g"], closed: [] });
 });
