@@ -84,6 +84,7 @@ const NAV: { title: string; items: NavEntry[] }[] = [
       { href: "/admin/orders", label: "Orders", icon: <ShoppingBag /> },
       { href: "/admin/subscriptions", label: "Subscriptions", icon: <BadgeCheck /> },
       { href: "/admin/intern-invoices", label: "Intern invoices", icon: <Receipt /> },
+      { href: "/admin/employer-invoices", label: "Employer invoices", icon: <Receipt /> },
       { href: "/admin/invoices", label: "Invoices", icon: <FilePlus2 /> },
       { href: "/admin/transactions", label: "Transactions", icon: <ArrowLeftRight /> },
       { href: "/admin/refunds", label: "Refunds", icon: <Undo2 /> },

@@ -11,10 +11,13 @@ import {
   INVOICE_KINDS,
   isWaivedRow,
   invoiceFilters,
+  PAID_BY,
+  PAID_BY_LABEL,
   promoCodeOptions,
   sortInvoiceRows,
   type AdminInvoiceRow,
   type InvoiceKind,
+  type InvoiceLayout,
   type InvoiceSort,
 } from "@/lib/admin/invoice-rows";
 import { parsePageRequest } from "@/lib/admin/params";
@@ -26,31 +29,38 @@ import type { InvoiceSeller } from "@/lib/invoice";
 export type { AdminInvoiceRow };
 
 /**
- * Employer orders and intern activation fees: one ledger component.
+ * The admin payment ledgers on one component: Orders (employer checkouts or college seat orders, one row per order),
+ * Intern invoices and Employer invoices (one row per invoice). `layout` picks the old tab's column order and tiles;
+ * `kind` says whose money it is.
  *
- * Filters live in the URL (search, status, currency, promo, code, dates,
- * sort, page), so a filtered view can be shared and the pager is real. The
- * rows are few hundred at most, so they are filtered in memory on the server
- * from the full set the page loaded; the CSV button exports every row the
- * filters keep, not just the visible page.
+ * Filters live in the URL (search, status, currency, promo, code, paid by, dates, sort, page), so a filtered view can
+ * be shared and the pager is real. The rows are few hundred at most, so they are filtered in memory on the server
+ * from the full set the page loaded; the CSV button exports every row the filters keep, not just the visible page.
  */
 export function AdminInvoicesView({
   kind,
+  layout,
   rows,
   seller,
   params,
   basePath,
   uncounted,
+  settledOnly = false,
 }: {
   kind: InvoiceKind;
+  layout: InvoiceLayout;
   rows: AdminInvoiceRow[];
   seller: InvoiceSeller;
   params: Record<string, string>;
   basePath: string;
   /** Row ids that are listed but are not customers' money (test employers). */
   uncounted?: ReadonlySet<string>;
+  /** Every row is a received payment (the Employer invoices tab), so Pending and Failed are not offered as statuses. */
+  settledOnly?: boolean;
 }) {
   const k = INVOICE_KINDS[kind];
+  const orders = layout === "orders";
+  const college = kind === "college";
   const req = parsePageRequest(params);
   const sort = parseSort<InvoiceSort>(params, ["date", "amount", "party"], { key: "date", dir: "desc" });
   const filtered = sortInvoiceRows(filterInvoiceRows(rows, invoiceFilters(params), k.invoicePrefix), sort.key, sort.dir);
@@ -58,10 +68,11 @@ export function AdminInvoicesView({
   const pages = Math.max(1, Math.ceil(total / req.perPage));
   const page = Math.min(req.page, pages);
   const shown = filtered.slice((page - 1) * req.perPage, page * req.perPage);
+  const offset = (page - 1) * req.perPage;
 
   // One currency: USD converted at ₹100/$. Over the filtered rows, so the
   // tiles agree with the table under them.
-  // Collected, discounts and not-collected come from the one money layer
+  // Paid, discounts and pending come from the one money layer
   // (lib/admin/revenue): paid payment rows only, so they reconcile with
   // Transactions, Reports and the Dashboard.
   const totals = ledgerTotals(filtered, uncounted);
@@ -69,125 +80,252 @@ export function AdminInvoicesView({
   const money = (minor: number, currency: string) => formatMoney(minor, currency === "USD" ? "USD" : "INR", { zeroLabel: false });
   const gstOf = (r: AdminInvoiceRow) => r.amountMinor - splitGst(r.amountMinor, placeOfSupply({ ...r.buyer, currency: r.currency })).baseMinor;
   const codes = promoCodeOptions(rows);
+  const none = <span className="text-text-subtle">—</span>;
+  const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: "₹0" });
+  const noun = kind === "intern" ? "payments" : orders ? "orders" : "invoices";
 
-  // Five columns (it was twelve and ran 360px past 1440): the invoice number,
-  // interns, GST, discount, promo and gateway ride as second lines.
-  const columns: Column<AdminInvoiceRow>[] = [
-    {
-      header: k.party,
-      sort: "party",
-      cell: (r) => {
-        const n = displayInvoiceNumber(r, k.invoicePrefix);
-        return (
-          <IdentityCell
-            name={r.partyName}
-            id={r.partyId}
-            href={`${k.hrefBase}/${r.partyId}`}
-            className="max-w-72"
-            sub={
-              <>
-                <span className="block truncate">{kind === "employer" && r.interns ? r.interns.split("; ").join(", ") : r.partyEmail}</span>
-                {n ? <span className="nums block truncate">{n}</span> : null}
-              </>
-            }
-          />
-        );
-      },
+  const numberCol: Column<AdminInvoiceRow> = {
+    header: <span>#</span>,
+    label: "No.",
+    className: "nums w-10 text-text-subtle",
+    cell: (_r, i) => String(offset + i + 1).padStart(2, "0"),
+  };
+  const orderIdCol: Column<AdminInvoiceRow> = {
+    header: "Order ID",
+    cell: (r) => {
+      const n = displayInvoiceNumber(r, k.invoicePrefix);
+      return (
+        <div className="min-w-0">
+          <span className="nums block max-w-36 truncate text-[0.8125rem]" title={r.orderId}>{r.orderId}</span>
+          {n ? <span className="nums block max-w-36 truncate text-xs text-text-subtle">{n}</span> : null}
+        </div>
+      );
     },
-    {
-      header: "Amount",
-      align: "right",
-      sort: "amount",
-      cell: (r) => (
+  };
+  const invoiceNoCol: Column<AdminInvoiceRow> = {
+    header: "Invoice No.",
+    cell: (r) => {
+      const n = displayInvoiceNumber(r, k.invoicePrefix);
+      return n ? <span className="nums block max-w-40 truncate" title={n}>{n}</span> : none;
+    },
+  };
+  const partyCol = (header: string): Column<AdminInvoiceRow> => ({
+    header,
+    sort: "party",
+    cell: (r) => (
+      <IdentityCell
+        name={r.partyName}
+        id={r.partyId}
+        href={`${k.hrefBase}/${r.partyId}`}
+        className="max-w-60"
+        sub={kind === "intern" ? displayInvoiceNumber(r, k.invoicePrefix) && <span className="nums">{displayInvoiceNumber(r, k.invoicePrefix)}</span> : undefined}
+      />
+    ),
+  });
+  const emailCol: Column<AdminInvoiceRow> = {
+    header: "Email",
+    cell: (r) => <span className="block max-w-52 truncate text-text-subtle" title={r.partyEmail}>{r.partyEmail}</span>,
+  };
+  const whatCol = (header: string): Column<AdminInvoiceRow> => ({
+    header,
+    cell: (r) =>
+      college ? (
         <div className="whitespace-nowrap">
-          <p className="nums font-semibold text-foreground">{money(r.amountMinor, r.currency)}</p>
-          {r.amountMinor > 0 ? <p className="nums text-xs text-text-subtle">incl. GST {money(gstOf(r), r.currency)}</p> : null}
-          {isWaivedRow(r) ? <p className="nums text-xs text-text-subtle">list value waived {money(r.waivedMinor ?? 0, r.currency)}</p> : null}
-          {(r.refundedMinor ?? 0) > 0 ? <p className="nums text-xs text-text-subtle">refunded {money(r.refundedMinor ?? 0, r.currency)} · net {money(Math.max(0, r.amountMinor - (r.refundedMinor ?? 0)), r.currency)}</p> : null}
-          {(r.discountMinor ?? 0) > 0 || r.promoCode ? (
-            <p className="nums text-xs text-text-subtle">
-              {r.promoCode ? <span className="font-semibold text-foreground">{r.promoCode}</span> : null}
-              {(r.discountMinor ?? 0) > 0 ? ` − ${money(r.discountMinor ?? 0, r.currency)}` : r.promoCode ? " · discount not recorded" : ""}
-            </p>
-          ) : null}
+          <p className="nums">{formatNumber(r.seats ?? 0)} seats</p>
+          <p className="nums text-xs text-text-subtle">{formatNumber(r.seatsUsed ?? 0)} redeemed</p>
         </div>
+      ) : r.interns ? (
+        <span className="block max-w-44 truncate" title={r.interns.split("; ").join(", ")}>{r.interns.split("; ").join(", ")}</span>
+      ) : (
+        none
       ),
-    },
-    {
-      header: "Status",
-      cell: (r) => (
-        <div className="flex flex-col items-start gap-1">
-          <span className="inline-flex flex-wrap items-center gap-1">
-            <StatusBadge value={displayStatus(r)} />
-            {isWaivedRow(r) ? <StatusBadge tone="success" label="Complimentary (full waiver)" /> : null}
-            {r.needsReview ? <span title={r.reviewReasons?.join(". ")}><StatusBadge tone="danger" label="Needs review" /></span> : null}
-            {r.flagOnly ? <StatusBadge tone="neutral" label="Marked paid" /> : null}
-          </span>
-          {kind === "employer" && !isWaivedRow(r) ? <span className="text-xs text-text-subtle">{gatewayLabel(r.gateway)}</span> : null}
-        </div>
+  });
+  const amountCol: Column<AdminInvoiceRow> = {
+    header: "Amount",
+    align: "right",
+    sort: "amount",
+    cell: (r) => (
+      <div className="whitespace-nowrap">
+        <p className="nums font-semibold text-foreground">{money(r.amountMinor, r.currency)}</p>
+        {isWaivedRow(r) ? <p className="nums text-xs text-text-subtle">list value waived {money(r.waivedMinor ?? 0, r.currency)}</p> : null}
+        {(r.refundedMinor ?? 0) > 0 ? <p className="nums text-xs text-text-subtle">refunded {money(r.refundedMinor ?? 0, r.currency)} · net {money(Math.max(0, r.amountMinor - (r.refundedMinor ?? 0)), r.currency)}</p> : null}
+        {/* Orders has no discount or promo column of its own: they ride under the amount. */}
+        {orders && ((r.discountMinor ?? 0) > 0 || r.promoCode) ? (
+          <p className="nums text-xs text-text-subtle">
+            {r.promoCode ? <span className="font-semibold text-foreground">{r.promoCode}</span> : null}
+            {(r.discountMinor ?? 0) > 0 ? ` − ${money(r.discountMinor ?? 0, r.currency)}` : r.promoCode ? " · discount not recorded" : ""}
+          </p>
+        ) : null}
+      </div>
+    ),
+  };
+  const gstCol = (header: string): Column<AdminInvoiceRow> => ({
+    header,
+    align: "right",
+    cell: (r) => (r.amountMinor > 0 && gstOf(r) > 0 ? <span className="nums whitespace-nowrap">{money(gstOf(r), r.currency)}</span> : none),
+  });
+  const discountCol: Column<AdminInvoiceRow> = {
+    header: "Discount",
+    align: "right",
+    cell: (r) => ((r.discountMinor ?? 0) > 0 ? <span className="nums whitespace-nowrap font-semibold text-success">{money(r.discountMinor ?? 0, r.currency)}</span> : none),
+  };
+  const promoCol: Column<AdminInvoiceRow> = {
+    header: "Promo code",
+    cell: (r) => (r.promoCode ? <span className="block max-w-32 truncate text-text-subtle" title={r.promoCode}>{r.promoCode}</span> : none),
+  };
+  const collegeCol: Column<AdminInvoiceRow> = {
+    header: "College",
+    cell: (r) =>
+      r.paidBy === "college" ? (
+        <span className="block max-w-40 truncate" title={r.collegeName ?? undefined}>{r.collegeName ?? "College"}</span>
+      ) : (
+        none
       ),
-    },
-    {
-      header: "Date",
-      sort: "date",
-      cell: (r) =>
-        r.paidAt ? (
-          <span className="nums whitespace-nowrap">Paid {formatDate(r.paidAt)}</span>
-        ) : (
-          <span className="nums whitespace-nowrap text-text-subtle">Created {formatDate(r.createdAt)}</span>
-        ),
-    },
-    {
-      header: <span className="sr-only">Actions</span>,
-      className: "text-right",
-      cell: (r) => <InvoiceRowActions row={r} kind={kind} seller={seller} />,
-    },
+  };
+  const statusCol: Column<AdminInvoiceRow> = {
+    header: "Status",
+    cell: (r) => (
+      <div className="flex flex-col items-start gap-1">
+        <span className="inline-flex flex-wrap items-center gap-1">
+          <StatusBadge value={displayStatus(r)} />
+          {isWaivedRow(r) ? <StatusBadge tone="success" label="Complimentary (full waiver)" /> : null}
+          {r.needsReview ? <span title={r.reviewReasons?.join(". ")}><StatusBadge tone="danger" label="Needs review" /></span> : null}
+          {r.flagOnly ? <StatusBadge tone="neutral" label="Marked paid" /> : null}
+        </span>
+        {orders && kind !== "intern" && !isWaivedRow(r) && r.gateway ? <span className="text-xs text-text-subtle">{gatewayLabel(r.gateway)}</span> : null}
+      </div>
+    ),
+  };
+  const dateCell = (iso: string | null | undefined) => (iso ? <span className="nums whitespace-nowrap">{formatDate(iso)}</span> : none);
+  const actionsCol: Column<AdminInvoiceRow> = {
+    header: <span className="sr-only">Actions</span>,
+    className: "text-right",
+    cell: (r) => <InvoiceRowActions row={r} kind={kind} layout={layout} seller={seller} />,
+  };
+
+  // The old tabs' column order, 1:1; what the new app added rides inside the cells or after them.
+  const columns: Column<AdminInvoiceRow>[] = orders
+    ? [
+        numberCol,
+        orderIdCol,
+        partyCol(college ? "College" : "Employer"),
+        whatCol(college ? "Students" : "Intern"),
+        amountCol,
+        gstCol("GST 18%"),
+        statusCol,
+        { header: "Order date", sort: "date", cell: (r) => dateCell(r.createdAt) },
+        { header: "Paid date", cell: (r) => dateCell(r.paidAt) },
+        actionsCol,
+      ]
+    : kind === "intern"
+      ? [
+          numberCol,
+          partyCol("Intern name"),
+          emailCol,
+          amountCol,
+          gstCol("GST (18%)"),
+          discountCol,
+          promoCol,
+          collegeCol,
+          statusCol,
+          { header: "Date", sort: "date", cell: (r) => dateCell(r.paidAt ?? r.createdAt) },
+          actionsCol,
+        ]
+      : [
+          numberCol,
+          invoiceNoCol,
+          partyCol(college ? "College" : "Company"),
+          emailCol,
+          whatCol(college ? "Students" : "Intern"),
+          amountCol,
+          gstCol("GST (18%)"),
+          ...(college ? [] : [discountCol, promoCol]),
+          statusCol,
+          { header: "Date", sort: "date", cell: (r) => dateCell(r.paidAt ?? r.createdAt) },
+          actionsCol,
+        ];
+
+  const tiles = [
+    <StatCard
+      key="total"
+      fit
+      label={kind === "intern" ? "Total payments" : orders ? "Total orders" : "Total invoices"}
+      value={formatNumber(total)}
+      hint={uncounted?.size ? "Test employers are listed, not counted as revenue" : "Under the filters below"}
+      tone="neutral"
+    />,
+    <StatCard
+      key="paid"
+      fit
+      featured
+      label="Paid"
+      value={inr(totals.collectedMinor)}
+      hint={`${formatNumber(totals.collectedCount)} paid ${noun} · gross, before refunds${college ? "" : " · USD at ₹100/$"}${totals.markedPaidCount ? ` · ${formatNumber(totals.markedPaidCount)} marked paid elsewhere, not counted` : ""}`}
+      tone="neutral"
+    />,
+    <StatCard
+      key="pending"
+      fit
+      label="Pending"
+      value={inr(totals.notCollectedMinor)}
+      hint={settledOnly ? "Unpaid checkouts are listed under Orders" : `${formatNumber(totals.notCollectedCount)} unpaid, failed or abandoned`}
+      tone="neutral"
+    />,
+    ...(totals.refundedMinor > 0
+      ? [<StatCard key="refunded" fit label="Refunded" value={inr(totals.refundedMinor)} hint={`Net paid ${inr(totals.netCollectedMinor)}`} tone="neutral" />]
+      : []),
+    ...(college
+      ? []
+      : [<StatCard key="discounts" fit label="Discounts given" value={inr(totals.discountMinor)} hint="Promo codes and legacy discounts on paid rows" tone="neutral" />]),
+    ...(totals.waivedCount
+      ? [
+          <StatCard
+            key="waived"
+            fit
+            label="Waived"
+            value={inr(totals.waivedMinor ?? 0)}
+            hint={`${formatNumber(totals.waivedCount)} complimentary ${totals.waivedCount === 1 ? "order" : "orders"} (full-waiver code) · not money received`}
+            tone="neutral"
+          />,
+        ]
+      : []),
   ];
+
+  const statusOptions = [
+    { value: "paid", label: "Paid" },
+    ...(settledOnly ? [] : [{ value: "created", label: "Pending" }, { value: "failed", label: "Failed" }]),
+    ...(settledOnly || college ? [] : [{ value: "cancelled", label: "Cancelled" }]),
+    { value: "refunded", label: "Has a refund" },
+    ...(kind === "employer" ? [{ value: "review", label: "Needs review" }] : []),
+  ];
+  const statusFilter = { key: "status", label: "Status", options: statusOptions };
+  const currencyFilter = { key: "currency", label: "Currency", options: [{ value: "INR", label: "INR" }, { value: "USD", label: "USD" }] };
+  const promoFilters = college
+    ? []
+    : [
+        { key: "promo", label: "Promo", options: [{ value: "with", label: "Promo applied" }, { value: "without", label: "No promo" }] },
+        ...(codes.length ? [{ key: "code", label: "Code", options: codes.map((c) => ({ value: c, label: c })) }] : []),
+      ];
+  const paidByFilter = { key: "paidby", label: "Paid by", options: PAID_BY.map((p) => ({ value: p, label: PAID_BY_LABEL[p] })) };
+  // Orders: currency, status, then the promo filters; the invoice tabs: status, promo, code, then what each adds.
+  const filters = orders
+    ? [...(college ? [] : [currencyFilter]), statusFilter, ...promoFilters]
+    : [statusFilter, ...promoFilters, ...(kind === "intern" ? [paidByFilter] : college ? [] : [currencyFilter])];
+
+  const range = <DateRangeForm params={params} />;
+  const placeholder = college
+    ? orders
+      ? "Search college, order ID or invoice…"
+      : "Search college, invoice or order…"
+    : kind === "intern"
+      ? "Search name, email or invoice no.…"
+      : orders
+        ? "Search company, order ID, intern or invoice…"
+        : "Search company, email, invoice no. or order ID…";
 
   return (
     <div className="space-y-[var(--admin-gap)] lg:space-y-6">
-      <StatGrid cols={totals.refundedMinor > 0 || totals.waivedCount ? 4 : 3}>
-        <StatCard
-          fit
-          featured
-          label={kind === "employer" ? "Collected from employer orders (this filter)" : "Collected (this filter)"}
-          value={formatMoney(totals.collectedMinor, "INR", { zeroLabel: "₹0" })}
-          hint={`${formatNumber(totals.collectedCount)} paid ${k.noun} · gross, before refunds · USD at ₹100/$${totals.markedPaidCount ? ` · ${formatNumber(totals.markedPaidCount)} marked paid elsewhere, not counted` : ""}`}
-          tone="neutral"
-        />
-        {totals.refundedMinor > 0 ? (
-          <StatCard
-            fit
-            label="Refunded"
-            value={formatMoney(totals.refundedMinor, "INR", { zeroLabel: "₹0" })}
-            hint={`Net collected ${formatMoney(totals.netCollectedMinor, "INR", { zeroLabel: "₹0" })}`}
-            tone="neutral"
-          />
-        ) : null}
-        <StatCard
-          fit
-          label="Discounts given"
-          value={formatMoney(totals.discountMinor, "INR", { zeroLabel: "₹0" })}
-          hint="Promo codes and legacy discounts on paid rows"
-          tone="neutral"
-        />
-        {totals.waivedCount ? (
-          <StatCard
-            fit
-            label="Waived"
-            value={formatMoney(totals.waivedMinor ?? 0, "INR", { zeroLabel: "₹0" })}
-            hint={`${formatNumber(totals.waivedCount)} complimentary ${totals.waivedCount === 1 ? "order" : "orders"} (full-waiver code) · not money received`}
-            tone="neutral"
-          />
-        ) : null}
-        <StatCard
-          fit
-          label="Not collected"
-          value={formatMoney(totals.notCollectedMinor, "INR", { zeroLabel: "₹0" })}
-          hint={`${formatNumber(totals.notCollectedCount)} unpaid, failed or abandoned`}
-          tone="neutral"
-        />
-      </StatGrid>
+      <StatGrid cols={tiles.length <= 3 ? 3 : tiles.length === 4 ? 4 : 6}>{tiles}</StatGrid>
 
       <DataTable
         basePath={basePath}
@@ -197,41 +335,32 @@ export function AdminInvoicesView({
         total={total}
         perPage={req.perPage}
         rows={shown}
+        rowKey={(r) => r.id}
         columns={columns}
-        noun={k.noun}
-        caption={kind === "employer" ? "Employer orders" : "Intern activation payments"}
-        searchPlaceholder={kind === "employer" ? "Search company, intern, invoice or order…" : "Search intern, email, invoice or order…"}
-        filters={[
-          {
-            key: "status",
-            label: "Status",
-            options: [
-              { value: "paid", label: "Paid" },
-              { value: "created", label: "Pending" },
-              { value: "failed", label: "Failed" },
-              { value: "cancelled", label: "Cancelled" },
-              { value: "refunded", label: "Has a refund" },
-              { value: "review", label: "Needs review" },
-            ],
-          },
-          ...(kind === "employer" ? [{ key: "currency", label: "Currency", options: [{ value: "INR", label: "INR" }, { value: "USD", label: "USD" }] }] : []),
-          { key: "promo", label: "Promo", options: [{ value: "with", label: "Promo applied" }, { value: "without", label: "No promo" }] },
-          ...(codes.length ? [{ key: "code", label: "Code", options: codes.map((c) => ({ value: c, label: c })) }] : []),
-        ]}
+        density="compact"
+        noun={noun}
+        caption={kind === "intern" ? "Intern activation payments" : `${college ? "College" : "Employer"} ${orders ? "orders" : "invoices"}`}
+        searchPlaceholder={placeholder}
+        filters={filters}
+        extraBefore={orders ? range : undefined}
         extraControls={
           <div className="flex flex-wrap items-end gap-2">
-            <DateRangeForm params={params} />
-            <InvoiceCsvButton rows={filtered} kind={kind} />
+            {orders ? null : range}
+            <InvoiceCsvButton rows={filtered} kind={kind} layout={layout} />
           </div>
         }
         empty={{
-          title: rows.length ? "Nothing matches these filters" : `No ${k.noun} yet`,
+          title: rows.length ? "Nothing matches these filters" : `No ${noun} yet`,
           body: rows.length
             ? "Clear a filter or widen the dates to see more."
-            : kind === "employer"
-              ? "Orders appear here when an employer starts checkout."
-              : "Activation payments appear here when an intern pays the fee.",
-          action: rows.length ? { href: basePath, label: "Clear filters" } : undefined,
+            : college
+              ? "Orders appear here when a college is sold seats for a drive."
+              : kind === "employer"
+                ? orders
+                  ? "Orders appear here when an employer starts checkout."
+                  : "Invoices appear here when an employer pays an order."
+                : "Activation payments appear here when an intern pays the fee.",
+          action: rows.length ? { href: college ? `${basePath}?source=college` : basePath, label: "Clear filters" } : undefined,
         }}
       />
     </div>

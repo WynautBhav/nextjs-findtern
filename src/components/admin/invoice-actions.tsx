@@ -2,8 +2,9 @@
 
 import { FILTER_BUTTON, FilterField } from "@/components/admin/filter-controls";
 import { useState } from "react";
-import { Download, Eye, Loader2, Mail } from "lucide-react";
+import { Download, Eye, FileText, Loader2, Mail } from "lucide-react";
 
+import { InvoicePreviewDialog, type InvoiceDoc } from "@/components/admin/invoice-preview";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { cn } from "@/lib/utils";
 import { buttonClass } from "@/components/ui/button";
@@ -15,14 +16,16 @@ import {
   displayInvoiceNumber,
   displayStatus,
   gatewayLabel,
-  hasTaxInvoice,
+  hasInvoiceDoc,
   INVOICE_KINDS,
+  PAID_BY_LABEL,
   type AdminInvoiceRow,
   type InvoiceKind,
+  type InvoiceLayout,
 } from "@/lib/admin/invoice-rows";
 import { formatDate, formatMoney } from "@/lib/format";
 import { placeOfSupply, splitGst } from "@/lib/gst";
-import { downloadInvoice, taxInvoiceHtml, type InvoiceSeller } from "@/lib/invoice";
+import { taxInvoiceHtml, type InvoiceSeller } from "@/lib/invoice";
 import { adminInvoiceInput } from "@/lib/admin/invoice-print";
 
 /** Tonal pill actions, as the table toolbar's (no outline); 44px on touch. */
@@ -32,27 +35,47 @@ export const PILL_TONAL = cn(PILL, "bg-[color:var(--admin-panel-2)] hover:bg-[co
 export const PILL_QUIET = cn(PILL, "hover:bg-[color:var(--admin-panel-2)]");
 
 /**
- * Row actions for the two admin ledgers: the tax invoice (paid rows with
- * money only, ADM-06) and a details dialog. Client-side because the PDF is
- * rendered in the browser.
+ * Row actions for the admin ledgers (Orders, Intern invoices, Employer invoices): View invoice (an in-page preview with
+ * Open in new tab and Download PDF; paid rows with an invoice only, ADM-06) and View details. Client-side because the PDF
+ * is rendered in the browser. A college order's invoice is the seat batch's, fetched from the Billing invoice route.
  */
 
 const gstBase = (r: AdminInvoiceRow) => splitGst(r.amountMinor, placeOfSupply({ ...r.buyer, currency: r.currency })).baseMinor;
 const money = (minor: number, currency: string) => formatMoney(minor, currency === "USD" ? "USD" : "INR", { zeroLabel: false });
+const failure = "The invoice could not be loaded. Try again.";
 
-async function printInvoice(r: AdminInvoiceRow, kind: InvoiceKind, seller: InvoiceSeller) {
-  const html = taxInvoiceHtml(adminInvoiceInput(r, kind, seller));
-  await downloadInvoice(html, `Invoice-${r.orderId.slice(-8).toUpperCase()}.pdf`);
-}
-
-export function InvoiceRowActions({ row, kind, seller }: { row: AdminInvoiceRow; kind: InvoiceKind; seller: InvoiceSeller }) {
+export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInvoiceRow; kind: InvoiceKind; layout: InvoiceLayout; seller: InvoiceSeller }) {
   const k = INVOICE_KINDS[kind];
-  const [open, setOpen] = useState(false);
-  const [printing, setPrinting] = useState(false);
+  const orders = layout === "orders";
+  const [details, setDetails] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const [doc, setDoc] = useState<InvoiceDoc | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const invoiceable = hasTaxInvoice(row);
+  const invoiceable = hasInvoiceDoc(row);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
+  const number = displayInvoiceNumber(row, k.invoicePrefix);
+  const label = `${row.partyName}${number ? ` · ${number}` : ""}`;
+
+  async function openInvoice() {
+    setDetails(false);
+    setPreview(true);
+    setError(null);
+    setSent(null);
+    setDoc(null);
+    if (!row.invoiceBatchId) {
+      setDoc({ html: taxInvoiceHtml(adminInvoiceInput(row, kind, seller)), fileName: `Invoice-${row.orderId.slice(-8).toUpperCase()}.pdf` });
+      return;
+    }
+    try {
+      const res = await csrfFetch(`/api/admin/billing/invoice?kind=college&id=${encodeURIComponent(row.invoiceBatchId)}`);
+      const body = (await res.json().catch(() => ({}))) as Partial<InvoiceDoc> & { error?: string };
+      if (res.ok && body.html) setDoc({ html: body.html, fileName: body.fileName ?? "Invoice.pdf" });
+      else setError(body.error ?? failure);
+    } catch {
+      setError(failure);
+    }
+  }
 
   // Employer orders only: the mail goes to the company's address on the order.
   async function resend() {
@@ -71,63 +94,82 @@ export function InvoiceRowActions({ row, kind, seller }: { row: AdminInvoiceRow;
     }
   }
 
-  async function print() {
-    setPrinting(true);
-    setError(null);
-    try {
-      await printInvoice(row, kind, seller);
-    } catch {
-      setError("The invoice PDF could not be generated. Try again.");
-    } finally {
-      setPrinting(false);
-    }
-  }
+  const resendButton =
+    kind === "employer" && invoiceable ? (
+      <button type="button" onClick={resend} disabled={sending} className={buttonClass({ variant: "outline", size: "md" })}>
+        {sending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Mail className="size-4" aria-hidden />}
+        Resend
+      </button>
+    ) : null;
 
-  const invoiceButton = (
-    <button type="button" onClick={print} disabled={printing} className={PILL_TONAL}>
-      {printing ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Download className="size-3.5" aria-hidden />}
-      Invoice
+  const invoiceButton = invoiceable ? (
+    <button type="button" onClick={openInvoice} className={PILL_TONAL}>
+      <FileText className="size-3.5" aria-hidden />
+      {orders ? "View invoice" : "Invoice"}
+    </button>
+  ) : null;
+  const detailsButton = (
+    <button type="button" onClick={() => setDetails(true)} className={PILL_QUIET}>
+      <Eye className="size-3.5" aria-hidden />
+      {orders ? "View details" : "Details"}
     </button>
   );
 
   return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex items-center justify-end gap-1.5">
-        {invoiceable ? invoiceButton : null}
-        <button type="button" onClick={() => setOpen(true)} className={PILL_QUIET}>
-          <Eye className="size-3.5" aria-hidden />
-          View
-        </button>
-      </div>
-      {error ? (
-        <span role="alert" className="text-xs font-medium text-danger">
-          {error}
-        </span>
-      ) : null}
+    <div className="flex items-center justify-end gap-1.5">
+      {orders ? detailsButton : invoiceButton}
+      {orders ? invoiceButton : detailsButton}
 
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md">
+      <InvoicePreviewDialog
+        open={preview}
+        onOpenChange={setPreview}
+        label={label}
+        doc={doc}
+        error={error}
+        extra={
+          <>
+            {sent ? <span role="status" className="text-sm font-medium text-brand-700">{sent}</span> : null}
+            {resendButton}
+          </>
+        }
+      />
+
+      <Dialog open={details} onOpenChange={setDetails}>
+        <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-lg font-semibold text-ink-900">Payment details</DialogTitle>
+            <DialogTitle className="text-lg font-semibold text-ink-900">{orders ? "Order details" : "Payment details"}</DialogTitle>
             <DialogDescription className="text-sm text-ink-600">{k.description}</DialogDescription>
           </DialogHeader>
           <dl className="divide-y divide-ink-100 text-sm">
-            <Detail label="Invoice no.">{displayInvoiceNumber(row, k.invoicePrefix) ?? (row.flagOnly ? "No invoice (marked paid by an admin)" : row.status === "paid" ? "No invoice (nothing was charged)" : "No invoice (not paid)")}</Detail>
             <Detail label="Order ID">
               <span className="nums text-xs break-all">{row.orderId}</span>
             </Detail>
-            <Detail label="Payment ID">
-              <span className="nums text-xs break-all">{row.paymentId || "Not captured"}</span>
-            </Detail>
-            <Detail label="Gateway">{gatewayLabel(row.gateway)}</Detail>
-            <Detail label={k.party}>{row.partyName}</Detail>
-            {row.interns ? <Detail label="Interns">{row.interns.split("; ").join(", ")}</Detail> : null}
             <Detail label="Status">
               <StatusBadge value={displayStatus(row)} />
             </Detail>
+            <Detail label={k.party === "Company" ? "Employer" : k.party}>{row.partyName}</Detail>
+            {row.interns ? <Detail label="Interns">{row.interns.split("; ").join(", ")}</Detail> : null}
+            {row.seats !== undefined ? <Detail label="Seats">{row.seats} bought · {row.seatsUsed ?? 0} redeemed</Detail> : null}
+            {row.collegeName ? <Detail label="College">{row.collegeName}</Detail> : null}
+            {row.paidBy ? <Detail label="Paid by">{PAID_BY_LABEL[row.paidBy]}</Detail> : null}
             <Detail label="Amount">
               <span className="nums font-semibold">{money(row.amountMinor, row.currency)}</span>
             </Detail>
+            <Detail label="Payment method">{gatewayLabel(row.gateway)}</Detail>
+            <Detail label="Created">{formatDate(row.createdAt)}</Detail>
+            <Detail label="Paid at">{row.paidAt ? formatDate(row.paidAt) : "-"}</Detail>
+            <Detail label="Invoice no.">{number ?? (row.flagOnly ? "No invoice (marked paid by an admin)" : row.status === "paid" ? "No invoice (nothing was charged)" : "No invoice (not paid)")}</Detail>
+            <Detail label="Payment ID">
+              <span className="nums text-xs break-all">{row.paymentId || "Not captured"}</span>
+            </Detail>
+            <Detail label="GST included">
+              <span className="nums">{money(row.amountMinor - gstBase(row), row.currency)}</span>
+            </Detail>
+            {(row.creditMinor ?? 0) > 0 ? (
+              <Detail label="Seat credit used">
+                <span className="nums">{money(row.creditMinor ?? 0, row.currency)}</span>
+              </Detail>
+            ) : null}
             {(row.refundedMinor ?? 0) > 0 ? (
               <Detail label="Refunded">
                 <span className="nums">
@@ -140,9 +182,6 @@ export function InvoiceRowActions({ row, kind, seller }: { row: AdminInvoiceRow;
                 <span className="text-danger">{row.reviewReasons.join(". ")}</span>
               </Detail>
             ) : null}
-            <Detail label="GST included">
-              <span className="nums">{money(row.amountMinor - gstBase(row), row.currency)}</span>
-            </Detail>
             {row.promoCode || (row.discountMinor ?? 0) > 0 ? (
               <Detail label="Discount">
                 <span className="nums">
@@ -151,26 +190,20 @@ export function InvoiceRowActions({ row, kind, seller }: { row: AdminInvoiceRow;
                 </span>
               </Detail>
             ) : null}
-            <Detail label="Paid on">{row.paidAt ? formatDate(row.paidAt) : "-"}</Detail>
-            <Detail label="Created">{formatDate(row.createdAt)}</Detail>
           </dl>
-          {sent ? <p role="status" className="text-sm font-medium text-brand-700">{sent}</p> : null}
-          {error && open ? <p role="alert" className="text-sm font-medium text-danger">{error}</p> : null}
-          <div className="flex items-center justify-between gap-2 pt-2">
+          {kind === "employer" ? <GatewayPayload orderId={row.orderId} /> : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             {invoiceable ? (
               <span className="flex flex-wrap items-center gap-1.5">
-                {invoiceButton}
-                {kind === "employer" ? (
-                  <button type="button" onClick={resend} disabled={sending} className={PILL_TONAL}>
-                    {sending ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Mail className="size-3.5" aria-hidden />}
-                    Resend
-                  </button>
-                ) : null}
+                <button type="button" onClick={openInvoice} className={PILL_TONAL}>
+                  <FileText className="size-3.5" aria-hidden />
+                  View invoice
+                </button>
               </span>
             ) : (
               <span className="text-sm text-ink-600">No tax invoice for unpaid, ₹0 or marked-paid rows.</span>
             )}
-            <button type="button" onClick={() => setOpen(false)} className={buttonClass({ variant: "light", size: "sm" })}>
+            <button type="button" onClick={() => setDetails(false)} className={buttonClass({ variant: "light", size: "sm" })}>
               Close
             </button>
           </div>
@@ -189,14 +222,44 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-/** The screen's clock (IST), not the UTC ISO string: an accountant reads 4 Nov, not 3 Nov. */
+/** The raw gateway payload of an employer order, collapsed; fetched when first opened (never shipped with the page). */
+function GatewayPayload({ orderId }: { orderId: string }) {
+  const [state, setState] = useState<{ text: string } | { error: string } | null>(null);
+
+  async function load() {
+    if (state && "text" in state) return;
+    setState(null);
+    try {
+      const res = await csrfFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/payload`);
+      const body = (await res.json().catch(() => ({}))) as { payload?: unknown; error?: string };
+      setState(res.ok ? { text: JSON.stringify(body.payload ?? {}, null, 2) } : { error: body.error ?? "The payload could not be loaded." });
+    } catch {
+      setState({ error: "The payload could not be loaded. Check your connection and try again." });
+    }
+  }
+
+  return (
+    <details onToggle={(e) => e.currentTarget.open && void load()} className="rounded-lg bg-[color:var(--admin-panel-2)] px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-medium text-ink-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Gateway payload</summary>
+      {state === null ? (
+        <p role="status" className="flex items-center gap-2 py-2 text-ink-600">
+          <Loader2 className="size-4 animate-spin" aria-hidden /> Loading
+        </p>
+      ) : "error" in state ? (
+        <p role="alert" className="py-2 text-danger">{state.error}</p>
+      ) : (
+        <pre tabIndex={0} aria-label="Gateway payload" className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs text-ink-900 focus-visible:outline-2 focus-visible:outline-ring">{state.text}</pre>
+      )}
+    </details>
+  );
+}
 
 /** CSV of every row the current filters keep (not just this page). */
-export function InvoiceCsvButton({ rows, kind }: { rows: AdminInvoiceRow[]; kind: InvoiceKind }) {
-  const k = INVOICE_KINDS[kind];
+export function InvoiceCsvButton({ rows, kind, layout }: { rows: AdminInvoiceRow[]; kind: InvoiceKind; layout: InvoiceLayout }) {
+  const name = layout === "invoices" && kind !== "intern" ? `${kind}-invoices` : INVOICE_KINDS[kind].csv;
   return (
     <FilterField>
-      <button type="button" onClick={() => downloadCsv(k.csv, rows, invoiceCsvColumns(kind))} className={FILTER_BUTTON}>
+      <button type="button" onClick={() => downloadCsv(name, rows, invoiceCsvColumns(kind, layout))} className={FILTER_BUTTON}>
         <Download className="size-4" aria-hidden />
         Export CSV
       </button>

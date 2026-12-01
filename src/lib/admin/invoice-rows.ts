@@ -1,5 +1,6 @@
 import type { InvoiceBuyerProfile } from "../gst.ts";
 import type { InvoiceLine } from "../invoice.ts";
+import type { StudentCohort } from "./billing/cohorts.ts";
 
 /**
  * Employer orders and intern activation fees, as one row shape, plus the
@@ -54,7 +55,30 @@ export type AdminInvoiceRow = {
   flagOnly?: boolean;
   /** A full-waiver code completed this order for free: the list value it took off, in the row's currency (the amount charged is 0). */
   waivedMinor?: number | null;
+  /** Intern fees: who covered the fee (Billing's student cohort). Null for a student who has not settled. */
+  paidBy?: PaidBy | null;
+  /** Intern fees: the college that covered it, when `paidBy` is "college" and the student still belongs to one. */
+  collegeName?: string | null;
+  /**
+   * College orders: the seat batch that holds the order's GST invoice serial, or null when there is none yet.
+   * Absent on employer and intern rows.
+   */
+  invoiceBatchId?: string | null;
+  /** College orders: seats bought, seats redeemed, and the carried-over credit taken off the order. */
+  seats?: number;
+  seatsUsed?: number;
+  creditMinor?: number;
 };
+
+/** Who covered an intern's activation fee. */
+export const PAID_BY = ["self", "college", "promo", "waived"] as const;
+export type PaidBy = (typeof PAID_BY)[number];
+export const PAID_BY_LABEL: Record<PaidBy, string> = { self: "Self", college: "College", promo: "Promo", waived: "Waived" };
+
+/** Billing's student cohort (cohorts.ts classifyStudent) read as "paid by": the rule lives there, this only renames it. */
+export function paidByOf(cohort: StudentCohort): PaidBy | null {
+  return cohort === "full" ? "self" : cohort === "unpaid" ? null : cohort;
+}
 
 /** Money received. Settlement writes "paid" and nothing else (no legacy row says "captured"). */
 export const isPaidRow = (r: Pick<AdminInvoiceRow, "status">) => r.status === "paid";
@@ -75,14 +99,20 @@ export const isWaivedRow = (r: Pick<AdminInvoiceRow, "gateway">) => r.gateway ==
 
 export const hasTaxInvoice = (r: Pick<AdminInvoiceRow, "status" | "amountMinor"> & { flagOnly?: boolean }) => isPaidRow(r) && r.amountMinor > 0 && !r.flagOnly;
 
+/** Can the admin open an invoice for this row? A college order has one when its seat batch holds a serial (even once refunded). */
+export const hasInvoiceDoc = (r: Pick<AdminInvoiceRow, "status" | "amountMinor" | "invoiceBatchId"> & { flagOnly?: boolean }) =>
+  r.invoiceBatchId !== undefined ? Boolean(r.invoiceBatchId) : hasTaxInvoice(r);
+
 /** Statuses where the money reached us (a refund comes after it). Nothing else may show an invoice number. */
 const RECEIVED_STATUSES = new Set(["paid", "refunded", "partially_refunded"]);
 
 /** The number shown in the table and searched: the stored serial, or the PDF's fallback for paid rows. */
-export function displayInvoiceNumber(r: Pick<AdminInvoiceRow, "id" | "invoiceNumber" | "displayNumber" | "status" | "amountMinor"> & { flagOnly?: boolean }, prefix: string): string | null {
+export function displayInvoiceNumber(r: Pick<AdminInvoiceRow, "id" | "invoiceNumber" | "displayNumber" | "status" | "amountMinor" | "invoiceBatchId"> & { flagOnly?: boolean }, prefix: string): string | null {
   if (!RECEIVED_STATUSES.has(r.status)) return null;
   if (r.displayNumber) return r.displayNumber;
   if (r.invoiceNumber) return r.invoiceNumber;
+  // A college order with no serial has no invoice yet: no stand-in number.
+  if (r.invoiceBatchId !== undefined) return null;
   return hasTaxInvoice(r) ? `${prefix}-${r.id.slice(0, 8).toUpperCase()}` : null;
 }
 
@@ -94,6 +124,8 @@ export type InvoiceFilters = {
   promo: string;
   /** One exact code (case-insensitive). */
   code: string;
+  /** "", or one of PAID_BY. */
+  paidBy: string;
   from: string;
   to: string;
 };
@@ -106,6 +138,7 @@ export function invoiceFilters(params: Record<string, string | undefined>): Invo
     currency: params.currency ?? "",
     promo: params.promo === "with" || params.promo === "without" ? params.promo : "",
     code: (params.code ?? "").trim(),
+    paidBy: (PAID_BY as readonly string[]).includes(params.paidby ?? "") ? (params.paidby ?? "") : "",
     from: date(params.from),
     to: date(params.to),
   };
@@ -133,6 +166,7 @@ export function filterInvoiceRows(rows: AdminInvoiceRow[], f: InvoiceFilters, in
         r.partyEmail,
         r.interns ?? "",
         r.promoCode ?? "",
+        r.collegeName ?? "",
         displayInvoiceNumber(r, invoicePrefix) ?? "",
       ]
         .join(" ")
@@ -140,7 +174,7 @@ export function filterInvoiceRows(rows: AdminInvoiceRow[], f: InvoiceFilters, in
       if (!words.every((w) => hay.includes(w))) return false;
     }
     if (f.status === "refunded") {
-      if ((r.refundedMinor ?? 0) <= 0) return false;
+      if ((r.refundedMinor ?? 0) <= 0 && r.status !== "refunded" && r.status !== "partially_refunded") return false;
     } else if (f.status === "review") {
       if (!r.needsReview) return false;
     } else if (f.status === "paid" ? !isPaidRow(r) : f.status && r.status !== f.status) return false;
@@ -149,6 +183,7 @@ export function filterInvoiceRows(rows: AdminInvoiceRow[], f: InvoiceFilters, in
     if (f.promo === "with" && !promoApplied) return false;
     if (f.promo === "without" && promoApplied) return false;
     if (code && (r.promoCode ?? "").toLowerCase() !== code) return false;
+    if (f.paidBy && r.paidBy !== f.paidBy) return false;
     return inDateRange(r.paidAt ?? r.createdAt, f.from, f.to);
   });
 }
@@ -166,7 +201,7 @@ export function promoCodeOptions(rows: AdminInvoiceRow[]): string[] {
 export function gatewayLabel(gateway: string | null | undefined): string {
   if (!gateway) return "-";
   const g = gateway.toLowerCase();
-  return g === "razorpay" ? "Razorpay" : g === "free" ? "Free (100% code)" : g === "promo_full_waiver" ? "Complimentary (full waiver)" : g === "manual" ? "Manual" : gateway;
+  return g === "razorpay" ? "Razorpay" : g === "free" ? "Free (100% code)" : g === "promo_full_waiver" ? "Complimentary (full waiver)" : g === "manual" ? "Manual" : g === "bank" ? "Bank transfer" : g === "upi" ? "UPI" : g === "cheque" ? "Cheque" : gateway;
 }
 
 /** Per-ledger wording and invoice details. */
@@ -189,9 +224,22 @@ export const INVOICE_KINDS = {
     description: "Candidate activation: AI interview, talent profiling and placement guarantee as per terms",
     sac: "999293" as string | undefined,
   },
+  // A college's drive seat orders (college_drive_orders): invoiced through the seat batch the paid order creates.
+  college: {
+    party: "College",
+    noun: "orders",
+    hrefBase: "/admin/colleges",
+    csv: "college-orders",
+    invoicePrefix: "FT-COL",
+    description: "Findtern college seats",
+    sac: "999293" as string | undefined,
+  },
 } as const;
 
 export type InvoiceKind = keyof typeof INVOICE_KINDS;
+
+/** Orders (every checkout, paid or not) or Invoices (one row per invoice) on the same ledger. */
+export type InvoiceLayout = "orders" | "invoices";
 
 export type InvoiceSort = "date" | "amount" | "party";
 

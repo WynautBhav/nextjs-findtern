@@ -84,6 +84,7 @@ const RULES: Rule[] = [
   ["/admin/billing", ["transactions:read"]],
   ["/admin/orders", ["transactions:read"]],
   ["/admin/intern-invoices", ["transactions:read", "reports:read"]],
+  ["/admin/employer-invoices", ["transactions:read"]],
   ["/admin/invoices", ["transactions:read"]],
   ["/admin/transactions", ["transactions:read"]],
   ["/admin/payouts", ["transactions:read"]],

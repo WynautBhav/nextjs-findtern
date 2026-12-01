@@ -38,6 +38,7 @@ export function TableToolbar({
   filters = [],
   exportHref,
   extra,
+  extraBefore,
   searchKey = "q",
   pageKey = "page",
   sortOptions,
@@ -49,6 +50,8 @@ export function TableToolbar({
   exportHref?: string;
   /** Extra controls rendered after the filters. */
   extra?: React.ReactNode;
+  /** Controls rendered between the search box and the filters (a date range that sits before them). */
+  extraBefore?: React.ReactNode;
   searchKey?: string;
   /** Query key holding this table's page number (reset on every filter change). */
   pageKey?: string;
@@ -181,6 +184,8 @@ export function TableToolbar({
             ) : null}
           </div>
         </FilterField>
+
+        {extraBefore}
 
         {/* Facet filters ------------------------------------------------ */}
         {/* Three filters show; the rest fold behind "More filters" at every

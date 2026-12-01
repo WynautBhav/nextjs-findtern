@@ -162,6 +162,7 @@ export function DataTable<T>({
   filters,
   exportHref,
   extraControls,
+  extraBefore,
   empty,
   dense = false,
   density,
@@ -194,6 +195,8 @@ export function DataTable<T>({
   filters?: ToolbarFilter[];
   exportHref?: string;
   extraControls?: React.ReactNode;
+  /** Controls between the search box and the filters. */
+  extraBefore?: React.ReactNode;
   empty?: { title: string; body: string; action?: { href: string; label: string } };
   /** Alias for `density="compact"`. */
   dense?: boolean;
@@ -231,7 +234,7 @@ export function DataTable<T>({
   pageKey?: string;
   perKey?: string;
 }) {
-  const hasToolbar = Boolean(searchPlaceholder || filters?.length || exportHref || extraControls);
+  const hasToolbar = Boolean(searchPlaceholder || filters?.length || exportHref || extraControls || extraBefore);
   // Below lg the header row is hidden, so sortable columns also get a select.
   const sortOptions = columns.flatMap((c) =>
     c.sort ? [{ value: c.sort, label: typeof c.header === "string" ? c.header : (c.label ?? c.sort) }] : [],
@@ -295,6 +298,7 @@ export function DataTable<T>({
             filters={filters}
             exportHref={exportHref}
             extra={extraControls}
+            extraBefore={extraBefore}
             pageKey={pageKey ?? "page"}
             sortOptions={sortOptions}
             pageSize={{ perKey: perKey ?? "per", pageKey: pageKey ?? "page" }}
