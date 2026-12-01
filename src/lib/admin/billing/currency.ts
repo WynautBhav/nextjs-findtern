@@ -38,9 +38,30 @@ export function formatAmount(amountMinor: number, currency: string | null | unde
   return inr ? fmt(Math.round(amountMinor * INR_PER_USD), "INR") + APPROX : fmt(amountMinor, "USD");
 }
 
-/** A total: "₹1,20,000 + $450" split by currency, or one INR figure ("(approx.)" if any USD went into it). */
-export function formatMoneyTotal(m: Money, inr: boolean): string {
-  if (inr) {
+/** Everything in USD cents at the fixed rate, and whether any of it was converted. */
+export function consolidateUsd(m: Money): { minor: number; approx: boolean } {
+  return { minor: m.usd + Math.round(m.inr / INR_PER_USD), approx: m.inr !== 0 };
+}
+
+/** How Billing shows money: each currency apart, or everything converted to INR or to USD at ₹100 = $1. */
+export type CurrencyView = "split" | "inr" | "usd";
+const viewOf = (v: CurrencyView | boolean): CurrencyView => (v === true ? "inr" : v === false ? "split" : v);
+
+/** An INR-equivalent chart amount (paise) in the view's currency: dollars in the USD view, rupees otherwise. */
+export function formatChartMinor(inrMinor: number, view: CurrencyView, short = false): string {
+  return view === "usd"
+    ? formatMoney(Math.round(inrMinor / INR_PER_USD), "USD", { zeroLabel: false, short })
+    : formatMoney(inrMinor, "INR", { zeroLabel: false, short });
+}
+
+/** A total: "₹1,20,000 + $450" split by currency, or one INR or USD figure ("(approx.)" if anything was converted). */
+export function formatMoneyTotal(m: Money, view: CurrencyView | boolean): string {
+  const v = viewOf(view);
+  if (v === "usd") {
+    const c = consolidateUsd(m);
+    return fmt(c.minor, "USD") + (c.approx ? APPROX : "");
+  }
+  if (v === "inr") {
     const c = consolidateInr(m);
     return fmt(c.minor, "INR") + (c.approx ? APPROX : "");
   }

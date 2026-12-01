@@ -5,16 +5,13 @@ import { useState, type KeyboardEvent } from "react";
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
 import { useWidth } from "@/components/admin/charts/use-width";
 import { niceTicks } from "@/lib/admin/chart-geometry";
-import { consolidateInr, formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
+import { consolidateInr, formatChartMinor, formatMoneyTotal, type CurrencyView, type Money } from "@/lib/admin/billing/currency";
 import { funnelRates } from "@/lib/admin/billing/insights";
 import type { BillingInsights, FlowMonth, PromoSeries } from "@/lib/admin/billing/types";
-import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Open = (view: string, title: string) => void;
 
-const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: false });
-const short = (minor: number) => formatMoney(minor, "INR", { short: true, zeroLabel: false });
 const n = (x: number) => x.toLocaleString("en-IN");
 const ROW_BTN =
   "apple-spring w-full rounded-lg text-left hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -29,7 +26,9 @@ const onKey = (fn: () => void) => (e: KeyboardEvent) => {
 
 const PAD = { top: 22, right: 8, bottom: 26, left: 52 };
 
-function FlowChart({ months, inLabel, outLabel, selected, onSelect, onOpen }: { months: FlowMonth[]; inLabel: string; outLabel: string; selected: number; onSelect: (i: number) => void; onOpen: (m: FlowMonth) => void }) {
+function FlowChart({ months, inLabel, outLabel, selected, view, onSelect, onOpen }: { months: FlowMonth[]; inLabel: string; outLabel: string; selected: number; view: CurrencyView; onSelect: (i: number) => void; onOpen: (m: FlowMonth) => void }) {
+  const inr = (x: number) => formatChartMinor(x, view);
+  const short = (x: number) => formatChartMinor(x, view, true);
   const [ref, width] = useWidth<HTMLDivElement>(720);
   const [focused, setFocused] = useState<number | null>(null);
   const height = 260;
@@ -62,7 +61,7 @@ function FlowChart({ months, inLabel, outLabel, selected, onSelect, onOpen }: { 
           <g key={t} aria-hidden>
             <line x1={PAD.left} x2={width - PAD.right} y1={yAt(t)} y2={yAt(t)} stroke="var(--admin-rule)" strokeWidth={t === 0 ? 1.5 : 1} />
             <text x={PAD.left - 8} y={yAt(t) + 4} textAnchor="end" fontSize="11" fill="var(--color-text-subtle)" className="nums">
-              {t === 0 ? "₹0" : `${t < 0 ? "−" : ""}${short(Math.abs(t))}`}
+              {`${t < 0 ? "−" : ""}${short(Math.abs(t))}`}
             </text>
           </g>
         ))}
@@ -134,11 +133,13 @@ function Swatch({ tone }: { tone: "in" | "out" }) {
   return <span aria-hidden className={cn("inline-block size-2.5 shrink-0 rounded-[3px]", tone === "in" ? "bg-[color:var(--admin-tile)]" : "bg-[color:var(--admin-hatch)]")} />;
 }
 
-function signed(minor: number) {
-  return minor === 0 ? "₹0" : `${minor > 0 ? "+" : "−"}${inr(Math.abs(minor))}`;
+function signed(minor: number, view: CurrencyView) {
+  const abs = formatChartMinor(Math.abs(minor), view);
+  return minor === 0 ? abs : `${minor > 0 ? "+" : "−"}${abs}`;
 }
 
-export function FlowPanel({ flow, onOpen }: { flow: BillingInsights["flow"]; onOpen: Open }) {
+export function FlowPanel({ flow, view, onOpen }: { flow: BillingInsights["flow"]; view: CurrencyView; onOpen: Open }) {
+  const inr = (x: number) => formatChartMinor(x, view);
   const last = flow.months.length - 1;
   const moved = (x: FlowMonth) => x.inMinor > 0 || x.outMinor > 0;
   // Open on the latest month with any money, so the 1st of a month does not lead with an empty "so far".
@@ -152,13 +153,13 @@ export function FlowPanel({ flow, onOpen }: { flow: BillingInsights["flow"]; onO
   const empty = latest < 0;
   const end = flow.months[last];
   const year = `${flow.months[0]?.label} ${flow.months[0]?.key.slice(0, 4)} – ${end?.label} ${end?.key.slice(0, 4)}`;
-  const finding = now && prev ? `${inr(now.inMinor)} in ${now.label}${lead === last ? " so far" : ""}, ${signed(now.inMinor - prev.inMinor)} against ${prev.label}` : now ? `${inr(now.inMinor)} in ${now.label}` : "";
+  const finding = now && prev ? `${inr(now.inMinor)} in ${now.label}${lead === last ? " so far" : ""}, ${signed(now.inMinor - prev.inMinor, view)} against ${prev.label}` : now ? `${inr(now.inMinor)} in ${now.label}` : "";
 
   return (
     <Panel className="lg:col-span-2">
       <PanelHeader
         title="Money in and out, by month"
-        description={empty ? year : `${finding}. ${inr(total)} in over the past year${flow.approx ? " (USD at ₹100, approx.)" : ""}.`}
+        description={empty ? year : `${finding}. ${inr(total)} in over the past year${flow.approx || view === "usd" ? " (converted at ₹100 = $1, approx.)" : ""}.`}
         action={
           <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-subtle">
             <li className="flex items-center gap-1.5"><Swatch tone="in" />{flow.inLabel}</li>
@@ -175,7 +176,7 @@ export function FlowPanel({ flow, onOpen }: { flow: BillingInsights["flow"]; onO
               <dl aria-live="polite" className="mb-3 grid grid-cols-3 gap-3 border-b border-[color:var(--admin-rule)] pb-3 text-sm">
                 <div className="min-w-0">
                   <dt className="text-text-subtle">{m.label} {m.key.slice(0, 4)}{selected === last ? " (so far)" : ""}</dt>
-                  <dd className="nums mt-0.5 font-semibold text-foreground">{signed(m.inMinor - m.outMinor)} <span className="font-normal text-text-subtle">net</span></dd>
+                  <dd className="nums mt-0.5 font-semibold text-foreground">{signed(m.inMinor - m.outMinor, view)} <span className="font-normal text-text-subtle">net</span></dd>
                 </div>
                 <div className="min-w-0 text-right sm:text-left">
                   <dt className="flex items-center gap-1.5 text-text-subtle max-sm:justify-end"><Swatch tone="in" />In</dt>
@@ -187,7 +188,7 @@ export function FlowPanel({ flow, onOpen }: { flow: BillingInsights["flow"]; onO
                 </div>
               </dl>
             ) : null}
-            <FlowChart months={flow.months} inLabel={flow.inLabel} outLabel={flow.outLabel} selected={selected} onSelect={setSelected} onOpen={(x) => onOpen(x.view, `Money in and out, ${x.label} ${x.key.slice(0, 4)}`)} />
+            <FlowChart months={flow.months} inLabel={flow.inLabel} outLabel={flow.outLabel} selected={selected} view={view} onSelect={setSelected} onOpen={(x) => onOpen(x.view, `Money in and out, ${x.label} ${x.key.slice(0, 4)}`)} />
             <p className="mt-2 text-xs text-text-subtle">Click a month to see its payments.{flow.note ? ` ${flow.note}` : ""}</p>
           </>
         )}
@@ -245,7 +246,7 @@ export function FunnelPanel({ funnel, onOpen }: { funnel: NonNullable<BillingIns
 
 /* ── Balance (All tab) ───────────────────────────────────────────────────── */
 
-export function BalancePanel({ balance, inrView, onOpen }: { balance: NonNullable<BillingInsights["balance"]>; inrView: boolean; onOpen: Open }) {
+export function BalancePanel({ balance, inrView, onOpen }: { balance: NonNullable<BillingInsights["balance"]>; inrView: CurrencyView; onOpen: Open }) {
   const c = (m: Money) => consolidateInr(m);
   const rows = [
     { label: "Received", money: balance.received, view: "received", tone: "in" as const },
@@ -260,7 +261,7 @@ export function BalancePanel({ balance, inrView, onOpen }: { balance: NonNullabl
       <PanelHeader title="What Findtern kept" description="Everything received, less stipends, bonuses, college payouts and refunds." />
       <PanelBody className="pt-2">
         <p className="nums text-3xl font-semibold tracking-[-0.02em] text-foreground">
-          {signed(net)}
+          {signed(net, inrView === "usd" ? "usd" : "inr")}
           {approx ? <span className="ml-2 text-sm font-normal text-text-subtle">approx.</span> : null}
         </p>
         <p className="mt-1 text-sm text-text-subtle">{c(balance.received).minor > 0 ? `${Math.round((net / c(balance.received).minor) * 100)}% of what came in stayed` : "Nothing received yet"}</p>
@@ -286,7 +287,7 @@ export function BalancePanel({ balance, inrView, onOpen }: { balance: NonNullabl
 
 /* ── Ranking ─────────────────────────────────────────────────────────────── */
 
-export function RankingPanel({ ranking, inrView, onOpen }: { ranking: BillingInsights["ranking"]; inrView: boolean; onOpen: Open }) {
+export function RankingPanel({ ranking, inrView, onOpen }: { ranking: BillingInsights["ranking"]; inrView: CurrencyView; onOpen: Open }) {
   const max = Math.max(1, ...ranking.rows.map((r) => r.minor));
   const sum = ranking.rows.reduce((s, r) => s + r.minor, 0);
   const lead = ranking.rows[0];

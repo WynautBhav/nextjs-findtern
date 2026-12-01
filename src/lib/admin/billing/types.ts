@@ -56,6 +56,8 @@ export type PromoSeries = {
 };
 
 export type BillingInsights = {
+  /** Money that arrived in dollars (before any conversion), and the list of those payments. */
+  usd: { money: Money; count: number; view: string };
   promos: PromoSeries[];
   flow: { inLabel: string; outLabel: string; months: FlowMonth[]; approx: boolean; note: string };
   funnel: { title: string; caption: string; steps: FunnelStep[] } | null;

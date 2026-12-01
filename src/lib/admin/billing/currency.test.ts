@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { addMoney, consolidateInr, formatAmount, formatMoneyTotal, INR_PER_USD, NO_MONEY, sumMoney } from "./currency.ts";
+import { addMoney, consolidateInr, formatAmount, formatMoneyTotal, INR_PER_USD, NO_MONEY, sumMoney, consolidateUsd, formatChartMinor } from "./currency.ts";
 
 test("the fixed business rate is 1 USD = ₹100", () => {
   assert.equal(INR_PER_USD, 100);
@@ -41,4 +41,14 @@ test("totals: split shows both currencies; INR mode adds (approx.) whenever any 
 
 test("sumMoney adds per currency", () => {
   assert.deepEqual(sumMoney({ inr: 1, usd: 2 }, { inr: 10, usd: 20 }), { inr: 11, usd: 22 });
+});
+
+test("the USD view converts rupees at ₹100 = $1 and says approx. when anything was converted", () => {
+  assert.equal(formatMoneyTotal({ inr: 0, usd: 45_000 }, "usd"), "$450");
+  assert.equal(formatMoneyTotal({ inr: 1_00_000_00, usd: 45_000 }, "usd"), "$1,450 (approx.)");
+  assert.equal(formatMoneyTotal({ inr: 1_00_000_00, usd: 45_000 }, "inr"), "₹1,45,000 (approx.)");
+  assert.equal(formatMoneyTotal({ inr: 1_00_000_00, usd: 45_000 }, "split"), "₹1,00,000 + $450");
+  assert.equal(consolidateUsd({ inr: 250_000, usd: 100 }).minor, 2_600);
+  assert.equal(formatChartMinor(10_000, "usd"), "$1");
+  assert.equal(formatChartMinor(10_000, "inr"), "₹100");
 });

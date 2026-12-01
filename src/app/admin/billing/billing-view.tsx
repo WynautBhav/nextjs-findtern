@@ -8,7 +8,7 @@ import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
 import { statValueClass } from "@/components/admin/stat-card-class";
 import { ADMIN_PILL_PRIMARY } from "@/components/admin/surface";
 import { buttonClass } from "@/components/ui/button";
-import { formatMoneyTotal } from "@/lib/admin/billing/currency";
+import { formatMoneyTotal, type CurrencyView } from "@/lib/admin/billing/currency";
 import type { BillingSummary, InvoiceLink, Kpi, ManualStipend, Slice } from "@/lib/admin/billing/types";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ const KPI_COLS: Record<number, string> = { 4: "xl:grid-cols-4", 5: "xl:grid-cols
 const FILL = ["bg-brand-700", "bg-brand-500", "bg-accent-500", "bg-info", "bg-ink-300"];
 const fillOf = (i: number, n: number) => (i === n - 1 && n > 3 ? "bg-ink-300" : FILL[i % (FILL.length - 1)]);
 
-function kpiText(k: Kpi, inr: boolean) {
+function kpiText(k: Kpi, inr: CurrencyView) {
   return k.value.kind === "count" ? k.value.n.toLocaleString("en-IN") : formatMoneyTotal(k.value.money, inr);
 }
 
@@ -44,7 +44,7 @@ function Figure({ text, money }: { text: string; money: boolean }) {
 }
 
 /** A KPI is a button: the same card as StatCard, but it opens the records behind the figure in place. */
-function KpiCard({ kpi, inr, onOpen }: { kpi: Kpi; inr: boolean; onOpen: () => void }) {
+function KpiCard({ kpi, inr, onOpen }: { kpi: Kpi; inr: CurrencyView; onOpen: () => void }) {
   const text = kpiText(kpi, inr);
   const money = kpi.value.kind === "money";
   return (
@@ -64,7 +64,7 @@ function KpiCard({ kpi, inr, onOpen }: { kpi: Kpi; inr: boolean; onOpen: () => v
   );
 }
 
-function Breakdown({ summary, inr, onOpen }: { summary: BillingSummary; inr: boolean; onOpen: (s: Slice) => void }) {
+function Breakdown({ summary, inr, onOpen }: { summary: BillingSummary; inr: CurrencyView; onOpen: (s: Slice) => void }) {
   const { chart } = summary;
   const sum = chart.slices.reduce((n, s) => n + s.weight, 0);
   const share = (s: Slice) => (sum ? (s.weight / sum) * 100 : 0);
@@ -118,7 +118,7 @@ function Breakdown({ summary, inr, onOpen }: { summary: BillingSummary; inr: boo
 
 export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayLog: boolean }) {
   const router = useRouter();
-  const [inr, setInr] = useState(false);
+  const [inr, setInr] = useState<CurrencyView>("split");
   const [list, setList] = useState<{ view: string; title: string } | null>(null);
   const [invoice, setInvoice] = useState<{ link: Extract<InvoiceLink, { kind: string }>; label: string } | null>(null);
   const [stipend, setStipend] = useState<{ edit: ManualStipend | null } | null>(null);
@@ -126,8 +126,9 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
   const [version, setVersion] = useState(0);
   const [saved, setSaved] = useState<string | null>(null);
   const open = (view: string, title: string) => setList({ view, title });
+  const usd = summary.insights.usd;
 
-  const toggle = (on: boolean, label: string) => (
+  const toggle = (on: CurrencyView, label: string) => (
     <button
       type="button"
       aria-pressed={inr === on}
@@ -145,8 +146,9 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
     <div className="space-y-6 lg:space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="group" aria-label="Currency" className="inline-flex gap-1 rounded-full border border-ink-300 p-1">
-          {toggle(false, "By currency")}
-          {toggle(true, "All payments (INR)")}
+          {toggle("split", "By currency")}
+          {toggle("inr", "All payments (INR)")}
+          {toggle("usd", "All payments (USD)")}
         </div>
         {mayLog ? (
           <button type="button" onClick={() => setStipend({ edit: null })} className={buttonClass({ variant: "primary", className: ADMIN_PILL_PRIMARY })}>
@@ -154,7 +156,20 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
           </button>
         ) : null}
       </div>
-      {inr ? <p className="-mt-3 text-sm text-text-subtle">USD is converted at a fixed ₹100 = $1, so any figure with dollars in it is approximate.</p> : null}
+      {inr === "inr" ? <p className="-mt-3 text-sm text-text-subtle">USD is converted at a fixed ₹100 = $1, so any figure with dollars in it is approximate.</p> : null}
+      {inr === "usd" ? (
+        <p className="-mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-subtle">
+          <span>INR is converted at a fixed ₹100 = $1, so any figure with rupees in it is approximate.</span>
+          <span className="text-foreground">
+            {usd.count ? `Received in dollars: ${formatMoneyTotal(usd.money, "split")} from ${usd.count.toLocaleString("en-IN")} ${usd.count === 1 ? "payment" : "payments"}.` : "No payment has come in as dollars yet."}
+          </span>
+          {usd.count ? (
+            <button type="button" onClick={() => open(usd.view, "Payments received in USD")} aria-haspopup="dialog" className="font-medium text-foreground underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+              View the USD payments
+            </button>
+          ) : null}
+        </p>
+      ) : null}
       {saved ? (
         <p role="status" className="-mt-3 text-sm font-medium text-brand-700">
           {saved}
@@ -168,7 +183,7 @@ export function BillingView({ summary, mayLog }: { summary: BillingSummary; mayL
       </div>
 
       <div className="grid grid-cols-1 gap-[var(--admin-gap)] lg:grid-cols-3">
-        <FlowPanel flow={summary.insights.flow} onOpen={open} />
+        <FlowPanel flow={summary.insights.flow} view={inr} onOpen={open} />
         {summary.insights.funnel ? <FunnelPanel funnel={summary.insights.funnel} onOpen={open} /> : null}
         {summary.insights.balance ? <BalancePanel balance={summary.insights.balance} inrView={inr} onOpen={open} /> : null}
       </div>

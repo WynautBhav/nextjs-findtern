@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/admin/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatMoneyTotal } from "@/lib/admin/billing/currency";
+import { formatMoneyTotal, type CurrencyView } from "@/lib/admin/billing/currency";
 import type { BillingRecord, BillingTab, InvoiceLink, ManualStipend, RecordsPage } from "@/lib/admin/billing/types";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate } from "@/lib/format";
@@ -31,7 +31,7 @@ export function RecordsDialog({
   tab: BillingTab;
   view: string;
   fallbackTitle: string;
-  inr: boolean;
+  inr: CurrencyView;
   mayEdit: boolean;
   onClose: () => void;
   onInvoice: (link: Extract<InvoiceLink, { kind: string }>, label: string) => void;
@@ -162,7 +162,7 @@ export function RecordsDialog({
   );
 }
 
-function Row({ r, inr, mayEdit, onInvoice, onEdit }: { r: BillingRecord; inr: boolean; mayEdit: boolean; onInvoice: (l: Extract<InvoiceLink, { kind: string }>, label: string) => void; onEdit: (e: ManualStipend) => void }) {
+function Row({ r, inr, mayEdit, onInvoice, onEdit }: { r: BillingRecord; inr: CurrencyView; mayEdit: boolean; onInvoice: (l: Extract<InvoiceLink, { kind: string }>, label: string) => void; onEdit: (e: ManualStipend) => void }) {
   const link = r.invoice && "kind" in r.invoice ? r.invoice : null;
   const reason = r.invoice && "reason" in r.invoice ? r.invoice.reason : null;
   return (
