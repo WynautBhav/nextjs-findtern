@@ -42,3 +42,8 @@ test("seatInvoiceState (R1-01): the serial decides what a batch shows, not its a
   assert.equal(seatInvoiceState({ status: "paid", amountMinor: 4720, invoiceNumber: null }), "pending", "never prints 'Invoice null'");
   assert.equal(seatInvoiceState({ status: "pending", amountMinor: 4720, invoiceNumber: null }), "none");
 });
+
+test("a set-off batch prints its credit; a plain one carries none", () => {
+  assert.equal(seatInvoiceInput(batch, college("Rajasthan"), seller).credits, undefined);
+  assert.deepEqual(seatInvoiceInput(batch, college("Rajasthan"), seller, [{ label: "Bonus credit set off", minor: 5000 }]).credits, [{ label: "Bonus credit set off", minor: 5000 }]);
+});

@@ -26,6 +26,8 @@ export type InvoiceLine = {
   detail?: string | null;
   /** Gross amount of this line (incl. GST), minor units; null when the order can't split it. */
   amountMinor?: number | null;
+  /** This line's own SAC (a hand-made invoice can mix services); the invoice's `sac` otherwise. */
+  sac?: string;
 };
 
 export type InvoiceBuyer = {
@@ -377,8 +379,8 @@ export function taxInvoiceHtml(input: InvoiceInput): string {
   const sac = esc(input.sac ?? "998519");
   const items = input.lines?.length
     ? lineRows(input.lines, input.amountMinor, discountMinor + creditMinor).map(
-        (row) => `<tr>
-        <td><div class="item">${esc(row.label)}</div>${row.detail ? `<div class="muted">${esc(row.detail)}</div>` : ""}<div class="muted">SAC ${sac}</div></td>
+        (row, i) => `<tr>
+        <td><div class="item">${esc(row.label)}</div>${row.detail ? `<div class="muted">${esc(row.detail)}</div>` : ""}<div class="muted">SAC ${input.lines![i].sac ? esc(input.lines![i].sac) : sac}</div></td>
         <td class="price">${row.priceMinor == null ? "Included" : m(row.priceMinor)}</td>
       </tr>`,
       )
