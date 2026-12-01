@@ -75,6 +75,18 @@ test("revenue: unpaid, waived and zero orders add nothing", () => {
   assert.deepEqual(s.revenue, {});
 });
 
+test("revenue is net of refunds: a partly refunded order counts what was kept, a fully refunded one nothing", () => {
+  const partly = pay("r1", "a", { status: "partially_refunded", raw: { kind: "employer_subscription", refunds: [{ id: "rf1", amountMinor: 590_000, status: "processed" }] } });
+  const fully = pay("r2", "b", { status: "refunded", raw: { kind: "employer_subscription", refunds: [{ id: "rf2", amountMinor: 1_180_000, status: "processed" }] } });
+  const s = subscriptionSummary([], [partly, fully], NOW);
+  assert.deepEqual(s.revenue.INR, { exGstMinor: 500_000, gstMinor: 90_000 });
+});
+
+test("revenue leaves out the internal test employer", () => {
+  const s = subscriptionSummary([], [pay("t1", "test-co"), pay("t2", "a")], NOW, new Set(["test-co"]));
+  assert.deepEqual(s.revenue.INR, { exGstMinor: 1_000_000, gstMinor: 180_000 });
+});
+
 test("renewals filter lists exactly the expiring and the recently lapsed", () => {
   const list = filterSubscriptionRows(rows(), { status: "renewals", now: NOW });
   assert.deepEqual(list.map((r) => r.employerId).sort(), ["a", "c", "e"]);

@@ -2,6 +2,7 @@ import { isSubscriptionOrderRaw, subscriptionState, type SubscriptionConfig, typ
 import { csvFilename, toCsv, type CsvColumn } from "../admin/csv.ts";
 import { isReceipt } from "../admin/revenue.ts";
 import { splitGst } from "../gst.ts";
+import { isSettledStatus, orderRefunds } from "../refund-accounting.ts";
 import { renewalOf } from "./renewal.ts";
 
 /**
@@ -158,13 +159,23 @@ export type SubscriptionSummary = {
   revenue: Record<string, { exGstMinor: number; gstMinor: number }>;
 };
 
-/** The page's tiles. The counts are the tab counts (same filter, same rows); revenue is every paid subscription order, not only each company's newest. */
-export function subscriptionSummary(rows: readonly SubscriptionRow[], payments: readonly SubscriptionPaymentInput[], now: Date = new Date()): SubscriptionSummary {
+/**
+ * The page's tiles. The counts are the tab counts (same filter, same rows); revenue is every settled subscription order,
+ * not only each company's newest, net of refunds (what Findtern kept), and never the internal test employer's.
+ */
+export function subscriptionSummary(
+  rows: readonly SubscriptionRow[],
+  payments: readonly SubscriptionPaymentInput[],
+  now: Date = new Date(),
+  testEmployerIds: ReadonlySet<string> = new Set(),
+): SubscriptionSummary {
   const counts = filterCounts(rows, now);
   const revenue: SubscriptionSummary["revenue"] = {};
   for (const p of payments) {
-    if (p.status !== "paid" || !isSubscriptionOrderRaw(p.raw) || !isReceipt(p)) continue;
-    const { exGstMinor, gstMinor } = paymentExGst(p);
+    if (!isSettledStatus(p.status) || testEmployerIds.has(p.employerId) || !isSubscriptionOrderRaw(p.raw) || !isReceipt(p)) continue;
+    const kept = orderRefunds(p).netMinor;
+    if (kept <= 0) continue;
+    const { exGstMinor, gstMinor } = paymentExGst({ ...p, amountMinor: kept });
     const cur = (revenue[p.currency] ??= { exGstMinor: 0, gstMinor: 0 });
     cur.exGstMinor += exGstMinor;
     cur.gstMinor += gstMinor;

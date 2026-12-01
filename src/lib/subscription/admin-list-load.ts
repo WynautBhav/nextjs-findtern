@@ -1,6 +1,8 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { getDb, hasDb, schema } from "@/lib/db";
+import { isTestEmployer, TEST_EMPLOYER_ID } from "@/lib/admin/scope";
+import { SETTLED_STATUSES } from "@/lib/refund-accounting";
 import { getEmployerSubscriptionConfig, getEmployerSubscriptionOverrides } from "@/lib/platform-settings";
 import { buildSubscriptionRows, subscriptionSummary, type SubscriptionRow, type SubscriptionSummary } from "@/lib/subscription/admin-list";
 
@@ -11,19 +13,21 @@ const MAX_PAYMENTS = 5000;
 export async function loadSubscriptionRows(now: Date = new Date()): Promise<{ rows: SubscriptionRow[]; enabled: boolean; summary: SubscriptionSummary }> {
   if (!hasDb()) throw new Error("no database");
   const db = getDb();
-  const [payments, config, overrides] = await Promise.all([
+  const [settled, config, overrides] = await Promise.all([
     db
       .select({ id: schema.employerPayments.id, employerId: schema.employerPayments.employerId, orderId: schema.employerPayments.orderId, gateway: schema.employerPayments.gateway, status: schema.employerPayments.status, amountMinor: schema.employerPayments.amountMinor, currency: schema.employerPayments.currency, paidAt: schema.employerPayments.paidAt, raw: schema.employerPayments.raw })
       .from(schema.employerPayments)
-      .where(and(eq(schema.employerPayments.status, "paid"), sql`${schema.employerPayments.raw}->>'kind' = 'employer_subscription'`))
+      .where(and(inArray(schema.employerPayments.status, SETTLED_STATUSES), sql`${schema.employerPayments.raw}->>'kind' = 'employer_subscription'`))
       .limit(MAX_PAYMENTS),
     getEmployerSubscriptionConfig(),
     getEmployerSubscriptionOverrides(),
   ]);
-  const ids = [...new Set([...payments.map((p) => p.employerId), ...Object.keys(overrides)])];
+  const ids = [...new Set([...settled.map((p) => p.employerId), ...Object.keys(overrides)])];
   const employers = ids.length
     ? await db.select({ id: schema.employers.id, name: schema.employers.companyName, companyEmail: schema.employers.companyEmail }).from(schema.employers).where(inArray(schema.employers.id, ids))
     : [];
-  const rows = buildSubscriptionRows({ employers, payments, overrides, config, now });
-  return { rows, enabled: config.enabled, summary: subscriptionSummary(rows, payments, now) };
+  const rows = buildSubscriptionRows({ employers, payments: settled, overrides, config, now });
+  const testIds = new Set(employers.filter(isTestEmployer).map((e) => e.id));
+  testIds.add(TEST_EMPLOYER_ID);
+  return { rows, enabled: config.enabled, summary: subscriptionSummary(rows, settled, now, testIds) };
 }
