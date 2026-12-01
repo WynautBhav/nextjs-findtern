@@ -65,7 +65,7 @@ export const FILTERS = {
   channel: { drive: "Drive", normal: "Normal", mixed: "Mixed" },
   currency: { INR: "INR", USD: "USD" }, // employer views only
   type: { internship: "Internship", fulltime: "Full-time" },
-  status: { pending: "Pending", completed: "Completed" },
+  status: { pending: "Pending", due: "Due now", completed: "Completed" }, // "due": a pending row whose date has come (guarantee refunds)
   doc: { invoice: "Tax invoice", manual: "Manual invoice", "credit-note": "Credit note", advice: "Payment advice", voucher: "College voucher" },
 } as const;
 export type FilterKey = keyof typeof FILTERS;

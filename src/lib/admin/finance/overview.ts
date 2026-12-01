@@ -90,9 +90,9 @@ export function assembleOverview(i: OverviewInputs): FinanceOverview {
     alerts: [
       ...alert("payoutsDue", "Stipend payouts due", i.counts.payoutsDue, financeHref("candidates", { view: "payouts", status: "pending" })),
       ...alert("bonusesOwed", "Completion bonuses to pay", filterBonuses(i.bonusRows, "owed", "").length, financeHref("candidates", { view: "bonuses", status: "pending" }), owed.owedMinor),
-      ...alert("guaranteeDue", "Guarantee refunds due now", dueRows.length, financeHref("candidates", { view: "guarantee", status: "pending" }), due.due.inrMinor),
+      ...alert("guaranteeDue", "Guarantee refunds due now", dueRows.length, financeHref("candidates", { view: "guarantee", status: "due" }), due.due.inrMinor),
       ...alert("surplus", "Timesheet surplus to decide", i.counts.surplus, financeHref("employers", { view: "surplus", status: "pending" })),
-      ...alert("proRenewals", "Pro renewals due", renewals.length, financeHref("employers", { view: "pro", status: "pending" })),
+      ...alert("proRenewals", "Pro renewals due", renewals.length, financeHref("employers", { view: "pro", status: "renewals" })),
       ...alert("collegeRequests", "College withdrawal requests", i.counts.collegeRequests, financeHref("colleges", { view: "requests", status: "pending" })),
       ...alert("employerOffers", "Accepted offers awaiting payment", i.counts.offersAwaitingPayment, financeHref("employers", { view: "payments", status: "pending" })),
       ...alert("collegeOrders", "College orders awaiting payment", awaiting.length, financeHref("colleges", { view: "orders", status: "pending" }), awaiting.reduce((s, r) => s + r.amountMinor, 0)),

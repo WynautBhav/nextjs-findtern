@@ -139,8 +139,11 @@ test("guarantee row: refundable is what was paid incl. the promo discount (50% o
   assert.equal(placed.status, null);
   const v = guaranteeView([due, running, refunded, placed], none, page);
   assert.equal(v.total, 4);
-  assert.deepEqual(v.summary.pills.status, { pending: 2, completed: 1 });
+  assert.deepEqual(v.summary.pills.status, { pending: 2, due: 1, completed: 1 });
   assert.equal(guaranteeView([due, running, refunded, placed], parseCandidateFilters({ status: "pending" }), page).rows.length, 2);
+  // The dashboard's "Guarantee refunds due now" opens status=due: exactly the due/overdue rows, not the running ones.
+  const dueOnly = guaranteeView([due, running, refunded, placed], parseCandidateFilters({ status: "due" }), page);
+  assert.deepEqual(dueOnly.rows.map((r) => r.internId), ["a"]);
   assert.equal(v.summary.pendingMinor, 2 * 1_249_900);
 });
 

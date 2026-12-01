@@ -98,7 +98,9 @@ test("every link is a financeHref into a real view with real filter values, and 
     const section = sections.find((s) => financeHref(s) === u.pathname) ?? ("overview" as FinanceSection);
     const view = u.searchParams.get("view");
     if (view) assert.ok((VIEWS[section as (typeof sections)[number]] as readonly string[]).includes(view), h);
-    for (const [k, v] of u.searchParams) if (k !== "view") assert.ok(Object.keys((FILTERS as Record<string, Record<string, string>>)[k] ?? {}).includes(v), h);
+    // Findtern Pro has its own status set (employers.ts PRO_STATUS: the Subscriptions tabs), every other view the contract's.
+    const allowed = (k: string) => (k === "status" && view === "pro" ? ["active", "expiring", "renewals", "expired"] : Object.keys((FILTERS as Record<string, Record<string, string>>)[k] ?? {}));
+    for (const [k, v] of u.searchParams) if (k !== "view") assert.ok(allowed(k).includes(v), h);
     assert.equal(h, financeHref(section, Object.fromEntries(u.searchParams)), h);
   }
   for (const h of hrefs.filter((x) => x.includes("/candidates"))) assert.ok(!h.includes("currency="), h);

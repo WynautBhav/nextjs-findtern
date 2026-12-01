@@ -41,7 +41,10 @@ export type ViewSummary = {
 export type ViewResult<R> = { rows: R[]; total: number; summary: ViewSummary };
 
 type Key = "route" | "status";
-type Spec<R> = { facets: Partial<Record<Key, (r: R) => string | null>>; text: (r: R) => string; minor: (r: R) => number };
+type Spec<R> = { facets: Partial<Record<Key, (r: R) => string | readonly string[] | null>>; statusValues?: readonly string[]; text: (r: R) => string; minor: (r: R) => number };
+
+/** A row's facet value can be one value or several (a due guarantee refund is both "pending" and "due"). */
+const has = (v: string | readonly string[] | null, want: string) => (Array.isArray(v) ? v.includes(want) : v === want);
 
 function view<R>(rows: readonly R[], f: CandidateFilters, page: PageSlice, spec: Spec<R>): ViewResult<R> {
   const keep = (r: R, over: Partial<CandidateFilters> = {}) => {
@@ -51,15 +54,17 @@ function view<R>(rows: readonly R[], f: CandidateFilters, page: PageSlice, spec:
       const hay = spec.text(r).toLowerCase();
       if (!words.every((w) => hay.includes(w))) return false;
     }
-    return (["route", "status"] as const).every((k) => !g[k] || !spec.facets[k] || spec.facets[k]!(r) === g[k]);
+    return (["route", "status"] as const).every((k) => !g[k] || !spec.facets[k] || has(spec.facets[k]!(r), g[k]!));
   };
   const kept = rows.filter((r) => keep(r));
   const pills: Pills = {};
   for (const k of Object.keys(spec.facets) as Key[]) {
-    pills[k] = Object.fromEntries(Object.keys(FILTERS[k]).map((v) => [v, rows.filter((r) => keep(r, { [k]: v })).length]));
+    // "Due now" is a guarantee-refund pill only; other views offer Pending / Completed.
+    const values = k === "status" ? (spec.statusValues ?? ["pending", "completed"]) : Object.keys(FILTERS[k]);
+    pills[k] = Object.fromEntries(values.map((v) => [v, rows.filter((r) => keep(r, { [k]: v as never })).length]));
   }
   const status = spec.facets.status;
-  const sum = (s: string) => kept.reduce((n, r) => (status?.(r) === s ? n + spec.minor(r) : n), 0);
+  const sum = (s: string) => kept.reduce((n, r) => (status && has(status(r), s) ? n + spec.minor(r) : n), 0);
   return {
     rows: kept.slice(page.offset, page.offset + page.perPage),
     total: kept.length,
@@ -298,7 +303,9 @@ export function guaranteeRowOf(r: GuaranteeRefundRow): GuaranteeViewRow {
 
 export const guaranteeView = (rows: readonly GuaranteeViewRow[], f: CandidateFilters, page: PageSlice) =>
   view(rows, f, page, {
-    facets: { status: (r) => r.status },
+    // Due or overdue = the dashboard's "Guarantee refunds due now" (rowsInView "due"): pending AND due.
+    facets: { status: (r) => (r.guaranteeStatus === "due" || r.guaranteeStatus === "overdue" ? ["pending", "due"] : r.status) },
+    statusValues: ["pending", "due", "completed"],
     text: (r) => `${r.internName} ${r.email}`,
     minor: (r) => r.refundableMinor,
   });
