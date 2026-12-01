@@ -26,8 +26,8 @@ test("allowedGroups follows the session permissions", () => {
 });
 
 test("invoiceHref opens the right list with the number as the search", () => {
-  assert.equal(invoiceHref({ kind: "order", label: "FT/2026-27/0001" }), "/admin/orders?q=FT%2F2026-27%2F0001");
-  assert.equal(invoiceHref({ kind: "intern", label: "021126-124" }), "/admin/intern-invoices?q=021126-124");
+  assert.equal(invoiceHref({ kind: "order", label: "FT/2026-27/0001" }), "/admin/finance/employers?view=payments&q=FT%2F2026-27%2F0001");
+  assert.equal(invoiceHref({ kind: "intern", label: "021126-124" }), "/admin/finance/candidates?view=fees&q=021126-124");
 });
 
 test("candidateHref shows the candidate in the filtered list, not the profile", () => {

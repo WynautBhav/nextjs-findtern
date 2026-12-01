@@ -2,6 +2,7 @@ import { HIRED_STATUSES } from "../hire-status.ts";
 import { formatIst, formatMoney, shortDate, shortDateTime } from "../format.ts";
 import { parseOffer } from "../offer.ts";
 import { fullName } from "./dashboard-queues-pure.ts";
+import { financeHref } from "./finance/contract.ts";
 import type { QueueGroup, QueueKey } from "./dashboard-queues.types.ts";
 import { istDayKey, istDayStart } from "./revenue.ts";
 
@@ -295,7 +296,7 @@ export function buildActivity(input: ActivityInput, limit = 5): ActivityItem[] {
       object: MONEY(p.amountMinor, p.currency),
       status: { label: "Paid", tone: "success" },
       at: p.date,
-      href: "/admin/orders",
+      href: financeHref("employers", { view: "payments" }),
     });
   });
   input.recentAccepted.forEach((p, i) => {
@@ -345,7 +346,7 @@ export function buildActivity(input: ActivityInput, limit = 5): ActivityItem[] {
 }
 
 const GROUP: Record<ActivityKind, { one: string; many: string; verb: string; href: string }> = {
-  payment: { one: "payment", many: "payments", verb: "received", href: "/admin/orders" },
+  payment: { one: "payment", many: "payments", verb: "received", href: financeHref("employers", { view: "payments" }) },
   offer: { one: "offer", many: "offers", verb: "accepted", href: "/admin/proposal-tracker" },
   project: { one: "project", many: "projects", verb: "posted", href: "/admin/companies" },
   signup: { one: "candidate", many: "candidates", verb: "signed up", href: "/admin/interns" },

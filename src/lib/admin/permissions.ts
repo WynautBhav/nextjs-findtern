@@ -82,6 +82,8 @@ const RULES: Rule[] = [
   ["/admin/audit-log", ["roles:write"]],
   ["/admin/projects", ["companies:read"]],
   ["/admin/billing", ["transactions:read"]],
+  // Finance: overview, Candidates, Employers, Colleges, Invoices (one prefix; writes go through the APIs below, so pages need only the read).
+  ["/admin/finance", ["transactions:read"], ["transactions:write"]],
   ["/admin/orders", ["transactions:read"]],
   ["/admin/intern-invoices", ["transactions:read", "reports:read"]],
   ["/admin/employer-invoices", ["transactions:read"]],
@@ -146,6 +148,9 @@ const RULES: Rule[] = [
   ["/api/admin/orders", ["transactions:read"], ["transactions:write"]],
   // Issuing, receiving and voiding a payroll invoice is money: Accounts (transactions:write).
   ["/api/admin/invoices", ["transactions:read"], ["transactions:write"]],
+  // Manual invoices (mark paid with a reference) and credit notes (a CN subtracts revenue): Accounts only for writes.
+  ["/api/admin/invoices/manual", ["transactions:read"], ["transactions:write"]],
+  ["/api/admin/credit-notes", ["transactions:read"], ["transactions:write"]],
   ["/api/admin/transactions", ["transactions:read"], ["transactions:write"]],
   // The payouts CSV is also a report export (#31); longest prefix wins over /api/admin/payouts.
   ["/api/admin/payouts/export", ["transactions:read", "reports:read"], ["transactions:write"]],
@@ -268,6 +273,7 @@ const LANDING_PAGES = [
   "/admin/companies",
   "/admin/proposal-tracker",
   "/admin/messages",
+  "/admin/finance",
   "/admin/transactions",
   "/admin/payouts",
   "/admin/reports",

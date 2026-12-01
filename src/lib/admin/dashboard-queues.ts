@@ -10,6 +10,7 @@ import { formatPeriodDays } from "@/lib/timesheet-days";
 import { acceptedUnpaidWhere, AI_INTERVIEW_EMAIL, inrMinorSql, realEmployerId, TEST_EMPLOYER_ID } from "@/lib/admin/scope";
 import { loadNetCollectedLastDays } from "@/lib/admin/receivables-load";
 import { NO_MONEY, type Money } from "@/lib/admin/billing/currency";
+import { financeHref } from "@/lib/admin/finance/contract";
 import { meetingsNoLinkWhere } from "@/lib/admin/meetings-load";
 import { loadSubscriptionRows } from "@/lib/subscription/admin-list-load";
 import { renewalRecord, renewalRows } from "@/lib/subscription/renewal";
@@ -70,14 +71,14 @@ const META: Record<QueueKey, Meta> = {
     key: "payouts",
     label: "Stipend payouts due",
     detail: "Due now or within 3 days. Pay them, then record the bank reference.",
-    moreHref: "/admin/payouts?status=pending",
+    moreHref: financeHref("candidates", { view: "payouts", status: "pending" }),
     moreLabel: "Open payouts",
   },
   surplus: {
     key: "surplus",
     label: "Timesheet surplus to roll over or refund",
     detail: "A paid month was approved with fewer hours than the company paid for.",
-    moreHref: "/admin/billing?tab=employer",
+    moreHref: financeHref("employers", { view: "surplus" }),
     moreLabel: "Decide",
   },
   nolink: {
@@ -112,14 +113,14 @@ const META: Record<QueueKey, Meta> = {
     key: "sheets",
     label: "Timesheets waiting on employer approval",
     detail: "Interns are not paid until these are approved.",
-    moreHref: "/admin/payouts?tab=payouts",
+    moreHref: financeHref("candidates", { view: "payouts" }),
     moreLabel: "Review",
   },
   renewals: {
     key: "renewals",
     label: "Findtern Pro renewals",
     detail: "Ending within 30 days, or ended in the last 30 and not renewed. A reminder email goes out at 30 and 7 days.",
-    moreHref: "/admin/subscriptions?status=renewals",
+    moreHref: financeHref("employers", { view: "pro" }),
     moreLabel: "Open subscriptions",
   },
 };
@@ -206,7 +207,7 @@ async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
         amount: { minor: r.amountMinor, currency: r.currency },
         ageDays: overdueDays(r.scheduled, now),
         when: dueOn ? new Date(`${dueDay(r.scheduled)}T00:00:00+05:30`).toISOString() : null,
-        href: r.email ? `/admin/payouts?status=pending&q=${encodeURIComponent(r.email)}` : `/admin/interns/${r.internId}`,
+        href: r.email ? financeHref("candidates", { view: "payouts", status: "pending", q: r.email }) : `/admin/interns/${r.internId}`,
         props: [
           { label: "Due", value: dueOn ?? "No date set" },
           { label: "Amount", value: formatMoney(r.amountMinor, r.currency, { zeroLabel: false }) },
@@ -501,7 +502,7 @@ async function loadSheets(now: Date, weekAgo: Date): Promise<Result> {
       amountMinorInr: null,
       ageDays: ageInDays(since, now),
       when: isoOrNull(since),
-      href: "/admin/payouts?tab=payouts",
+      href: financeHref("candidates", { view: "payouts" }),
       props: [
         { label: "Period", value: period },
         { label: "Company", value: company || "Not recorded" },
@@ -550,7 +551,7 @@ async function loadSurplus(now: Date, weekAgo: Date): Promise<Result> {
       amountMinorInr: r.currency === "INR" ? r.amountMinor : null,
       ageDays: ageInDays(r.createdAt, now),
       when: isoOrNull(r.createdAt),
-      href: "/admin/billing?tab=employer",
+      href: financeHref("employers", { view: "surplus" }),
       props: [
         { label: "Company", value: company },
         { label: "Month", value: `Month ${r.monthIndex}${r.monthStart ? ` (from ${r.monthStart})` : ""}` },

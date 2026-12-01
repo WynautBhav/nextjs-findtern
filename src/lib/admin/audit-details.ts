@@ -1,5 +1,6 @@
 import { formatDate, formatMoney } from "../format.ts";
 import { actionLabel, redactMeta } from "./audit.ts";
+import { financeHref } from "./finance/contract.ts";
 
 /**
  * Turns an audit row's stored meta into one human line for the table and the CSV.
@@ -333,10 +334,10 @@ export function describeTarget(
   const m = isRecord(meta) ? meta : {};
   const str = (k: string) => (typeof m[k] === "string" ? (m[k] as string) : null);
   if (action.startsWith("export.") && !id) {
-    if (action === "export.interns" && exportNoun(action, m) === "payouts") return { name: "Payouts", href: "/admin/payouts" };
+    if (action === "export.interns" && exportNoun(action, m) === "payouts") return { name: "Payouts", href: financeHref("candidates", { view: "payouts" }) };
     if (action === "export.interns") return { name: "Candidates", href: "/admin/interns" };
     if (action === "export.users") return { name: "Registered users", href: "/admin/users" };
-    if (action === "export.payouts") return { name: "Payouts", href: "/admin/payouts" };
+    if (action === "export.payouts") return { name: "Payouts", href: financeHref("candidates", { view: "payouts" }) };
     if (action === "export.audit_log") return { name: "Audit log", href: "/admin/audit-log" };
     if (action === "export.hired") return { name: "Hired candidates", href: null };
     if (action === "export.companies") return { name: "Companies", href: "/admin/companies" };
@@ -344,7 +345,7 @@ export function describeTarget(
     if (action === "export.meetings") return { name: "Meetings", href: "/admin/proposal-tracker?view=meetings" };
     if (action === "export.proposals") return { name: "Offers", href: "/admin/proposal-tracker" };
     if (action === "export.cgpa") return { name: "CGPA checks", href: "/admin/cgpa-verifications" };
-    if (action === "export.payments") return m.ledger === "transactions" ? { name: "Transactions", href: "/admin/transactions" } : { name: "Employer payments", href: "/admin/orders" };
+    if (action === "export.payments") return m.ledger === "transactions" ? { name: "Transactions", href: financeHref("invoices") } : { name: "Employer payments", href: financeHref("employers", { view: "payments" }) };
   }
   if (type === "payout") {
     const internId = str("internId");

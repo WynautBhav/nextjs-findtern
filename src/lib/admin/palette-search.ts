@@ -1,4 +1,5 @@
 import { allows, type Permission } from "./permissions.ts";
+import { financeHref } from "./finance/contract.ts";
 
 /**
  * Pure helpers for the admin command palette and its search route
@@ -46,8 +47,7 @@ export type SearchResponse = { candidates: SearchHit[]; companies: SearchHit[]; 
 
 /** Where an invoice result opens: the list that holds it, filtered to its number. */
 export function invoiceHref(hit: Pick<InvoiceHit, "kind" | "label">): string {
-  const base = hit.kind === "intern" ? "/admin/intern-invoices" : "/admin/orders";
-  return `${base}?q=${encodeURIComponent(hit.label)}`;
+  return hit.kind === "intern" ? financeHref("candidates", { view: "fees", q: hit.label }) : financeHref("employers", { view: "payments", q: hit.label });
 }
 
 /** Where a candidate result opens: the candidates list filtered to the name, not the profile. */
