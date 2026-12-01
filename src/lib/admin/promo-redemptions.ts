@@ -64,3 +64,12 @@ export function paginate<T>(items: T[], page: number, size: number) {
   const slice = items.slice(start, start + size);
   return { items: slice, page: p, pages, from: slice.length ? start + 1 : 0, to: start + slice.length, total: items.length };
 }
+
+export type PromoAudienceFilter = "all" | "college" | "intern" | "employer" | "both" | "subscription";
+
+/** College-linked codes form their own audience; every other code is filed by who can use it, so the parts add up to the whole. */
+export function filterPromosByAudience<T extends { collegeId?: string | null; appliesTo: string }>(rows: T[], audience: PromoAudienceFilter): T[] {
+  if (audience === "all") return rows;
+  if (audience === "college") return rows.filter((r) => r.collegeId);
+  return rows.filter((r) => !r.collegeId && r.appliesTo === audience);
+}

@@ -1,4 +1,4 @@
-import { desc } from "drizzle-orm";
+import { desc, inArray } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
 import type { PromoCode } from "@/lib/db/schema";
@@ -18,6 +18,7 @@ export const metadata = {
 export default async function AdminPromoCodesPage() {
   let rows: PromoCode[] | null = null;
   let given = new Map<string, number>();
+  let collegeNames: Record<string, string> = {};
   try {
     rows = await getDb().select().from(schema.promoCodes).orderBy(desc(schema.promoCodes.createdAt));
     // One grouped query; a failure here only hides the "given" figures, never the list.
@@ -25,6 +26,15 @@ export default async function AdminPromoCodesPage() {
       console.error("[admin/promo-codes] discount totals failed", error);
       return given;
     });
+    // A failure here only hides the college names, never the list.
+    const collegeIds = [...new Set(rows.flatMap((r) => (r.collegeId ? [r.collegeId] : [])))];
+    if (collegeIds.length) {
+      const named = await getDb().select({ id: schema.colleges.id, name: schema.colleges.name }).from(schema.colleges).where(inArray(schema.colleges.id, collegeIds)).catch((error) => {
+        console.error("[admin/promo-codes] college names failed", error);
+        return [];
+      });
+      collegeNames = Object.fromEntries(named.map((c) => [c.id, c.name]));
+    }
   } catch (error) {
     console.error("[admin/promo-codes] load failed", error);
   }
@@ -66,7 +76,7 @@ export default async function AdminPromoCodesPage() {
         <StatCard label="Used up" value={formatNumber(exhausted)} hint="Codes at their usage limit" />
       </StatGrid>
 
-      <PromoCodesManager initialPromoCodes={rows} canWrite={canWrite(permissions, "/admin/promo-codes")} canMintWaiver={session?.role === "admin" && canWrite(permissions, "/api/admin/promo-codes/full-waiver")} discountGiven={Object.fromEntries(given)} />
+      <PromoCodesManager initialPromoCodes={rows} canWrite={canWrite(permissions, "/admin/promo-codes")} canMintWaiver={session?.role === "admin" && canWrite(permissions, "/api/admin/promo-codes/full-waiver")} discountGiven={Object.fromEntries(given)} collegeNames={collegeNames} />
     </div>
   );
 }

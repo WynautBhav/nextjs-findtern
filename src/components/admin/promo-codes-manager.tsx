@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Check,
@@ -31,8 +32,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { RowMenu } from "@/components/app/row-menu";
 import { useConfirm } from "@/components/app/use-confirm";
 import { ADMIN_PILL_PRIMARY, ADMIN_PILL_SECONDARY, ADMIN_SURFACE } from "@/components/admin/surface";
 import { FILTER_CONTROL, FILTER_SELECT, FilterBar, FilterField } from "@/components/admin/filter-controls";
@@ -41,9 +42,9 @@ import { FullWaiverDialog, type Audience as WaiverAudience } from "@/components/
 import { isFullWaiver } from "@/lib/full-waiver";
 import { fullDiscountUsesWaiver } from "@/lib/admin/promo-edit-rules";
 import { isoToIstInput, istInputToIso } from "@/lib/admin/promo-form-time";
-import { paginate, sortPromos, type PromoSort, type Redemption } from "@/lib/admin/promo-redemptions";
+import { filterPromosByAudience, paginate, sortPromos, type PromoAudienceFilter, type PromoSort, type Redemption } from "@/lib/admin/promo-redemptions";
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE = 10;
 const SORT_LABELS: Record<PromoSort, string> = { newest: "Newest first", used: "Most used", code: "Code A to Z", ending: "Ending soonest" };
 
 type RedemptionsView = { code: string; usedCount: number; totalDiscountInrMinor: number; redemptions: (Omit<Redemption, "redeemedAt"> & { redeemedAt: string | null })[] };
@@ -51,35 +52,30 @@ type RedemptionsView = { code: string; usedCount: number; totalDiscountInrMinor:
 const inputClass =
   "mt-1.5 min-h-11 w-full rounded-apple-sm border border-ink-200 bg-surface px-3 text-base sm:text-sm text-ink-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring placeholder:text-text-subtle focus:border-brand-500";
 
-/** Fixed amounts are stored as major rupees (the form takes "₹"), not minor units. */
-/** Code · discount · used · active · menu. */
-const PROMO_GRID = "grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_4.5rem_2.5rem]";
+/** The old tab's columns in the old order, with Audience (after Discount) and College added. */
+const COLUMNS = ["Code", "Discount", "Audience", "College", "Used", "Min order", "Valid period", "Status", "Actions"] as const;
+/** First and last cells line up with the panel's own padding (same rule as DataTable). */
+const EDGE_PAD = "first:pl-[var(--admin-pad-panel)] last:pr-[var(--admin-pad-panel)]";
 
 /** Who a code is for, as the list says it. */
 function audienceLabel(appliesTo: string | null | undefined): string {
   return appliesTo === "intern" ? "Interns only" : appliesTo === "employer" ? "Companies only (hiring)" : appliesTo === "subscription" ? "Employer subscription only" : "Interns and companies";
 }
 
-function benefitLabel(promo: PromoCode): string {
-  if (isFullWaiver(promo)) return "Full waiver (whole payment free)";
-  return promo.discountType === "percentage"
-    ? `${promo.discountValue}% off`
-    : `${formatMoney(Number(promo.discountValue), "INR", { zeroLabel: false })} off`;
+/** The old tab's Discount cell: "10%" or "₹500"; a full waiver says so. */
+function discountLabel(promo: PromoCode): string {
+  if (isFullWaiver(promo)) return "100% (full waiver)";
+  return promo.discountType === "percentage" ? `${promo.discountValue}%` : formatMoney(Number(promo.discountValue), "INR", { zeroLabel: false });
 }
 
 const STATE_LABEL: Record<PromoState, string> = { active: "Active", "used up": "Used up", expired: "Expired", off: "Disabled" };
-
-/** "Active, 1 of 1 uses left, expires 24 Nov" for a waiver row; the first word is the state an admin scans for. */
-function waiverState(p: PromoCode): string {
-  const until = p.validUntil ? new Date(p.validUntil) : null;
-  return `${STATE_LABEL[promoState(p)]} · expires ${until ? formatDate(until.toISOString()) : "never (invalid)"}`;
-}
 
 export function PromoCodesManager({
   initialPromoCodes,
   canWrite,
   canMintWaiver = false,
   discountGiven = {},
+  collegeNames = {},
 }: {
   initialPromoCodes: PromoCode[];
   canWrite: boolean;
@@ -87,6 +83,8 @@ export function PromoCodesManager({
   canMintWaiver?: boolean;
   /** Discount given per promo id, in INR paise. */
   discountGiven?: Record<string, number>;
+  /** College name per college id, for the College column. */
+  collegeNames?: Record<string, string>;
 }) {
   const router = useRouter();
   const { ask, dialog: confirmDialog } = useConfirm();
@@ -102,6 +100,7 @@ export function PromoCodesManager({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "percentage" | "fixed" | "full_waiver">("all");
+  const [audienceFilter, setAudienceFilter] = useState<PromoAudienceFilter>("all");
   const [waiverOpen, setWaiverOpen] = useState(false);
   // A 100% code picked in the New code form opens the waiver dialog with its audience; the key remounts it fresh each time.
   const [waiverSeed, setWaiverSeed] = useState<{ key: number; audience: WaiverAudience | "" }>({ key: 0, audience: "" });
@@ -419,7 +418,7 @@ export function PromoCodesManager({
 
     return matchesSearch && matchesStatus && matchesType;
   });
-  const paged = paginate(sortPromos(filteredAll, sort), page, PAGE_SIZE);
+  const paged = paginate(sortPromos(filterPromosByAudience(filteredAll, audienceFilter), sort), page, PAGE_SIZE);
   const filteredPromos = paged.items;
 
   return (
@@ -438,7 +437,7 @@ export function PromoCodesManager({
                 type="search"
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                placeholder="Search codes…"
+                placeholder="Search code or description…"
                 className={cn(FILTER_CONTROL, "w-full pr-11 pl-10 [&::-webkit-search-cancel-button]:hidden")}
               />
               {search ? (
@@ -466,9 +465,9 @@ export function PromoCodesManager({
               <option value="inactive">Inactive only</option>
             </select>
           </FilterField>
-          <FilterField label="Discount type" htmlFor="promo-type" className="max-sm:w-full">
+          <FilterField label="Discount type" htmlFor="promo-filter-type" className="max-sm:w-full">
             <select
-              id="promo-type"
+              id="promo-filter-type"
               value={typeFilter}
               onChange={(e) => { setTypeFilter(e.target.value as "all" | "percentage" | "fixed" | "full_waiver"); setPage(1); }}
               className={FILTER_SELECT}
@@ -477,6 +476,21 @@ export function PromoCodesManager({
               <option value="percentage">Percentage</option>
               <option value="fixed">Fixed amount</option>
               <option value="full_waiver">Full waiver</option>
+            </select>
+          </FilterField>
+          <FilterField label="Audience" htmlFor="promo-audience" className="max-sm:w-full">
+            <select
+              id="promo-audience"
+              value={audienceFilter}
+              onChange={(e) => { setAudienceFilter(e.target.value as PromoAudienceFilter); setPage(1); }}
+              className={FILTER_SELECT}
+            >
+              <option value="all">All audiences</option>
+              <option value="college">College</option>
+              <option value="intern">Interns only</option>
+              <option value="employer">Companies only</option>
+              <option value="both">Interns and companies</option>
+              <option value="subscription">Employer subscription</option>
             </select>
           </FilterField>
           <FilterField label="Sort by" htmlFor="promo-sort" className="max-sm:w-full">
@@ -517,13 +531,13 @@ export function PromoCodesManager({
         </FilterBar>
       </div>
 
-      {/* Ticket grid */}
+      {/* The old tab's table: Code, Discount, Used, Min order, Valid period, Status, Actions. Audience and College are the new columns. */}
       {filteredPromos.length === 0 ? (
         <div className={ADMIN_SURFACE}>
           <AdminEmpty
             title="No promo codes found"
             body={
-              search || statusFilter !== "all" || typeFilter !== "all"
+              search || statusFilter !== "all" || typeFilter !== "all" || audienceFilter !== "all"
                 ? "Nothing matches these filters. Clear them to see everything."
                 : "Create discount vouchers to incentivize hires."
             }
@@ -532,144 +546,134 @@ export function PromoCodesManager({
           />
         </div>
       ) : (
-        // Rows, not one card per code (critique A, §0 density): the state is
-        // the switch alone (it was a switch and a pill), Edit and Delete are
-        // in the row's menu.
-        <div className={cn(ADMIN_SURFACE, "min-w-0 overflow-hidden")}>
-          <div aria-hidden className={cn(PROMO_GRID, "hidden gap-x-6 border-b border-[color:var(--admin-rule)] px-[var(--admin-pad-panel)] py-2.5 text-[0.8125rem] font-medium text-text-subtle lg:grid")}>
-            <span>Code</span>
-            <span>Discount</span>
-            <span>Used</span>
-            <span>Active</span>
-            <span />
+        <div className={cn(ADMIN_SURFACE, "apple-admin min-w-0 overflow-hidden [&_[data-slot=table-row]]:border-[color:var(--admin-rule)] [&_tbody_[data-slot=table-row]:hover]:bg-[color:var(--admin-panel-2)]")}>
+          <div data-stack>
+            <Table className="lg:min-w-[64rem]">
+              <caption className="sr-only">Promo codes</caption>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  {COLUMNS.map((c) => (
+                    <TableHead key={c} scope="col" className={cn("h-11 bg-transparent px-3 py-2.5 text-[0.8125rem] font-medium text-text-subtle", EDGE_PAD, c === "Actions" && "text-right")}>
+                      {c}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredPromos.map((promo) => {
+                  const max = promo.maxUsages;
+                  const isCopied = copiedCode === promo.code;
+                  const state = promoState(promo);
+                  const waiver = isFullWaiver(promo);
+                  const collegeName = promo.collegeId ? collegeNames[promo.collegeId] : null;
+                  const cell = cn("px-3 py-3 align-top text-sm text-foreground", EDGE_PAD);
+                  return (
+                    <TableRow key={promo.id}>
+                      <TableCell data-title="" className={cell}>
+                        <p className="flex items-center gap-1">
+                          <span className={cn("truncate font-semibold tracking-[0.04em]", promo.isActive ? "text-foreground" : "text-text-subtle")}>{promo.code}</span>
+                          <button
+                            type="button"
+                            onClick={() => void copyToClipboard(promo)}
+                            title="Copy code"
+                            aria-label={`Copy code ${promo.code}`}
+                            className={buttonClass({ variant: "ghost", size: "iconSm", className: "text-text-subtle" })}
+                          >
+                            {isCopied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+                          </button>
+                        </p>
+                        {promo.description ? <p className="text-[0.8125rem] text-ink-600">{promo.description}</p> : null}
+                        {waiver ? (
+                          <p className="mt-1">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-[0.6875rem] font-bold tracking-wide text-danger">
+                              <ShieldAlert className="size-3" aria-hidden />
+                              FULL WAIVER
+                            </span>
+                          </p>
+                        ) : null}
+                        {rowError?.id === promo.id ? (
+                          <p role="alert" className="mt-1 text-[0.8125rem] font-medium text-danger">{rowError.message}</p>
+                        ) : null}
+                      </TableCell>
+                      <TableCell data-label="Discount" className={cn(cell, "nums font-semibold")}>{discountLabel(promo)}</TableCell>
+                      <TableCell data-label="Audience" className={cell}>{audienceLabel(promo.appliesTo)}</TableCell>
+                      <TableCell data-label="College" {...(promo.collegeId ? {} : { "data-empty": "" })} className={cell}>
+                        {promo.collegeId ? (
+                          <Link href={`/admin/colleges/${promo.collegeId}`} className="rounded-sm font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                            {collegeName ?? "College"}
+                          </Link>
+                        ) : (
+                          "-"
+                        )}
+                      </TableCell>
+                      <TableCell data-label="Used" className={cell}>
+                        <p className="nums">{promo.usedCount.toLocaleString("en-IN")}{max ? ` / ${max.toLocaleString("en-IN")}` : " (unlimited)"}</p>
+                        <p className="mt-1 flex flex-wrap items-center justify-end gap-x-2 text-[0.8125rem] text-ink-600 lg:justify-start">
+                          {discountGiven[promo.id] ? <span className="nums">{formatMoney(discountGiven[promo.id], "INR", { zeroLabel: false })} given</span> : null}
+                          <button
+                            type="button"
+                            onClick={() => void openRedemptions(promo)}
+                            className="inline-flex items-center gap-1 rounded-full font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11"
+                          >
+                            <Receipt className="size-3.5" aria-hidden />
+                            Redemptions
+                          </button>
+                        </p>
+                      </TableCell>
+                      <TableCell data-label="Min order" className={cn(cell, "nums")}>
+                        {promo.minOrderAmountMinor ? formatMoney(promo.minOrderAmountMinor, "INR", { zeroLabel: false }) : "-"}
+                      </TableCell>
+                      <TableCell data-label="Valid period" className={cn(cell, "nums text-[0.8125rem]")}>
+                        {promo.validFrom ? formatDate(new Date(promo.validFrom).toISOString()) : "No start"} - {promo.validUntil ? formatDate(new Date(promo.validUntil).toISOString()) : "No expiry"}
+                      </TableCell>
+                      <TableCell data-label="Status" className={cell}>
+                        <span className="flex items-center gap-2">
+                          <Switch
+                            checked={state === "active"}
+                            disabled={!canWrite || state === "used up" || state === "expired"}
+                            onCheckedChange={() => handleToggleActive(promo)}
+                            aria-label={`${promo.code} active`}
+                          />
+                          <span className={cn("text-[0.8125rem] font-medium", state === "used up" || state === "expired" ? "text-danger" : state === "active" ? "text-foreground" : "text-text-subtle")}>
+                            {STATE_LABEL[state]}
+                          </span>
+                        </span>
+                      </TableCell>
+                      <TableCell className={cn(cell, "lg:text-right")}>
+                        {canWrite ? (
+                          <span className="inline-flex items-center justify-end gap-1">
+                            {waiver ? null : (
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(promo)}
+                                title="Edit code"
+                                aria-label={`Edit ${promo.code}`}
+                                className={buttonClass({ variant: "ghost", size: "iconSm", className: "text-ink-600" })}
+                              >
+                                <Edit2 className="size-4" />
+                              </button>
+                            )}
+                            {promo.collegeId ? null : (
+                              <button
+                                type="button"
+                                disabled={deletingId === promo.id}
+                                onClick={() => void handleDelete(promo)}
+                                title="Delete code"
+                                aria-label={`Delete ${promo.code}`}
+                                className={buttonClass({ variant: "ghost", size: "iconSm", className: "text-ink-600 hover:bg-danger-soft hover:text-danger" })}
+                              >
+                                <Trash2 className="size-4" />
+                              </button>
+                            )}
+                          </span>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
           </div>
-          <ul className="divide-y divide-[color:var(--admin-rule)]">
-          {filteredPromos.map((promo) => {
-            const max = promo.maxUsages;
-            const used = promo.usedCount;
-            const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
-            const isCopied = copiedCode === promo.code;
-            const state = promoState(promo);
-            return (
-              <li key={promo.id} className={cn(PROMO_GRID, "grid items-center gap-x-6 gap-y-2 px-[var(--admin-pad-panel)] py-4")}>
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1">
-                    <span className={cn("truncate text-[0.9375rem] font-semibold tracking-[0.04em]", promo.isActive ? "text-foreground" : "text-text-subtle")}>
-                      {promo.code}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void copyToClipboard(promo)}
-                      title="Copy code"
-                      aria-label={`Copy code ${promo.code}`}
-                      className={buttonClass({ variant: "ghost", size: "iconSm", className: "text-text-subtle" })}
-                    >
-                      {isCopied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
-                    </button>
-                  </p>
-                  {promo.description ? <p className="text-sm text-ink-600">{promo.description}</p> : null}
-                  {state === "used up" || state === "expired" ? <p className="mt-1 text-xs font-semibold text-danger">{STATE_LABEL[state]}</p> : null}
-                  {isFullWaiver(promo) ? (
-                    <p className="mt-1 flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-[0.6875rem] font-bold tracking-wide text-danger">
-                        <ShieldAlert className="size-3" aria-hidden />
-                        FULL WAIVER
-                      </span>
-                      <span className="text-xs text-ink-600">{waiverState(promo)}</span>
-                      {canWrite && state === "active" ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleActive(promo)}
-                          className="inline-flex min-h-11 items-center rounded-full px-2 text-xs font-semibold text-danger underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                        >
-                          Disable
-                        </button>
-                      ) : null}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="max-lg:col-span-2">
-                  <p className="nums font-semibold text-ink-900">{benefitLabel(promo)}</p>
-                  <p className="text-xs text-ink-600">
-                    {audienceLabel(promo.appliesTo)}
-                    {promo.minOrderAmountMinor ? ` · min ${formatMoney(promo.minOrderAmountMinor, "INR", { zeroLabel: false })}` : ""}
-                  </p>
-                </div>
-                <div className="max-lg:col-span-2">
-                  <p className="nums text-sm text-ink-800">
-                    {used.toLocaleString("en-IN")}
-                    {max ? ` of ${max.toLocaleString("en-IN")}` : " · no limit"}
-                    {isFullWaiver(promo) && max ? ` · ${Math.max(0, max - used)} left` : ""}
-                  </p>
-                  {max ? (
-                    <div aria-hidden className="mt-1.5 h-2 max-w-40 overflow-hidden rounded-full bg-[color:var(--admin-panel-2)]">
-                      <div className="h-full rounded-full bg-[color:var(--admin-tile)]" style={{ width: `${pct}%` }} />
-                    </div>
-                  ) : null}
-                  <p className="mt-1 text-xs text-ink-600">
-                    {promo.validUntil ? `Until ${formatDate(new Date(promo.validUntil).toISOString())}` : "No expiry"}
-                  </p>
-                  <p className="mt-1 flex items-center gap-2 text-xs text-ink-600">
-                    {discountGiven[promo.id] ? <span className="nums">{formatMoney(discountGiven[promo.id], "INR", { zeroLabel: false })} given</span> : null}
-                    <button
-                      type="button"
-                      onClick={() => void openRedemptions(promo)}
-                      className="inline-flex items-center gap-1 rounded-full font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11"
-                    >
-                      <Receipt className="size-3.5" />
-                      Redemptions
-                    </button>
-                  </p>
-                </div>
-                <div className="max-lg:col-start-2 max-lg:row-start-1 max-lg:justify-self-end">
-                  <Switch
-                    checked={state === "active"}
-                    disabled={!canWrite || state === "used up" || state === "expired"}
-                    onCheckedChange={() => handleToggleActive(promo)}
-                    aria-label={`${promo.code} active`}
-                  />
-                </div>
-                {canWrite ? <><div className="max-lg:hidden">
-                  <RowMenu
-                    label={`More actions for ${promo.code}`}
-                    items={[
-                      ...(isFullWaiver(promo) ? [] : [{ label: "Edit code", onSelect: () => openEditModal(promo), icon: <Edit2 /> }]),
-                      ...(promo.collegeId ? [] : [{ label: "Delete code", onSelect: () => void handleDelete(promo), icon: <Trash2 />, destructive: true }]),
-                    ]}
-                  />
-                </div>
-                <div className="flex gap-2 lg:hidden max-lg:col-span-2">
-                  {isFullWaiver(promo) ? null : (
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(promo)}
-                    className="apple-spring inline-flex h-10 items-center gap-1.5 rounded-full bg-[color:var(--admin-panel-2)] px-4 text-sm font-medium text-foreground hover:bg-[color:var(--admin-bar-tint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:min-h-11"
-                  >
-                    <Edit2 className="size-4" />
-                    Edit
-                  </button>
-                  )}
-                  {promo.collegeId ? null : (
-                    <button
-                      type="button"
-                      disabled={deletingId === promo.id}
-                      onClick={() => void handleDelete(promo)}
-                      aria-label={`Delete ${promo.code}`}
-                      className={buttonClass({ variant: "ghost", size: "iconSm", className: "text-ink-600 hover:bg-danger-soft hover:text-danger" })}
-                    >
-                      <Trash2 className="size-4" />
-                    </button>
-                  )}
-                </div></> : null}
-                {rowError?.id === promo.id ? (
-                  <p role="alert" className="text-sm font-medium text-danger lg:col-span-5 max-lg:col-span-2">
-                    {rowError.message}
-                  </p>
-                ) : null}
-              </li>
-            );
-          })}
-          </ul>
         </div>
       )}
 
@@ -911,6 +915,17 @@ export function PromoCodesManager({
               </div>
             </div>
 
+            <div className="flex items-center justify-between rounded-apple-sm bg-ink-50 px-3 py-2">
+              <span className="text-sm font-medium text-ink-800">
+                Active{isActive ? "" : " · disabled"}
+              </span>
+              <Switch
+                checked={isActive}
+                onCheckedChange={setIsActive}
+                aria-label="Active status"
+              />
+            </div>
+
             <div>
               <label htmlFor="promo-applies" className="block text-sm font-semibold text-ink-800">
                 Who can use it
@@ -941,17 +956,6 @@ export function PromoCodesManager({
                 <span className="block text-xs text-ink-600">For testing. Max uses still caps the total.</span>
               </span>
               <Switch checked={reusable} onCheckedChange={setReusable} disabled={collegeLocked} aria-labelledby="promo-reusable-label" />
-            </div>
-
-            <div className="flex items-center justify-between rounded-apple-sm bg-ink-50 px-3 py-2">
-              <span className="text-sm font-medium text-ink-800">
-                Active{isActive ? "" : " · disabled"}
-              </span>
-              <Switch
-                checked={isActive}
-                onCheckedChange={setIsActive}
-                aria-label="Active status"
-              />
             </div>
 
             <DialogFooter className="sticky bottom-0 -mb-6 bg-background pt-2 pb-6">
