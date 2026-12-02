@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { createSchema, isManualPayout, manualPayoutPatch, manualPayoutValues, MAX_STIPEND_MINOR, paidAtOf, paidOnProblem, updateSchema } from "./stipend.ts";
+import { createSchema, isManualPayout, manualPayoutPatch, manualPayoutValues, MAX_STIPEND_MINOR, paidAtOf, paidOnProblem, payrollHireProblem, updateSchema } from "./stipend.ts";
 
 const ok = { internId: "u1", amountMinor: 1_250_000, currency: "INR", referenceId: " UTR123 ", paidOn: "2026-11-20" };
 
@@ -119,4 +119,27 @@ test("an edit needs at least one field, and the patch reports only what changed"
   assert.deepEqual(p.set.raw, { source: "manual_log", opsNote: "new" });
   assert.deepEqual(Object.keys(p.changed).sort(), ["amountMinor", "currency", "notes", "paymentId"]);
   assert.deepEqual(p.changed.amountMinor, { from: 1_250_000, to: 1_300_000 });
+});
+
+test("a payroll salary payment needs the hire it is for, is a paid INR row, and links the hire the way stipend rows do (raw.proposalId)", () => {
+  assert.equal(createSchema.safeParse({ ...ok, kind: "payroll" }).success, false);
+  const r = createSchema.safeParse({ ...ok, kind: "payroll" });
+  assert.ok(!r.success && r.error.issues[0].message === "Pick the full-time hire this salary is for");
+  assert.equal(createSchema.safeParse({ ...ok, kind: "payroll", proposalId: "p1", currency: "USD" }).success, false);
+  const v = manualPayoutValues(createSchema.parse({ ...ok, kind: "payroll", proposalId: "p1" }), "admin1", new Date("2026-11-30T10:00:00Z"));
+  assert.equal(v.kind, "payroll");
+  assert.equal(v.status, "paid");
+  assert.equal(v.bonusProposalId, null, "not a completion bonus");
+  assert.equal((v.raw as { proposalId?: string }).proposalId, "p1");
+  assert.equal(isManualPayout(v.raw), true);
+});
+
+test("a payroll payment is refused unless the proposal is a hired USD full-time offer", () => {
+  const payrollOffer = { fullTimeOffer: { annualSalaryMinor: 6_000_000 } };
+  const hired = { status: "hired", hiredAt: null, offerDetails: payrollOffer, currency: "USD" };
+  assert.equal(payrollHireProblem(hired), null);
+  assert.equal(payrollHireProblem({ ...hired, status: "completed" }), null);
+  assert.match(payrollHireProblem({ ...hired, status: "accepted" }) ?? "", /not hired/);
+  assert.match(payrollHireProblem({ ...hired, currency: "INR" }) ?? "", /payroll/);
+  assert.match(payrollHireProblem({ ...hired, offerDetails: {} }) ?? "", /payroll/);
 });

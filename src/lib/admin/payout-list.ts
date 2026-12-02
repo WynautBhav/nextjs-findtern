@@ -47,7 +47,7 @@ function payoutWhere(params: Record<string, string>): SQL | undefined {
   const q = (params.q ?? "").trim();
   const parts = [
     ["pending", "paid", "failed"].includes(params.status ?? "") ? eq(schema.internPayouts.status, params.status) : undefined,
-    params.kind === "stipend" || params.kind === "completion_bonus" ? eq(schema.internPayouts.kind, params.kind) : undefined,
+    params.kind === "stipend" || params.kind === "completion_bonus" || params.kind === "payroll" ? eq(schema.internPayouts.kind, params.kind) : undefined,
     from ? gte(schema.internPayouts.createdAt, from) : undefined,
     to ? lt(schema.internPayouts.createdAt, new Date(to.getTime() + 86_400_000)) : undefined,
     q

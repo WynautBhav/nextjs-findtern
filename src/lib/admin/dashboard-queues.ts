@@ -1,4 +1,4 @@
-import { and, count, eq, sql, type SQL } from "drizzle-orm";
+import { and, count, eq, ne, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { isNewestOnboarding } from "@/lib/onboarding-newest";
 
@@ -154,7 +154,7 @@ async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
   const soon = new Date(now.getTime() + 3 * DAY_MS).toISOString().slice(0, 10);
   const p = schema.internPayouts;
   // Today's payoutsDue definition (and the rail's): pending, due within 3 days, no bank reference yet.
-  const due: SQL = and(eq(p.status, "pending"), sql`${scheduledRaw} <= ${soon}`)!;
+  const due: SQL = and(eq(p.status, "pending"), ne(p.kind, "payroll"), sql`${scheduledRaw} <= ${soon}`)!;
   const [[agg], rows] = await Promise.all([
     db
       .select({

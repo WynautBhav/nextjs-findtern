@@ -38,7 +38,7 @@ export default async function InternEarnings() {
   const extra = (data.onboarding?.extraData ?? {}) as Record<string, unknown>;
   const score = Number(extra.findternScore ?? 0) || 0;
   // A completion bonus is not a stipend month: engagement cards and month plans see stipends only.
-  const stipends = data.payouts.filter((p) => p.kind !== "completion_bonus");
+  const stipends = data.payouts.filter((p) => p.kind !== "completion_bonus" && p.kind !== "payroll");
   const cards = earningsEngagements(data.proposals, stipends, data.names, score);
   const waitingOnPayment = data.proposals.filter(
     (p) => isAcceptedStatus(p.status) && !isHiredProposal(p) && !parseOffer(p.offerDetails, p.currency).fullTime,

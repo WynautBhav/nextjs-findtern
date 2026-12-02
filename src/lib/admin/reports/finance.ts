@@ -147,6 +147,8 @@ export type PayoutGroup = { kind: string; status: string; currency: string; coun
 export type PayoutFigures = {
   stipend: { paid: Cell; pending: Cell; failed: Cell; other: Cell };
   completionBonus: { paid: Cell; pending: Cell; failed: Cell; other: Cell };
+  /** Salary paid by Findtern payroll to full-time hires: money out, but never a stipend. */
+  payroll: { paid: Cell; pending: Cell; failed: Cell; other: Cell };
   /** Status `paid`, every kind: what Payouts and Money in/out call paid out (before college withdrawals). */
   paidOut: Money;
   paidOutCount: number;
@@ -157,11 +159,11 @@ export type PayoutFigures = {
 
 export function shapePayouts(groups: readonly PayoutGroup[]): PayoutFigures {
   const blank = () => ({ paid: cell(), pending: cell(), failed: cell(), other: cell() });
-  const out: PayoutFigures = { stipend: blank(), completionBonus: blank(), paidOut: NO_MONEY, paidOutCount: 0, pending: NO_MONEY, pendingCount: 0 };
+  const out: PayoutFigures = { stipend: blank(), completionBonus: blank(), payroll: blank(), paidOut: NO_MONEY, paidOutCount: 0, pending: NO_MONEY, pendingCount: 0 };
   for (const g of groups) {
     const s = norm(g.status);
     const key = s === "paid" || s === "pending" || s === "failed" ? s : "other";
-    add((norm(g.kind) === "completion_bonus" ? out.completionBonus : out.stipend)[key], g.count, g.amountMinor, g.currency);
+    add((norm(g.kind) === "completion_bonus" ? out.completionBonus : norm(g.kind) === "payroll" ? out.payroll : out.stipend)[key], g.count, g.amountMinor, g.currency);
     if (s === "paid") {
       out.paidOut = addMoney(out.paidOut, g.amountMinor, g.currency);
       out.paidOutCount += g.count;

@@ -750,7 +750,7 @@ export const internPayouts = pgTable("intern_payouts", {
   referenceId: text("reference_id"),
   notes: text("notes"),
   raw: jsonb("raw").$type<Record<string, unknown>>().default({}),
-  /** "stipend" | "completion_bonus". Readers that mean stipends only must filter kind = 'stipend'. */
+  /** "stipend" | "completion_bonus" | "payroll" (a salary paid by Findtern payroll to a USD full-time hire, drizzle/0067). Readers that mean stipends only must filter kind = 'stipend'; queues of payouts still to run must also skip 'payroll'. */
   kind: text("kind").notNull().default("stipend"),
   bonusProposalId: varchar("bonus_proposal_id"),
   paidAt: timestamp("paid_at"),

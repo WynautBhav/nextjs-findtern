@@ -365,7 +365,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           date: date!,
           source: "candidate",
           status: state === "paid" ? "paid" : "pending",
-          description: p.kind === "completion_bonus" ? "Completion bonus" : "Stipend payout",
+          description: p.kind === "completion_bonus" ? "Completion bonus" : p.kind === "payroll" ? "Payroll salary" : "Stipend payout",
           companyName: null,
           candidateName: input.internName(p.internId),
           collegeName: collegeOf(p.internId),

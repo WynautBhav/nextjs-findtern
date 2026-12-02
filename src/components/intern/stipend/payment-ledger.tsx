@@ -63,7 +63,7 @@ export function PaymentLedger({ payouts, receipts = {} }: { payouts: PayoutRow[]
               <tr key={p.id} className="align-top">
                 <td className="py-3 pr-3">
                   <p className="nums font-medium text-ink-900">{when}</p>
-                  {p.kind === "completion_bonus" ? <p className="mt-0.5 text-xs font-medium text-brand-800">Completion bonus</p> : null}
+                  {p.kind === "completion_bonus" || p.kind === "payroll" ? <p className="mt-0.5 text-xs font-medium text-brand-800">{p.kind === "payroll" ? "Payroll salary" : "Completion bonus"}</p> : null}
                   <p className="mt-1 break-all text-xs text-text-subtle sm:hidden">{ref}</p>
                   {receipt ? <ReceiptButton html={receipt.html} fileName={receipt.fileName} /> : null}
                 </td>

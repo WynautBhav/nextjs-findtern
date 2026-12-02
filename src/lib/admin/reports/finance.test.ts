@@ -171,12 +171,14 @@ test("payouts: stipends and completion bonuses by status, each currency apart, r
     { kind: "stipend", status: "pending", currency: "INR", count: 2, amountMinor: 1_600_000 },
     { kind: "stipend", status: "failed", currency: "INR", count: 1, amountMinor: 800_000 },
     { kind: "completion_bonus", status: "paid", currency: "INR", count: 1, amountMinor: 100_000 },
+    { kind: "payroll", status: "paid", currency: "INR", count: 2, amountMinor: 700_000 },
   ]);
   assert.deepEqual(p.stipend.paid, { count: 4, money: { inr: 3_000_000, usd: 40_000 } });
   assert.deepEqual(p.stipend.pending, { count: 2, money: { inr: 1_600_000, usd: 0 } });
   assert.deepEqual(p.stipend.failed, { count: 1, money: { inr: 800_000, usd: 0 } });
   assert.deepEqual(p.completionBonus.paid, { count: 1, money: { inr: 100_000, usd: 0 } });
+  assert.deepEqual(p.payroll.paid, { count: 2, money: { inr: 700_000, usd: 0 } }, "payroll salary is its own line, never a stipend");
   // loadPayoutTotals: paid = status paid (all kinds), pending = status pending (all kinds)
-  assert.deepEqual(p.paidOut, { inr: 3_100_000, usd: 40_000 });
+  assert.deepEqual(p.paidOut, { inr: 3_800_000, usd: 40_000 });
   assert.deepEqual(p.pending, { inr: 1_600_000, usd: 0 });
 });

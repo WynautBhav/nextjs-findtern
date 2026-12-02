@@ -96,7 +96,7 @@ export type PayoutRow = {
   status: string | null;
   referenceId: string | null;
   notes: string | null;
-  /** "stipend" | "completion_bonus"; absent on rows built by hand. */
+  /** "stipend" | "completion_bonus" | "payroll"; absent on rows built by hand. */
   kind?: string | null;
   /** The hire a completion bonus is for (intern_payouts.bonus_proposal_id); its raw carries no proposalId. */
   bonusProposalId?: string | null;
@@ -417,7 +417,7 @@ export function buildThread(src: ProofSource, now: Date = new Date()): ThreadNod
         kind: "payout",
         tone: "done",
         at: r.paidAt,
-        title: r.kind === "completion_bonus" ? "Completion bonus reached your account" : "Stipend reached your account",
+        title: r.kind === "completion_bonus" ? "Completion bonus reached your account" : r.kind === "payroll" ? "Payroll salary reached your account" : "Stipend reached your account",
         detail: r.referenceId ? `Reference ${r.referenceId}.` : "Paid in by bank transfer.",
         href: "/intern/earnings",
       });
@@ -588,7 +588,7 @@ export function deriveProofs(src: ProofSource): Proof[] {
     out.push({
       id: `pf-stp-${r.id}`,
       kind: "stipend",
-      title: r.kind === "completion_bonus" ? "Completion bonus paid" : "Stipend paid",
+      title: r.kind === "completion_bonus" ? "Completion bonus paid" : r.kind === "payroll" ? "Payroll salary paid" : "Stipend paid",
       line: "This reached your bank account.",
       facts: [
         { label: "Amount", value: formatMoney(r.amountMinor ?? 0, r.currency ?? "INR", { zeroLabel: false }) },

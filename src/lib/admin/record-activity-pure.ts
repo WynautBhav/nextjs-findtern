@@ -274,6 +274,8 @@ export type PaymentRow = {
   currency: string | null;
   invoiceNumber: string | null;
   paidAt: DateLike;
+  /** Payout kind (payouts only): "payroll" reads "Payroll salary". */
+  kind?: string | null;
 };
 
 /** What a payout is called to the person reading: money out to the candidate. */
@@ -287,7 +289,7 @@ export function payoutEntry(row: PaymentRow, who: { internId: string; internName
     actor: person(who.internName, who.internId, "Candidate"),
     verb: "was paid",
     object: formatAmount(row.amountMinor, row.currency) || undefined,
-    detail: "Stipend payout",
+    detail: row.kind === "payroll" ? "Payroll salary" : "Stipend payout",
     href: null,
   };
 }

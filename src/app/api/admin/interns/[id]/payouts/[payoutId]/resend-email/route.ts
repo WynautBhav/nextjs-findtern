@@ -28,6 +28,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     .where(and(eq(schema.internPayouts.id, payoutId), eq(schema.internPayouts.internId, id)))
     .limit(1);
   if (!payout) return NextResponse.json({ error: "Unknown payout" }, { status: 404 });
+  if (payout.kind === "payroll") return NextResponse.json({ error: "A payroll salary payment has no transfer email" }, { status: 409 });
   if (payout.status !== "paid") return NextResponse.json({ error: "Only a paid payout has a transfer email" }, { status: 409 });
 
   const [user] = await db

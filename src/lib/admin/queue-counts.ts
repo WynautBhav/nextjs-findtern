@@ -1,4 +1,4 @@
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, ne, sql } from "drizzle-orm";
 import { isNewestOnboarding } from "@/lib/onboarding-newest";
 
 import { getDb, schema } from "@/lib/db";
@@ -35,6 +35,7 @@ function payoutsDue(): Promise<number | null> {
       .where(
         and(
           eq(schema.internPayouts.status, "pending"),
+          ne(schema.internPayouts.kind, "payroll"), // salary is entered already paid; never a payout to run
           sql`coalesce(nullif(${schema.internPayouts.raw}->>'scheduledFor', ''), '0000-01-01') <= ${soon}`,
         ),
       );

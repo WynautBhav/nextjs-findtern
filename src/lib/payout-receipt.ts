@@ -13,7 +13,7 @@ export type PayoutReceiptInput = {
   paidAt: Date;
   referenceId: string | null;
   paymentId?: string | null;
-  /** "Stipend" or "Completion bonus". */
+  /** "Stipend", "Completion bonus" or "Payroll salary". */
   label: string;
   sellerName: string;
 };
@@ -87,7 +87,7 @@ export function payoutReceiptOf(
       paidAt: p.paidAt ?? p.createdAt ?? new Date(),
       referenceId: p.referenceId,
       paymentId: typeof paymentId === "string" ? paymentId : null,
-      label: p.kind === "completion_bonus" ? "Completion bonus" : "Stipend",
+      label: p.kind === "completion_bonus" ? "Completion bonus" : p.kind === "payroll" ? "Payroll salary" : "Stipend",
       sellerName,
     }),
     fileName: `${number}.pdf`,

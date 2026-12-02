@@ -202,7 +202,7 @@ export const ALLOWED_VALUES: { table: string; column: string; name: string; valu
   { table: "intern_payments", column: "status", name: "intern_payments_status_check", values: ["created", "pending", "paid", "failed", "cancelled", "expired", "refunded", "partially_refunded"] },
   { table: "employer_payments", column: "status", name: "employer_payments_status_check", values: ["created", "pending", "paid", "failed", "cancelled", "expired", "refunded", "partially_refunded", "void"] },
   { table: "intern_payouts", column: "status", name: "intern_payouts_status_check", values: ["pending", "paid", "completed", "failed", "cancelled"] },
-  { table: "intern_payouts", column: "kind", name: "intern_payouts_kind_check", values: ["stipend", "completion_bonus"] },
+  { table: "intern_payouts", column: "kind", name: "intern_payouts_kind_check", values: ["stipend", "completion_bonus", "payroll"] },
   { table: "timesheets", column: "status", name: "timesheets_status_check", values: ["draft", "submitted", "approved", "rejected"] },
   { table: "college_memberships", column: "status", name: "college_memberships_status_check", values: ["claimed", "verified"] },
   { table: "college_drive_meetings", column: "status", name: "college_drive_meetings_status_check", values: ["requested", "accepted", "declined", "expired", "cancelled"] },
