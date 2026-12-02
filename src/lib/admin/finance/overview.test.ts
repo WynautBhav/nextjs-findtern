@@ -6,7 +6,7 @@ import { rowsInView, guaranteeTotals, type GuaranteeRefundRow } from "../guarant
 import { istMonthKeys } from "../revenue.ts";
 import { renewalRows } from "../../subscription/renewal.ts";
 import type { SubscriptionRow } from "../../subscription/admin-list.ts";
-import { FILTERS, VIEWS, financeHref, type FinanceSection } from "./contract.ts";
+import { FILTERS, VIEWS, financeHref, type FinanceSection, INTERN_TABS, internTabPath, PAYMENT_TYPES } from "./contract.ts";
 import { assembleOverview, type OverviewInputs } from "./overview.ts";
 
 const now = new Date("2026-12-01T06:00:00Z");
@@ -95,6 +95,13 @@ test("every link is a financeHref into a real view with real filter values, and 
   const sections = ["candidates", "employers", "colleges", "invoices"] as const;
   for (const h of hrefs) {
     const u = new URL(h, "http://x");
+    // Billing & payments › Intern: a tab of its own, with the contract's filter values (and `type` on Payments).
+    const tab = INTERN_TABS.find((t) => internTabPath(t) === u.pathname);
+    if (tab) {
+      for (const [k, v] of u.searchParams) assert.ok(k === "type" ? v in PAYMENT_TYPES : k === "q" || Object.keys((FILTERS as Record<string, Record<string, string>>)[k] ?? {}).includes(v), h);
+      assert.ok(!h.includes("currency="), h);
+      continue;
+    }
     const section = sections.find((s) => financeHref(s) === u.pathname) ?? ("overview" as FinanceSection);
     const view = u.searchParams.get("view");
     if (view) assert.ok((VIEWS[section as (typeof sections)[number]] as readonly string[]).includes(view), h);

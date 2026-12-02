@@ -7,7 +7,7 @@ const r = (over: Record<string, unknown> = {}) => ({ kind: "employer" as const, 
 
 test("paid with an invoice number links to the ledger row", () => {
   assert.deepEqual(viewInvoice(r()), { href: "/admin/finance/employers?view=payments&q=order_1", reason: null });
-  assert.equal(viewInvoice(r({ kind: "intern", orderId: "o 2" })).href, "/admin/finance/candidates?view=fees&q=o+2");
+  assert.equal(viewInvoice(r({ kind: "intern", orderId: "o 2" })).href, "/admin/finance/intern/invoices?q=o+2");
   assert.ok(viewInvoice(r({ status: "partially_refunded" })).href);
 });
 

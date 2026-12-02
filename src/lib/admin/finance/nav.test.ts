@@ -3,17 +3,15 @@ import assert from "node:assert/strict";
 
 import { FINANCE_NAV, financeBadges, financeCrumbs } from "./nav.ts";
 
-test("the sidebar group lists the seven Finance entries in order", () => {
+test("the Billing & payments group lists its five entries in order (Promo codes and Reports live inside Intern)", () => {
   assert.deepEqual(
     FINANCE_NAV.map((n) => [n.label, n.href]),
     [
       ["Finance overview", "/admin/finance"],
-      ["Candidates", "/admin/finance/candidates"],
+      ["Intern", "/admin/finance/intern"],
       ["Employers", "/admin/finance/employers"],
-      ["Colleges", "/admin/finance/colleges"],
+      ["College", "/admin/finance/colleges"],
       ["Invoices & billing", "/admin/finance/invoices"],
-      ["Promo codes", "/admin/promo-codes"],
-      ["Reports", "/admin/reports"],
     ],
   );
   assert.deepEqual(FINANCE_NAV.filter((n) => n.badge).map((n) => n.badge), ["candidates", "employers", "colleges"]);
@@ -49,6 +47,6 @@ test("crumbs: Finance > section > view > filters, each linking to the list so fa
 
 test("crumbs drop unknown filter values and never show a currency on a candidate view", () => {
   const c = financeCrumbs("candidates", "fees", { currency: "USD", route: "promo", channel: "bogus" });
-  assert.deepEqual(c.map((x) => x.label), ["Finance", "Candidates", "Activation fees", "Promo code"]);
-  assert.equal(c.at(-1)?.href, "/admin/finance/candidates?view=fees&route=promo");
+  assert.deepEqual(c.map((x) => x.label), ["Finance", "Intern", "Activation fees", "Promo code"]);
+  assert.equal(c.at(-1)?.href, "/admin/finance/intern/invoices?route=promo");
 });
