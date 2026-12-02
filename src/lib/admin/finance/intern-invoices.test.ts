@@ -112,7 +112,7 @@ test("columns: Date and College are opt-in, and the CSV has exactly the on-scree
   assert.deepEqual(parseInvoiceCols("college,date,bogus,date"), ["date", "college"]);
   const names = (cols: string) => activeInvoiceKeys(parseInvoiceCols(cols)).map((k) => INVOICE_HEADERS[k]);
   assert.deepEqual(names(""), ["Name", "Email", "Ph. No", "Promo", "Total", "Promo discount", "CGST/SGST", "IGST", "Invoice"]);
-  assert.deepEqual(names("date,college"), ["Name", "Email", "Ph. No", "Date", "Promo", "College", "Total", "Promo discount", "CGST/SGST", "IGST", "Invoice"]);
+  assert.deepEqual(names("date,college"), ["Name", "Email", "Ph. No", "Date", "Promo", "College associated", "Total", "Promo discount", "CGST/SGST", "IGST", "Invoice"]);
   for (const cols of ["", "date", "college", "date,college"]) {
     const header = toCsv([], invoiceCsvColumns(parseInvoiceCols(cols))).split("\r\n")[0].replace("﻿", "");
     assert.equal(header, names(cols).join(","));

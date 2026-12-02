@@ -118,7 +118,7 @@ export const INVOICE_HEADERS: Record<InvoiceKey, string> = {
   phone: "Ph. No",
   date: "Date",
   promo: "Promo",
-  college: "College",
+  college: "College associated",
   total: "Total",
   discount: "Promo discount",
   cgst: "CGST/SGST",
