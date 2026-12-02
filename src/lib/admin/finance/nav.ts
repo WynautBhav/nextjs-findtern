@@ -1,7 +1,7 @@
 import { FILTERS, FINANCE_BASE, SECTION_LABEL, SECTION_PATH, VIEW_LABEL, financeHref, type FilterKey, type FinanceSection } from "./contract.ts";
 import type { QueueCounts } from "../queue-counts.ts";
 
-/** The sidebar's Finance group, in order. `badge` names the section whose queue count (financeBadges) shows on it. */
+/** The sidebar's "Billing & payments" group, in order (owner, 2 Dec 2026: Promo codes and Reports live inside Intern). `badge` names the section whose queue count (financeBadges) shows on it. */
 export type FinanceNavItem = { label: string; href: string; badge?: "candidates" | "employers" | "colleges" };
 export const FINANCE_NAV: readonly FinanceNavItem[] = [
   { label: SECTION_LABEL.overview, href: SECTION_PATH.overview },
@@ -9,8 +9,6 @@ export const FINANCE_NAV: readonly FinanceNavItem[] = [
   { label: SECTION_LABEL.employers, href: SECTION_PATH.employers, badge: "employers" },
   { label: SECTION_LABEL.colleges, href: SECTION_PATH.colleges, badge: "colleges" },
   { label: SECTION_LABEL.invoices, href: SECTION_PATH.invoices },
-  { label: "Promo codes", href: "/admin/promo-codes" },
-  { label: "Reports", href: "/admin/reports" },
 ];
 
 export type FinanceBadge = { count: number; note: string };

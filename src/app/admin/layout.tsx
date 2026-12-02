@@ -2,7 +2,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { count, eq } from "drizzle-orm";
 import {
-  BarChart3,
   Table2,
   Building2,
   CircleUserRound,
@@ -16,7 +15,6 @@ import {
   Receipt,
   Send,
   Settings,
-  Tag,
   Users,
   Video,
   Wallet,
@@ -36,6 +34,7 @@ import { pendingCgpaCount } from "@/lib/cgpa-verification-db";
 import { pendingMeetingReviewsCount } from "@/lib/meetings/review-load";
 import { loadQueueCounts } from "@/lib/admin/queue-counts";
 import { adminFullName } from "@/lib/admin/admin-name";
+import { SECTION_PATH } from "@/lib/admin/finance/contract";
 import { financeBadges } from "@/lib/admin/finance/nav";
 
 /**
@@ -73,17 +72,15 @@ const NAV: { title: string; items: NavEntry[] }[] = [
     ],
   },
   {
-    title: "Finance",
+    title: "Billing & payments",
     items: [
-      // Five sections (owner, 1 Dec 2026). The pages where the work is done (mark paid, refunds, invoices) stay; each
-      // section links to them, the palette lists them, and their item lights up while one is open (`also`).
+      // Owner sketches, 2 Dec 2026: Intern (seven tabs, Promo codes and Reports among them), Employers, College. The pages
+      // where older work is done stay reachable from the palette, and their item lights up while one is open (`also`).
       { href: "/admin/finance", label: "Finance overview", icon: <Wallet />, also: ["/admin/billing", "/admin/transactions"] },
-      { href: "/admin/finance/candidates", label: "Candidates", icon: <Receipt />, also: ["/admin/intern-invoices", "/admin/refunds"] },
+      { href: "/admin/finance/intern", label: "Intern", icon: <Receipt />, also: ["/admin/finance/candidates", "/admin/intern-invoices", "/admin/refunds", "/admin/promo-codes", "/admin/reports"] },
       { href: "/admin/finance/employers", label: "Employers", icon: <Building2 />, also: ["/admin/orders", "/admin/subscriptions"] },
-      { href: "/admin/finance/colleges", label: "Colleges", icon: <GraduationCap /> },
+      { href: "/admin/finance/colleges", label: "College", icon: <GraduationCap /> },
       { href: "/admin/finance/invoices", label: "Invoices & billing", icon: <FilePlus2 />, also: ["/admin/invoices", "/admin/employer-invoices"] },
-      { href: "/admin/promo-codes", label: "Promo codes", icon: <Tag /> },
-      { href: "/admin/reports", label: "Reports", icon: <BarChart3 /> },
     ],
   },
   {
@@ -187,7 +184,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     "/admin/colleges": { count: queue.collegePayouts, note: "withdrawals to pay" },
     "/admin/subscriptions": { count: queue.proRenewals, note: "to renew" },
     "/admin/billing": { count: queue.surplus, note: "surplus to decide" },
-    ...Object.fromEntries(Object.entries(financeBadges(queue)).map(([k, b]) => [`/admin/finance/${k}`, b])),
+    ...Object.fromEntries(Object.entries(financeBadges(queue)).map(([k, b]) => [SECTION_PATH[k as keyof typeof SECTION_PATH], b])),
     "/admin/cgpa-verifications": { count: cgpaPending, note: "to verify" },
     "/admin/meeting-reviews": { count: meetingReviewsPending, note: "to review" },
   };

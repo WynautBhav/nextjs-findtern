@@ -1,0 +1,114 @@
+import { addMoney, NO_MONEY, sumMoney, type Money } from "../billing/currency.ts";
+import type { StudentCohort } from "../billing/cohorts.ts";
+import type { BandId } from "../../pricing-config.ts";
+
+/**
+ * Billing & payments › Intern › Dashboard (owner sketch 4, 2 Dec 2026): who signed up, how their activation fee was
+ * settled, and, for the paid ones, where they were hired and what that hire brought in. Pure: no DB, no React.
+ *
+ * Every student lands in exactly one fee group (Billing's `classifyStudent`), so the groups always sum to the signed-up
+ * total. "Same as above": the hire breakdown is the same function for any paid group, so the scope switch re-roots it.
+ */
+
+/** The four branches of the sketch. A 100% waiver code is a promo code, so "waived" joins "promo". */
+export const FEE_GROUPS = ["full", "promo", "college", "unpaid"] as const;
+export type FeeGroup = (typeof FEE_GROUPS)[number];
+export const FEE_GROUP_LABEL: Record<FeeGroup, string> = { full: "Paid", promo: "Promo code pay", college: "College associated", unpaid: "Not paid" };
+
+/** Which paid students the hire breakdown counts: all of them, or one fee group. */
+export const TREE_SCOPES = ["paid", "full", "promo", "college"] as const;
+export type TreeScope = (typeof TREE_SCOPES)[number];
+export const TREE_SCOPE_LABEL: Record<TreeScope, string> = { paid: "Everyone who paid", full: "Paid the full fee", promo: "Promo code", college: "College associated" };
+
+export const BAND_LABEL: Record<BandId, string> = { standard: "Espresso", skilled: "Cappuccino", assured: "Latte" };
+const BANDS: BandId[] = ["standard", "skilled", "assured"];
+
+export const groupOf = (c: StudentCohort): FeeGroup => (c === "waived" ? "promo" : c);
+
+export type TreeHire = {
+  proposalId: string;
+  internId: string;
+  /** Internship, a full-time hire (consultancy fee), or a USD full-time hire whose payroll Findtern runs. */
+  track: "internship" | "fulltime" | "payroll";
+  /** The offer's price band; null when the offer never stored the score it was priced on. */
+  band: BandId | null;
+  /** Hiring fee (internship) or consultancy fee (full time) received on paid orders, in the order's own currency. */
+  fee: Money;
+  /** Payroll: the management fee on paid payroll invoices (the invoice less the salary passed through). */
+  payrollFee: Money;
+};
+
+export type TreeInput = {
+  students: readonly { id: string; cohort: StudentCohort }[];
+  hires: readonly TreeHire[];
+  /** Stipend paid out to each intern (₹ paise), completed payouts only. */
+  stipendPaidInr: ReadonlyMap<string, number>;
+};
+
+export type TreeBand = { id: BandId | null; label: string; count: number };
+export type InternTree = {
+  signedUp: number;
+  groups: { key: FeeGroup; label: string; count: number; waived?: number }[];
+  scope: TreeScope;
+  /** Students in the scope (the "Paid" node). */
+  paid: number;
+  internship: { hires: number; bands: TreeBand[]; hiringFee: Money; stipendInr: number };
+  fulltime: { hires: number; consultancyFee: Money };
+  payroll: { hires: number; payrollFee: Money };
+  /** Students in the scope with no hire yet. */
+  notHired: number;
+  /** Hires whose student is in no paid group (settled outside the app): counted nowhere above, shown as a note. */
+  outsideScope: number;
+};
+
+export function internTree(input: TreeInput, scope: TreeScope = "paid"): InternTree {
+  const counts: Record<FeeGroup, number> = { full: 0, promo: 0, college: 0, unpaid: 0 };
+  let waived = 0;
+  const groupOfStudent = new Map<string, FeeGroup>();
+  for (const s of input.students) {
+    const g = groupOf(s.cohort);
+    counts[g] += 1;
+    if (s.cohort === "waived") waived += 1;
+    groupOfStudent.set(s.id, g);
+  }
+  const inScope = (internId: string) => {
+    const g = groupOfStudent.get(internId);
+    return g !== undefined && g !== "unpaid" && (scope === "paid" || g === scope);
+  };
+  const paidAnywhere = (internId: string) => {
+    const g = groupOfStudent.get(internId);
+    return g !== undefined && g !== "unpaid";
+  };
+
+  const hires = input.hires.filter((h) => inScope(h.internId));
+  const intern = hires.filter((h) => h.track === "internship");
+  const ft = hires.filter((h) => h.track === "fulltime");
+  const pr = hires.filter((h) => h.track === "payroll");
+
+  const bandCount = new Map<BandId | null, number>();
+  for (const h of intern) bandCount.set(h.band, (bandCount.get(h.band) ?? 0) + 1);
+  const bands: TreeBand[] = BANDS.map((id) => ({ id, label: BAND_LABEL[id], count: bandCount.get(id) ?? 0 }));
+  if (bandCount.get(null)) bands.push({ id: null, label: "Band not recorded", count: bandCount.get(null)! });
+
+  // Stipend: once per intern, however many internships they were hired on.
+  const internsOnInternship = new Set(intern.map((h) => h.internId));
+  const stipendInr = [...internsOnInternship].reduce((n, id) => n + (input.stipendPaidInr.get(id) ?? 0), 0);
+
+  const hired = new Set(hires.map((h) => h.internId));
+  const paid = scope === "paid" ? counts.full + counts.promo + counts.college : counts[scope];
+
+  return {
+    signedUp: input.students.length,
+    groups: FEE_GROUPS.map((key) => ({ key, label: FEE_GROUP_LABEL[key], count: counts[key], ...(key === "promo" && waived ? { waived } : {}) })),
+    scope,
+    paid,
+    internship: { hires: intern.length, bands, hiringFee: intern.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY), stipendInr },
+    fulltime: { hires: ft.length, consultancyFee: ft.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY) },
+    payroll: { hires: pr.length, payrollFee: pr.reduce((m, h) => sumMoney(m, h.payrollFee), NO_MONEY) },
+    notHired: paid - hired.size,
+    outsideScope: scope === "paid" ? input.hires.filter((h) => !paidAnywhere(h.internId)).length : 0,
+  };
+}
+
+/** Money of one currency as a Money value (for loaders adding order amounts). */
+export const moneyOf = (amountMinor: number | null | undefined, currency: string | null | undefined): Money => addMoney(NO_MONEY, amountMinor, currency);

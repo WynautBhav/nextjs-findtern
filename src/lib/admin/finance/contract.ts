@@ -16,7 +16,7 @@ export type FinanceSection = (typeof SECTIONS)[number];
 
 export const SECTION_PATH: Record<FinanceSection, string> = {
   overview: FINANCE_BASE,
-  candidates: `${FINANCE_BASE}/candidates`,
+  candidates: `${FINANCE_BASE}/intern`,
   employers: `${FINANCE_BASE}/employers`,
   colleges: `${FINANCE_BASE}/colleges`,
   invoices: `${FINANCE_BASE}/invoices`,
@@ -24,9 +24,9 @@ export const SECTION_PATH: Record<FinanceSection, string> = {
 
 export const SECTION_LABEL: Record<FinanceSection, string> = {
   overview: "Finance overview",
-  candidates: "Candidates",
+  candidates: "Intern",
   employers: "Employers",
-  colleges: "Colleges",
+  colleges: "College",
   invoices: "Invoices & billing",
 };
 
@@ -70,12 +70,50 @@ export const FILTERS = {
 } as const;
 export type FilterKey = keyof typeof FILTERS;
 
+/**
+ * Billing & payments › Intern (owner sketches, 2 Dec 2026): seven tabs, each its own page. The section key stays
+ * `candidates`, so every older link (overview cards, palette, dashboard queues) keeps one name for it.
+ */
+export const INTERN_TABS = ["dashboard", "invoices", "promo", "payments", "guarantee", "payroll", "reports"] as const;
+export type InternTab = (typeof INTERN_TABS)[number];
+export const INTERN_TAB_LABEL: Record<InternTab, string> = {
+  dashboard: "Dashboard",
+  invoices: "Invoices",
+  promo: "Promo codes",
+  payments: "Payments to candidates",
+  guarantee: "Guaranteed internship",
+  payroll: "Payroll (full time)",
+  reports: "Reports",
+};
+export const internTabPath = (tab: InternTab) => (tab === "dashboard" ? SECTION_PATH.candidates : `${SECTION_PATH.candidates}/${tab}`);
+
+/** Payments to candidates: `?type=` values (the strip's figures), each the kind of money paid out. */
+export const PAYMENT_TYPES = { stipend: "Stipends", bonus: "Completion bonuses", refund: "Refunds", payroll: "Payroll paid" } as const;
+export type PaymentType = keyof typeof PAYMENT_TYPES;
+
+/** An older candidate `view` → the Intern tab that now shows it (and the payment type it filters to). */
+const CANDIDATE_VIEW_TAB: Record<string, { tab: InternTab; type?: PaymentType }> = {
+  fees: { tab: "invoices" },
+  payouts: { tab: "payments", type: "stipend" },
+  bonuses: { tab: "payments", type: "bonus" },
+  refunds: { tab: "payments", type: "refund" },
+  guarantee: { tab: "guarantee" },
+};
+
 /** A link into a section, filters included. Unknown keys are dropped; empty values are dropped. */
 export function financeHref(section: FinanceSection, params: Partial<Record<"view" | FilterKey | "q" | "college" | "company", string>> = {}): string {
+  let path = SECTION_PATH[section];
+  const rest: Record<string, string | undefined> = { ...params };
+  const mapped = section === "candidates" && params.view ? CANDIDATE_VIEW_TAB[params.view] : undefined;
+  if (mapped) {
+    path = internTabPath(mapped.tab);
+    delete rest.view;
+    if (mapped.type) rest.type = mapped.type;
+  }
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+  for (const [k, v] of Object.entries(rest)) if (v) q.set(k, v);
   const s = q.toString();
-  return s ? `${SECTION_PATH[section]}?${s}` : SECTION_PATH[section];
+  return s ? `${path}?${s}` : path;
 }
 
 /** One dashboard figure: what it shows, how it splits, and the exact filtered list it opens. */
