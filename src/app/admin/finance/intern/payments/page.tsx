@@ -78,7 +78,8 @@ export default async function InternPaymentsPage({ searchParams }: { searchParam
   const pending = f.status === "pending";
   const typeLabel = f.type ? PAYMENT_TYPES[f.type].toLowerCase() : null;
   const columns: Column<PaymentRow>[] = [
-    ...PAYMENT_COLUMN_KEYS.map((k) => ({ header: PAYMENT_HEADER[k], ...CELLS[k] })),
+    // The sketch's ten headers, word for word: they wrap to two lines rather than widen the table.
+    ...PAYMENT_COLUMN_KEYS.map((k) => ({ header: PAYMENT_HEADER[k], headerClassName: "h-auto whitespace-normal leading-tight min-w-[5.5rem] max-w-[7.5rem]", ...CELLS[k] })),
     ...(pending && canWrite
       ? [
           {

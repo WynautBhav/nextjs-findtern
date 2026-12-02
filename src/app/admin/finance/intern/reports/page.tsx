@@ -36,7 +36,7 @@ export default async function InternReportsPage({ searchParams }: { searchParams
 
   const exportParams = { from: range.from, to: range.to };
   const subtitle = report
-    ? `${report.total.netMinor < 0 ? "Paid out ahead of fees" : "Net"} ${inr(Math.abs(report.total.netMinor))} over ${when}: ${inr(report.total.feesMinor)} received, ${inr(paidOut(report.total))} paid out`
+    ? `${inr(report.total.feesMinor)} in fees · ${inr(paidOut(report.total))} paid out · ${when}`
     : undefined;
 
   return (

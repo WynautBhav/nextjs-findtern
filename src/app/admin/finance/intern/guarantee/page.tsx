@@ -74,7 +74,7 @@ export default async function InternGuaranteePage({ searchParams }: { searchPara
   const shown = screen.rows.slice((page - 1) * req.perPage, page * req.perPage);
 
   const stats: Stat[] = [
-    { label: "Students covered", value: n(s.covered), sub: `of ${n(s.students)} paid` },
+    { label: "Students covered", value: n(s.covered), sub: `of ${n(s.students)} on the list` },
     { label: "Due now", value: inr(s.due.minor), sub: students(s.due.count), attention: s.due.count > 0 },
     { label: "Coming up", value: inr(s.upcoming.minor), sub: students(s.upcoming.count) },
     { label: "Refunded", value: inr(s.refunded.minor), sub: students(s.refunded.count) },

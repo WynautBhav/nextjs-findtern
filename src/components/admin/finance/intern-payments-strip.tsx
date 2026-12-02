@@ -19,6 +19,9 @@ const TABS: { key: "total" | PaymentType; label: string }[] = [
  * by 1px rules; the selected cell has a 2px ink rule (and a tone step on a phone, where the cells are a 2-up grid).
  * `q` is kept so a search carries across; `status` is dropped, a tab always opens the plain list.
  */
+/** Five money figures share a row: one with lakhs and paise (₹6,78,255.00) steps down a size so it never spills its cell. */
+const fits = (minor: number) => (formatMoney(minor, "INR", { zeroLabel: false, decimals: 2 }).length > 10 ? "text-lg sm:text-xl" : "text-xl sm:text-2xl");
+
 export function PaymentStripTabs({ strip, active, q }: { strip: PaymentStrip; active: PaymentType | undefined; q: string }) {
   return (
     <nav aria-label="Payment types">
@@ -40,7 +43,7 @@ export function PaymentStripTabs({ strip, active, q }: { strip: PaymentStrip; ac
                 )}
               >
                 <span className={cn("block text-sm", on ? "font-medium text-foreground" : "text-text-subtle")}>{t.label}</span>
-                <span className={cn("nums mt-1 block text-xl tabular-nums tracking-[-0.01em] text-foreground sm:text-2xl", on ? "font-medium" : "font-normal")}>
+                <span className={cn("nums mt-1 block whitespace-nowrap tabular-nums tracking-[-0.01em] text-foreground", fits(strip[t.key]), on ? "font-medium" : "font-normal")}>
                   {formatMoney(strip[t.key], "INR", { zeroLabel: false, decimals: 2 })}
                 </span>
               </Link>
