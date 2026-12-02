@@ -10,6 +10,10 @@ import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
 
 type Candidate = { id: string; name: string; email: string };
+type Kind = "stipend" | "completion_bonus" | "payroll";
+const KIND_LABEL: Record<Kind, string> = { stipend: "Stipend", completion_bonus: "Completion bonus", payroll: "Payroll salary" };
+/** Opens the form for one candidate and kind (and offer) with those fields locked: "Record salary paid" on a payroll row. */
+export type StipendPreset = { candidate: Candidate; kind: Kind; proposalId: string };
 
 const FIELD = "h-10 w-full rounded-md border border-ink-300 bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 md:text-sm touch:h-11 disabled:opacity-60";
 /** Now in India time: the date (`YYYY-MM-DD`) and time (`HH:mm`) the form and the API use. */
@@ -43,20 +47,36 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
  * Log (or correct) a stipend paid outside the app. The server validates everything again; this form only helps. A saved
  * entry is an ordinary paid payout, so it shows on the candidate's own Stipend page straight away.
  */
-export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend | null; onClose: () => void; onSaved: (message: string) => void }) {
+export function StipendDialog({
+  edit,
+  onClose,
+  onSaved,
+  kinds = ["stipend", "completion_bonus"],
+  preset,
+}: {
+  edit: ManualStipend | null;
+  onClose: () => void;
+  onSaved: (message: string) => void;
+  /** The kinds the Kind select offers (a completion bonus keeps its own flow on the Intern payments tab). */
+  kinds?: readonly Kind[];
+  preset?: StipendPreset;
+}) {
   const uid = useId();
-  const [candidate, setCandidate] = useState<Candidate | null>(null);
+  const [candidate, setCandidate] = useState<Candidate | null>(preset?.candidate ?? null);
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<Candidate[]>([]);
   const [amount, setAmount] = useState(edit ? (edit.amountMinor / 100).toString() : "");
+  // Candidate money is rupees only: a new entry is always INR (the API refuses anything else); only an old row keeps its own.
   const [currency, setCurrency] = useState<"INR" | "USD">(edit?.currency ?? "INR");
   const [reference, setReference] = useState(edit?.referenceId ?? "");
   const [paymentId, setPaymentId] = useState(edit?.paymentId ?? "");
   const [paidOn, setPaidOn] = useState(edit?.paidOn || nowIst().date);
   const [paidTime, setPaidTime] = useState(edit?.paidTime || nowIst().time);
-  const [kind, setKind] = useState<"stipend" | "completion_bonus">("stipend");
+  const [kind, setKind] = useState<Kind>(preset?.kind ?? kinds[0]);
   const [internships, setInternships] = useState<Internship[]>([]);
-  const [proposalId, setProposalId] = useState("");
+  const [proposalId, setProposalId] = useState(preset?.proposalId ?? "");
+  // A bonus belongs to one hired internship, a payroll salary to one hired payroll full-time offer.
+  const offerQuery = kind === "completion_bonus" ? "internshipsFor" : kind === "payroll" ? "payrollOffersFor" : null;
   const [notes, setNotes] = useState(edit?.notes ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -77,22 +97,23 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
     };
   }, [search, candidate, edit]);
 
-  // A completion bonus belongs to one hired internship: list the picked candidate's that have none yet.
+  // List the picked candidate's offers this kind can be paid against (a bonus: hired internships without one yet).
   useEffect(() => {
-    if (edit || !candidate || kind !== "completion_bonus") return;
+    if (edit || !candidate || !offerQuery) return;
     let live = true;
-    csrfFetch(`/api/admin/billing/candidates?internshipsFor=${encodeURIComponent(candidate.id)}`)
+    csrfFetch(`/api/admin/billing/candidates?${offerQuery}=${encodeURIComponent(candidate.id)}`)
       .then((res) => res.json())
       .then((b: { internships?: Internship[] }) => {
         if (!live) return;
-        setInternships(b.internships ?? []);
-        setProposalId(b.internships?.length === 1 ? b.internships[0].id : "");
+        const list = b.internships ?? [];
+        setInternships(list);
+        setProposalId((now) => (list.some((i) => i.id === now) ? now : list.length === 1 ? list[0].id : ""));
       })
       .catch(() => live && setInternships([]));
     return () => {
       live = false;
     };
-  }, [candidate, kind, edit]);
+  }, [candidate, offerQuery, edit]);
 
   // Results of an older search are not shown once the box is cleared or a candidate is picked.
   const shown = edit || candidate || search.trim().length < 2 ? [] : found;
@@ -101,21 +122,21 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
     e.preventDefault();
     setError(null);
     if (!edit && !candidate) return setError("Pick a candidate");
-    const bonus = !edit && kind === "completion_bonus";
-    if (bonus && !proposalId) return setError("Pick the internship this bonus is for");
+    const needsOffer = !edit && offerQuery !== null;
+    if (needsOffer && !proposalId) return setError(kind === "payroll" ? "Pick the full-time offer this salary is for" : "Pick the internship this bonus is for");
     const amountMinor = toMinor(amount);
     if (amountMinor === null) return setError("Enter the amount as a number, for example 12500 or 12500.50");
     setBusy(true);
     try {
       if (`${paidOn}T${paidTime}` > `${nowIst().date}T${nowIst().time}`) return setError("The payment time cannot be in the future");
-      const body = { amountMinor, currency: bonus ? "INR" : currency, referenceId: reference.trim(), paymentId: paymentId.trim(), paidOn, paidTime, notes: notes.trim() };
+      const body = { amountMinor, currency, referenceId: reference.trim(), paymentId: paymentId.trim(), paidOn, paidTime, notes: notes.trim() };
       const res = edit
         ? await csrfFetch(`/api/admin/billing/stipends/${encodeURIComponent(edit.id)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
-        : await csrfFetch("/api/admin/billing/stipends", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, internId: candidate?.id, kind, ...(bonus ? { proposalId } : {}) }) });
+        : await csrfFetch("/api/admin/billing/stipends", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, internId: candidate?.id, kind, ...(needsOffer ? { proposalId } : {}) }) });
       const out = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) return setError(out.error ?? "It could not be saved. Try again.");
       const shown = formatMoney(amountMinor, currency, { zeroLabel: false });
-      onSaved(edit ? `Updated: ${shown} reference ${reference.trim()}. The candidate's Stipend page shows the change.` : `Logged ${shown} for ${candidate?.name}. It is on their Stipend page now.`);
+      onSaved(edit ? `Updated: ${shown} reference ${reference.trim()}. The candidate's Stipend page shows the change.` : `Logged ${shown} ${KIND_LABEL[kind].toLowerCase()} for ${candidate?.name}.${kind === "payroll" ? "" : " It is on their Stipend page now."}`);
     } catch {
       setError("It could not be saved. Check your connection and try again.");
     } finally {
@@ -127,8 +148,8 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-[calc(100%-1rem)] sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{edit ? "Edit a logged payment" : "Log a stipend payment"}</DialogTitle>
-          <DialogDescription>A transfer made outside the app. The candidate sees it under their Stipend page.</DialogDescription>
+          <DialogTitle>{edit ? "Edit a logged payment" : kinds.includes("payroll") ? "Enter a new payment" : "Log a stipend payment"}</DialogTitle>
+          <DialogDescription>{kinds.includes("payroll") ? "A transfer made outside the app, recorded as paid." : "A transfer made outside the app. The candidate sees it under their Stipend page."}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" noValidate>
           {edit ? null : (
@@ -139,9 +160,11 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
                     <span className="block truncate font-medium">{candidate.name}</span>
                     <span className="block truncate text-xs text-text-subtle">{candidate.email}</span>
                   </span>
-                  <button type="button" onClick={() => setCandidate(null)} className={buttonClass({ variant: "outline", size: "sm" })}>
-                    Change
-                  </button>
+                  {preset ? null : (
+                    <button type="button" onClick={() => setCandidate(null)} className={buttonClass({ variant: "outline", size: "sm" })}>
+                      Change
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
@@ -165,16 +188,29 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
             </Field>
           )}
           {edit ? null : (
-            <Field id={`${uid}-kind`} label="Kind">
-              <select id={`${uid}-kind`} value={kind} onChange={(e) => { setKind(e.target.value as "stipend" | "completion_bonus"); setProposalId(""); }} className={FIELD}>
-                <option value="stipend">Stipend</option>
-                <option value="completion_bonus">Completion bonus</option>
+            <Field id={`${uid}-kind`} label={kinds.includes("payroll") ? "Type" : "Kind"}>
+              <select id={`${uid}-kind`} value={kind} disabled={Boolean(preset)} onChange={(e) => { setKind(e.target.value as Kind); setProposalId(""); setInternships([]); }} className={FIELD}>
+                {kinds.map((k) => (
+                  <option key={k} value={k}>{KIND_LABEL[k]}</option>
+                ))}
               </select>
             </Field>
           )}
-          {!edit && kind === "completion_bonus" ? (
-            <Field id={`${uid}-prop`} label="Internship" hint={candidate ? (internships.length ? undefined : "This candidate has no hired internship without a bonus. Mark an existing pending bonus paid on the Payouts page instead.") : "Pick a candidate first."}>
-              <select id={`${uid}-prop`} value={proposalId} onChange={(e) => setProposalId(e.target.value)} disabled={!candidate || !internships.length} className={FIELD}>
+          {!edit && offerQuery ? (
+            <Field
+              id={`${uid}-prop`}
+              label={kind === "payroll" ? "Offer" : "Internship"}
+              hint={
+                candidate
+                  ? internships.length
+                    ? undefined
+                    : kind === "payroll"
+                      ? "This candidate has no hired payroll full-time offer."
+                      : "This candidate has no hired internship without a bonus. Mark an existing pending bonus paid on the Payouts page instead."
+                  : "Pick a candidate first."
+              }
+            >
+              <select id={`${uid}-prop`} value={proposalId} onChange={(e) => setProposalId(e.target.value)} disabled={!candidate || !internships.length || Boolean(preset)} className={FIELD}>
                 <option value="">Choose</option>
                 {(candidate ? internships : []).map((i) => (
                   <option key={i.id} value={i.id}>{i.label}</option>
@@ -182,16 +218,18 @@ export function StipendDialog({ edit, onClose, onSaved }: { edit: ManualStipend 
               </select>
             </Field>
           ) : null}
-          <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
-            <Field id={`${uid}-amt`} label="Amount" hint="In rupees or dollars, not paise or cents.">
+          <div className={edit ? "grid gap-4 sm:grid-cols-[1fr_8rem]" : undefined}>
+            <Field id={`${uid}-amt`} label={edit ? "Amount" : "Amount (₹)"} hint={edit ? "In rupees or dollars, not paise or cents." : "In rupees, not paise."}>
               <input id={`${uid}-amt`} inputMode="decimal" autoComplete="off" value={amount} onChange={(e) => setAmount(e.target.value)} className={FIELD} />
             </Field>
-            <Field id={`${uid}-cur`} label="Currency">
-              <select id={`${uid}-cur`} value={!edit && kind === "completion_bonus" ? "INR" : currency} disabled={!edit && kind === "completion_bonus"} onChange={(e) => setCurrency(e.target.value as "INR" | "USD")} className={FIELD}>
-                <option value="INR">INR</option>
-                <option value="USD">USD</option>
-              </select>
-            </Field>
+            {edit ? (
+              <Field id={`${uid}-cur`} label="Currency">
+                <select id={`${uid}-cur`} value={currency} onChange={(e) => setCurrency(e.target.value as "INR" | "USD")} className={FIELD}>
+                  <option value="INR">INR</option>
+                  <option value="USD">USD</option>
+                </select>
+              </Field>
+            ) : null}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field id={`${uid}-ref`} label="Reference ID" hint="The bank reference (UTR).">
