@@ -13,7 +13,7 @@ import type { BandId } from "../../pricing-config.ts";
 /** The four branches of the sketch. A 100% waiver code is a promo code, so "waived" joins "promo". */
 export const FEE_GROUPS = ["full", "promo", "college", "unpaid"] as const;
 export type FeeGroup = (typeof FEE_GROUPS)[number];
-export const FEE_GROUP_LABEL: Record<FeeGroup, string> = { full: "Paid", promo: "Promo code pay", college: "College associated", unpaid: "Not paid" };
+export const FEE_GROUP_LABEL: Record<FeeGroup, string> = { full: "Paid full fee", promo: "Promo code pay", college: "College associated", unpaid: "Not paid" };
 
 /** Which paid students the hire breakdown counts: all of them, or one fee group. */
 export const TREE_SCOPES = ["paid", "full", "promo", "college"] as const;

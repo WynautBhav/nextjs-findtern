@@ -37,7 +37,7 @@ function build(t: InternTree): { columns: TreeNode[][]; edges: TreeEdge[]; outli
     current: g.key === t.scope,
   }));
   const signed: TreeNode = { id: "signed", label: "Total signed up", value: n(t.signedUp), sub: "Every intern account", lit: true };
-  const paid: TreeNode = { id: "paid", label: t.scope === "paid" ? "Paid" : TREE_SCOPE_LABEL[t.scope], value: n(t.paid), sub: `${n(t.hired)} hired · ${pct(t.hired, t.paid)}`, lit: true, lead: true, href: financeHref("candidates", { view: "fees", ...(t.scope !== "paid" ? { route: t.scope } : {}) }) };
+  const paid: TreeNode = { id: "paid", label: t.scope === "paid" ? "All paid" : TREE_SCOPE_LABEL[t.scope], value: n(t.paid), sub: `${n(t.hired)} hired · ${pct(t.hired, t.paid)}`, lit: true, lead: true, href: financeHref("candidates", { view: "fees", ...(t.scope !== "paid" ? { route: t.scope } : {}) }) };
   const tracks: TreeNode[] = [
     { id: "t-intern", label: "Hired on internship", value: n(t.internship.students), sub: `Students · ${plural(t.internship.hires, "hire", "hires")}`, lit: true },
     { id: "t-ft", label: "Hired on full time", value: n(t.fulltime.students), sub: `Students · ${plural(t.fulltime.hires, "hire", "hires")}`, lit: true, href: financeHref("employers", { view: "payments", type: "fulltime" }) },
