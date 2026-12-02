@@ -144,6 +144,7 @@ export async function loadInternActivity(internId: string, limit = 30): Promise<
           amountMinor: schema.internPayouts.amountMinor,
           currency: schema.internPayouts.currency,
           paidAt: schema.internPayouts.paidAt,
+          kind: schema.internPayouts.kind,
         })
         .from(schema.internPayouts)
         .where(and(eq(schema.internPayouts.internId, internId), eq(schema.internPayouts.status, "paid"), isNotNull(schema.internPayouts.paidAt)))

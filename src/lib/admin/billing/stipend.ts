@@ -1,10 +1,12 @@
 import { z } from "zod";
 
+import { isHiredProposal } from "../../hire-status.ts";
+import { isPayrollFullTime, parseOffer } from "../../offer.ts";
 import { istDayKey } from "../revenue.ts";
 
 /**
  * Manual stipend log: an admin records a transfer that was made outside the app. It is an ordinary `intern_payouts`
- * row (status paid, kind stipend) so the intern's Stipend page, the payout reports and every total already read it.
+ * row (status paid, kind stipend, completion_bonus or payroll) so the intern's Stipend page, the payout reports and every total already read it.
  * `raw.source = "manual_log"` marks it; only such rows may be edited here. Pure: no DB (the routes run it).
  */
 export const MANUAL_SOURCE = "manual_log";
@@ -32,14 +34,21 @@ const fields = {
   notes: trimmed(500).optional(),
 };
 
-export const PAYOUT_KINDS = ["stipend", "completion_bonus"] as const;
+export const PAYOUT_KINDS = ["stipend", "completion_bonus", "payroll"] as const;
 
-/** `kind` is an allow-list; `proposalId` (the internship) is only read for a completion bonus, whose row must be tied to one. */
+/** `kind` is an allow-list; `proposalId` (the internship, or for payroll the full-time hire) is read only for a completion bonus or a payroll salary, whose row must be tied to one. */
 export const createSchema = z
-  .object({ internId: z.string().trim().min(1, "Pick a candidate").max(64), kind: z.enum(PAYOUT_KINDS, { error: "Pick Stipend or Completion bonus" }).optional(), proposalId: trimmed(64).optional(), ...fields })
+  .object({ internId: z.string().trim().min(1, "Pick a candidate").max(64), kind: z.enum(PAYOUT_KINDS, { error: "Pick Stipend, Completion bonus or Payroll salary" }).optional(), proposalId: trimmed(64).optional(), ...fields })
   .superRefine((b, ctx) => {
     if (b.kind === "completion_bonus" && !b.proposalId) ctx.addIssue({ code: "custom", path: ["proposalId"], message: "Pick the internship this bonus is for" });
+    if (b.kind === "payroll" && !b.proposalId) ctx.addIssue({ code: "custom", path: ["proposalId"], message: "Pick the full-time hire this salary is for" });
   });
+
+/** Why a proposal cannot take a payroll salary payment (null when it can): it must be a hire on a USD full-time offer, the kind Findtern runs payroll for. */
+export function payrollHireProblem(p: { status?: string | null; hiredAt?: Date | string | null; offerDetails: unknown; currency?: string | null }): string | null {
+  if (!isHiredProposal(p)) return "That offer is not hired yet";
+  return isPayrollFullTime(parseOffer(p.offerDetails, p.currency)) ? null : "That hire is not on a payroll full-time offer";
+}
 export const updateSchema = z
   .object(fields)
   .partial()
@@ -58,7 +67,7 @@ export const paidAtOf = (paidOn: string, paidTime: string = NO_TIME) => new Date
 /** `HH:mm` India time of an instant. */
 export const istHm = (when: Date) => new Date(when.getTime() + 330 * 60_000).toISOString().slice(11, 16);
 
-export type ManualRaw = { source: typeof MANUAL_SOURCE; paymentId?: string; opsNote?: string; loggedBy: string; loggedAt: string };
+export type ManualRaw = { source: typeof MANUAL_SOURCE; proposalId?: string; paymentId?: string; opsNote?: string; loggedBy: string; loggedAt: string };
 
 export const isManualPayout = (raw: unknown): boolean => typeof raw === "object" && raw !== null && (raw as { source?: unknown }).source === MANUAL_SOURCE;
 
@@ -66,6 +75,8 @@ export const isManualPayout = (raw: unknown): boolean => typeof raw === "object"
 export function manualPayoutValues(input: z.infer<typeof createSchema>, adminId: string, now: Date = new Date()) {
   const raw: ManualRaw = {
     source: MANUAL_SOURCE,
+    // A payroll row links its hire as stipend rows do (raw.proposalId); stipend readers skip it by kind.
+    ...(input.kind === "payroll" ? { proposalId: input.proposalId } : {}),
     ...(input.paymentId ? { paymentId: input.paymentId } : {}),
     ...(input.notes ? { opsNote: input.notes } : {}),
     loggedBy: adminId,

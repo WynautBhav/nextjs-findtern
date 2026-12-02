@@ -572,7 +572,7 @@ export async function internPaidMinor(internId: string): Promise<number | null> 
 export async function notifyStipendPaid(payoutId: string) {
   const db = getDb();
   const [p] = await db.select().from(schema.internPayouts).where(eq(schema.internPayouts.id, payoutId)).limit(1);
-  if (!p || p.status !== "paid") return;
+  if (!p || p.status !== "paid" || p.kind === "payroll") return; // payroll salary is not a stipend: no stipend notice
   // A completion bonus has no placement link in raw (stipend code must not match it); its hire is bonusProposalId.
   const proposalId = typeof p.raw?.proposalId === "string" ? p.raw.proposalId : p.bonusProposalId;
   let role = "your internship";

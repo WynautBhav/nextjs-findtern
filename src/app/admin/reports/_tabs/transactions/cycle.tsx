@@ -37,7 +37,7 @@ export default async function Cycle({ window: w }: TabProps) {
           <p className="nums px-[var(--admin-pad-panel)] pb-4 pt-2 text-sm text-text-subtle">Received {split(f.intern.collected.money)} from {formatNumber(f.intern.collected.count)} interns{f.waived.collegeDrive ? ` · ${formatNumber(f.waived.collegeDrive)} fees covered by a college drive` : ""}.</p>
         </Panel>
         <Panel className="lg:col-span-2">
-          <PanelHeader title="To interns" description="Payouts to interns: stipends and completion bonuses, by status." />
+          <PanelHeader title="To interns" description="Payouts to interns: stipends, completion bonuses and payroll salary, by status." />
           <SimpleTable
             caption="Payouts to interns by status"
             head={["Payout", "Paid", "Pending", "Failed"]}
@@ -47,6 +47,7 @@ export default async function Cycle({ window: w }: TabProps) {
             rows={[
               ["Stipends", cell(p.stipend.paid), cell(p.stipend.pending), cell(p.stipend.failed)],
               ["Completion bonuses", cell(p.completionBonus.paid), cell(p.completionBonus.pending), cell(p.completionBonus.failed)],
+              ["Payroll salary", cell(p.payroll.paid), cell(p.payroll.pending), cell(p.payroll.failed)],
             ]}
             empty={{ title: "No payouts", body: "No payout to an intern in this period." }}
           />

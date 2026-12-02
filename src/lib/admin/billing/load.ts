@@ -150,8 +150,9 @@ export async function buildIntern(): Promise<Built> {
   };
 
   const stipends = payouts.filter((p) => p.status === "paid" && p.kind === "stipend");
-  // Completion bonuses are paid out too: the All tab's "Total paid out" counts them, as receivables-load does.
-  const bonuses = payouts.filter((p) => p.status === "paid" && p.kind !== "stipend");
+  // Completion bonuses and payroll salary are paid out too: the All tab's "Total paid out" counts them, as receivables-load does.
+  const bonuses = payouts.filter((p) => p.status === "paid" && p.kind === "completion_bonus");
+  const payroll = payouts.filter((p) => p.status === "paid" && p.kind === "payroll");
   const payoutRecord = (p: (typeof payouts)[number]): BillingRecord => {
     const u = userOf.get(p.internId);
     const raw = (p.raw ?? {}) as { paymentId?: unknown; opsNote?: unknown };
@@ -189,7 +190,7 @@ export async function buildIntern(): Promise<Built> {
   });
 
   const receivedRecords = received.map(paymentRecord);
-  const flow = monthlyFlow(receivedRecords, [...stipends, ...bonuses].map(payoutRecord), flowMonths());
+  const flow = monthlyFlow(receivedRecords, [...stipends, ...bonuses, ...payroll].map(payoutRecord), flowMonths());
   const routes = rankBy(receivedRecords, (r) => r.tag, (r) => r.tag);
   const reached = students.filter((s) => s.settled || s.rows.length > 0);
   // One use per student: their latest paid payment that carried a code.
@@ -207,7 +208,7 @@ export async function buildIntern(): Promise<Built> {
   const insights: BillingInsights = {
     usd: usdOf.info,
     promos: [promoSeries("students", "Students", "student", promoUse)],
-    flow: { inLabel: "Fees received", outLabel: "Stipends and bonuses paid", months: flow.points, approx: flow.approx, note: "" },
+    flow: { inLabel: "Fees received", outLabel: "Stipends, bonuses and payroll paid", months: flow.points, approx: flow.approx, note: "" },
     funnel: {
       title: "From sign-up to paid",
       caption: "Each step is a subset of the one before it.",
@@ -233,6 +234,7 @@ export async function buildIntern(): Promise<Built> {
     ["revenue", "Payments received from students", received.map(paymentRecord)],
     ["stipends", "Stipends paid to candidates", stipends.map(payoutRecord)],
     ["bonuses", "Completion bonuses paid to candidates", bonuses.map(payoutRecord)],
+    ["payroll", "Payroll salary paid to candidates", payroll.map(payoutRecord)],
     ...STUDENT_COHORTS.map((c): [string, string, BillingRecord[]] => [`cohort:${c}`, STUDENT_COHORT_LABEL[c], byCohort(c).map(studentRecord)]),
   ]);
 
@@ -514,12 +516,13 @@ export async function buildAll(): Promise<Built> {
   const rC = sumOf(c, "Revenue from colleges");
   const total = sumMoney(sumMoney(rI, rE), rC);
   const bonusMoney = rec(i, "bonuses").reduce((acc, r) => (r.money ? sumMoney(acc, r.money) : acc), NO_MONEY);
-  const out = sumMoney(sumMoney(sumOf(i, "Stipends paid out"), bonusMoney), sumOf(c, "Paid out to colleges"));
+  const payrollMoney = rec(i, "payroll").reduce((acc, r) => (r.money ? sumMoney(acc, r.money) : acc), NO_MONEY);
+  const out = sumMoney(sumMoney(sumMoney(sumOf(i, "Stipends paid out"), bonusMoney), payrollMoney), sumOf(c, "Paid out to colleges"));
   const refunded = sumOf(e, "Refunded");
   const unpaidStudents = rec(i, "pending_students").length;
   const unpaidOrders = rec(e, "unpaid").length;
   const pendingBatches = rec(c, "pending").length;
-  const outRows = [...tagged("stipend", rec(i, "stipends")), ...tagged("completion bonus", rec(i, "bonuses")), ...tagged("college payout", rec(c, "paid_out"))];
+  const outRows = [...tagged("stipend", rec(i, "stipends")), ...tagged("completion bonus", rec(i, "bonuses")), ...tagged("payroll salary", rec(i, "payroll")), ...tagged("college payout", rec(c, "paid_out"))];
 
   const src: [string, string, Money, number][] = [["intern", "Students", rI, receipts.intern.length], ["employer", "Employers", rE, receipts.employer.length], ["college", "Colleges", rC, receipts.college.length]];
   const slices: Slice[] = src.map(([key, label, money, n]) => ({ key, label, count: n, money, weight: consolidateInr(money).minor, view: `src:${key}` }));

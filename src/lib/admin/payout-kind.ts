@@ -1,6 +1,6 @@
-/** What an `intern_payouts` row is: a stipend month, or the Findtern-paid completion bonus. */
+/** What an `intern_payouts` row is: a stipend month, the Findtern-paid completion bonus, or a payroll salary payment. */
 export function payoutKindLabel(kind: string | null | undefined): string {
-  return kind === "completion_bonus" ? "Completion bonus" : "Stipend";
+  return kind === "completion_bonus" ? "Completion bonus" : kind === "payroll" ? "Payroll salary" : "Stipend";
 }
 
 import { bankProblem } from "../onboarding.ts";

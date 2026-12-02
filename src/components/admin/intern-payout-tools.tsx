@@ -38,6 +38,7 @@ type Payout = {
   paidAt: Date | string | null;
   createdAt: Date | string | null;
   raw?: unknown;
+  kind?: string | null;
 };
 
 type DueRow = StipendDue & { companyName?: string; projectName?: string };
@@ -429,6 +430,7 @@ export function InternPayoutTools({
                         {/* One block, so below lg the note sits under the name instead of in its own flex column. */}
                         <div className="min-w-0 max-lg:text-right">
                           {proposalId ? placementLabel.get(proposalId) ?? "Placement" : <span className="text-text-subtle">Not linked</span>}
+                          {p.kind === "payroll" ? <span className="block text-xs font-medium text-ink-600">Payroll salary</span> : null}
                           {opsNote ? (
                             <span className="block max-w-64 truncate text-xs text-ink-600 max-lg:max-w-none max-lg:whitespace-normal max-lg:break-words" title={opsNote}>
                               {opsNote}

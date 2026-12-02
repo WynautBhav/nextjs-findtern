@@ -151,7 +151,7 @@ BEGIN
       ('intern_payments_status_check', 'intern_payments', 'status', '''created'', ''pending'', ''paid'', ''failed'', ''cancelled'', ''expired'', ''refunded'', ''partially_refunded'''),
       ('employer_payments_status_check', 'employer_payments', 'status', '''created'', ''pending'', ''paid'', ''failed'', ''cancelled'', ''expired'', ''refunded'', ''partially_refunded'', ''void'''),
       ('intern_payouts_status_check', 'intern_payouts', 'status', '''pending'', ''paid'', ''completed'', ''failed'', ''cancelled'''),
-      ('intern_payouts_kind_check', 'intern_payouts', 'kind', '''stipend'', ''completion_bonus'''),
+      ('intern_payouts_kind_check', 'intern_payouts', 'kind', '''stipend'', ''completion_bonus'', ''payroll'''),
       ('timesheets_status_check', 'timesheets', 'status', '''draft'', ''submitted'', ''approved'', ''rejected'''),
       ('college_memberships_status_check', 'college_memberships', 'status', '''claimed'', ''verified'''),
       ('college_drive_meetings_status_check', 'college_drive_meetings', 'status', '''requested'', ''accepted'', ''declined'', ''expired'', ''cancelled''')
