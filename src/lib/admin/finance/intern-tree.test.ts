@@ -15,11 +15,11 @@ const students = [
   { id: "h", cohort: "unpaid" as const },
   { id: "i", cohort: "unpaid" as const },
 ];
-const hire = (h: Partial<TreeHire> & Pick<TreeHire, "proposalId" | "internId">): TreeHire => ({ track: "internship", band: "standard", fee: NONE, payrollFee: NONE, ...h });
+const hire = (h: Partial<TreeHire> & Pick<TreeHire, "proposalId" | "internId">): TreeHire => ({ track: "internship", band: "standard", fee: NONE, feeOnFile: true, payrollFee: NONE, ...h });
 const hires: TreeHire[] = [
   hire({ proposalId: "p1", internId: "a", band: "standard", fee: { inr: 500_000, usd: 0 } }),
   hire({ proposalId: "p2", internId: "a", band: "skilled", fee: { inr: 0, usd: 5_000 } }), // second internship, same intern
-  hire({ proposalId: "p3", internId: "b", band: "assured" }),
+  hire({ proposalId: "p3", internId: "b", band: "assured", feeOnFile: false }),
   hire({ proposalId: "p4", internId: "d", band: null, fee: { inr: 200_000, usd: 0 } }),
   hire({ proposalId: "p5", internId: "f", track: "fulltime", band: null, fee: { inr: 1_200_000, usd: 0 } }),
   hire({ proposalId: "p6", internId: "g", track: "payroll", band: null, payrollFee: { inr: 0, usd: 30_000 } }),
@@ -40,6 +40,11 @@ test("everyone who paid: bands sum to internship hires, money kept per currency,
   const t = internTree(input, "paid");
   assert.equal(t.paid, 7);
   assert.equal(t.internship.hires, 4);
+  // a was hired twice: 3 students, 4 hires. The flows out of "Paid" are students and add up with "not hired".
+  assert.equal(t.internship.students, 3);
+  assert.equal(t.internship.feeNotOnFile, 1);
+  assert.equal(t.hired, 5);
+  assert.equal(t.hired + t.notHired, t.paid);
   assert.deepEqual(t.internship.bands.map((b) => [b.label, b.count]), [["Espresso", 1], ["Cappuccino", 1], ["Latte", 1], ["Band not recorded", 1]]);
   assert.equal(t.internship.bands.reduce((n, b) => n + b.count, 0), t.internship.hires);
   assert.deepEqual(t.internship.hiringFee, { inr: 700_000, usd: 5_000 });

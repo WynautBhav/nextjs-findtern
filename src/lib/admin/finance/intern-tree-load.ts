@@ -114,6 +114,7 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
       track,
       band: track === "internship" && score !== null ? bandIdForScore(score) : null,
       fee: first ? addMoney(NO_MONEY, orderRecordedFee(first.raw, h.id), first.currency) : NO_MONEY,
+      feeOnFile: first !== undefined,
       payrollFee: payrollFeeOf.get(h.id) ?? NO_MONEY,
     });
   }

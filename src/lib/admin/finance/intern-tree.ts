@@ -34,6 +34,8 @@ export type TreeHire = {
   band: BandId | null;
   /** Hiring fee (internship) or consultancy fee (full time) received on paid orders, in the order's own currency. */
   fee: Money;
+  /** False when no paid order recorded a fee for this hire (older orders): "not on file", not a ₹0 charge. */
+  feeOnFile: boolean;
   /** Payroll: the management fee on paid payroll invoices (the invoice less the salary passed through). */
   payrollFee: Money;
 };
@@ -52,9 +54,12 @@ export type InternTree = {
   scope: TreeScope;
   /** Students in the scope (the "Paid" node). */
   paid: number;
-  internship: { hires: number; bands: TreeBand[]; hiringFee: Money; stipendInr: number };
-  fulltime: { hires: number; consultancyFee: Money };
-  payroll: { hires: number; payrollFee: Money };
+  /** Per track: students (the flow out of "Paid") and their hires (one student can be hired more than once). */
+  internship: { students: number; hires: number; bands: TreeBand[]; hiringFee: Money; feeNotOnFile: number; stipendInr: number };
+  fulltime: { students: number; hires: number; consultancyFee: Money; feeNotOnFile: number };
+  payroll: { students: number; hires: number; payrollFee: Money };
+  /** Students in the scope with at least one hire. */
+  hired: number;
   /** Students in the scope with no hire yet. */
   notHired: number;
   /** Hires whose student is in no paid group (settled outside the app): counted nowhere above, shown as a note. */
@@ -95,6 +100,8 @@ export function internTree(input: TreeInput, scope: TreeScope = "paid"): InternT
   const stipendInr = [...internsOnInternship].reduce((n, id) => n + (input.stipendPaidInr.get(id) ?? 0), 0);
 
   const hired = new Set(hires.map((h) => h.internId));
+  const students = (list: TreeHire[]) => new Set(list.map((h) => h.internId)).size;
+  const notOnFile = (list: TreeHire[]) => list.filter((h) => !h.feeOnFile).length;
   const paid = scope === "paid" ? counts.full + counts.promo + counts.college : counts[scope];
 
   return {
@@ -102,9 +109,10 @@ export function internTree(input: TreeInput, scope: TreeScope = "paid"): InternT
     groups: FEE_GROUPS.map((key) => ({ key, label: FEE_GROUP_LABEL[key], count: counts[key], ...(key === "promo" && waived ? { waived } : {}) })),
     scope,
     paid,
-    internship: { hires: intern.length, bands, hiringFee: intern.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY), stipendInr },
-    fulltime: { hires: ft.length, consultancyFee: ft.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY) },
-    payroll: { hires: pr.length, payrollFee: pr.reduce((m, h) => sumMoney(m, h.payrollFee), NO_MONEY) },
+    internship: { students: students(intern), hires: intern.length, bands, hiringFee: intern.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY), feeNotOnFile: notOnFile(intern), stipendInr },
+    fulltime: { students: students(ft), hires: ft.length, consultancyFee: ft.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY), feeNotOnFile: notOnFile(ft) },
+    payroll: { students: students(pr), hires: pr.length, payrollFee: pr.reduce((m, h) => sumMoney(m, h.payrollFee), NO_MONEY) },
+    hired: hired.size,
     notHired: paid - hired.size,
     outsideScope: scope === "paid" ? input.hires.filter((h) => !paidAnywhere(h.internId)).length : 0,
   };

@@ -21,7 +21,8 @@ const money = (m: Money) => formatMoneyTotal(m, "split");
 const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: false });
 const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—");
 const scopeHref = (s: TreeScope) => (s === "paid" ? internTabPath("dashboard") : `${internTabPath("dashboard")}?scope=${s}`);
-const hiresOf = (t: InternTree) => t.internship.hires + t.fulltime.hires + t.payroll.hires;
+/** A fee figure, or why it is missing: hires whose paid order recorded no fee are "not on file", never a ₹0 charge. */
+const feeSub = (missing: number, fallback: string) => (missing ? `${plural(missing, "hire", "hires")} with no fee on file` : fallback);
 const plural = (k: number, one: string, many: string) => `${n(k)} ${k === 1 ? one : many}`;
 
 function build(t: InternTree): { columns: TreeNode[][]; edges: TreeEdge[]; outline: (TreeNode & { depth: number })[] } {
@@ -36,25 +37,25 @@ function build(t: InternTree): { columns: TreeNode[][]; edges: TreeEdge[]; outli
     current: g.key === t.scope,
   }));
   const signed: TreeNode = { id: "signed", label: "Total signed up", value: n(t.signedUp), sub: "Every intern account", lit: true };
-  const paid: TreeNode = { id: "paid", label: t.scope === "paid" ? "Paid" : TREE_SCOPE_LABEL[t.scope], value: n(t.paid), sub: `${pct(hiresOf(t) ? t.paid - t.notHired : 0, t.paid)} hired`, lit: true, lead: true, href: financeHref("candidates", { view: "fees", ...(t.scope !== "paid" ? { route: t.scope } : {}) }) };
+  const paid: TreeNode = { id: "paid", label: t.scope === "paid" ? "Paid" : TREE_SCOPE_LABEL[t.scope], value: n(t.paid), sub: `${n(t.hired)} hired · ${pct(t.hired, t.paid)}`, lit: true, lead: true, href: financeHref("candidates", { view: "fees", ...(t.scope !== "paid" ? { route: t.scope } : {}) }) };
   const tracks: TreeNode[] = [
-    { id: "t-intern", label: "Hired on internship", value: n(t.internship.hires), sub: "Hires", lit: true },
-    { id: "t-ft", label: "Hired on full time", value: n(t.fulltime.hires), sub: "Hires", lit: true, href: financeHref("employers", { view: "payments", type: "fulltime" }) },
-    { id: "t-payroll", label: "Payroll hired", value: n(t.payroll.hires), sub: "Full time, payroll by Findtern", lit: true, href: internTabPath("payroll") },
-    { id: "t-none", label: "Not hired yet", value: n(t.notHired), sub: "Paid, no hire" },
+    { id: "t-intern", label: "Hired on internship", value: n(t.internship.students), sub: `Students · ${plural(t.internship.hires, "hire", "hires")}`, lit: true },
+    { id: "t-ft", label: "Hired on full time", value: n(t.fulltime.students), sub: `Students · ${plural(t.fulltime.hires, "hire", "hires")}`, lit: true, href: financeHref("employers", { view: "payments", type: "fulltime" }) },
+    { id: "t-payroll", label: "Payroll hired", value: n(t.payroll.students), sub: "Students on Findtern payroll", lit: true, href: internTabPath("payroll") },
+    { id: "t-none", label: "Not hired yet", value: n(t.notHired), sub: "Students, paid, no hire" },
   ];
   const bands: TreeNode[] = t.internship.bands.map((b) => ({ id: `b-${b.id ?? "none"}`, label: b.label, value: n(b.count), sub: plural(b.count, "hire", "hires"), lit: b.count > 0 }));
   const leaves: TreeNode[] = [
-    { id: "m-hire", label: "Hiring fee + stipend", value: money(t.internship.hiringFee), sub: `+ ${inr(t.internship.stipendInr)} stipend paid to interns`, lit: true, href: financeHref("employers", { view: "payments", type: "internship" }) },
-    { id: "m-ft", label: "Consultancy fees", value: money(t.fulltime.consultancyFee), sub: "Full-time hiring fees received", lit: true, href: financeHref("employers", { view: "payments", type: "fulltime" }) },
+    { id: "m-hire", label: "Hiring fee + stipend", value: money(t.internship.hiringFee), sub: `${feeSub(t.internship.feeNotOnFile, "Hiring fees received")} · + ${inr(t.internship.stipendInr)} stipend paid to interns`, lit: true, href: financeHref("employers", { view: "payments", type: "internship" }) },
+    { id: "m-ft", label: "Consultancy fees", value: money(t.fulltime.consultancyFee), sub: feeSub(t.fulltime.feeNotOnFile, "Full-time hiring fees received"), lit: true, href: financeHref("employers", { view: "payments", type: "fulltime" }) },
     { id: "m-payroll", label: "Payroll fees", value: money(t.payroll.payrollFee), sub: "Paid payroll invoices, less salary", lit: true, href: internTabPath("payroll") },
   ];
   const edges: TreeEdge[] = [
     ...t.groups.map((g) => ({ from: "signed", to: `g-${g.key}`, weight: g.count, lit: inScope(g.key) })),
     ...t.groups.filter((g) => inScope(g.key)).map((g) => ({ from: `g-${g.key}`, to: "paid", weight: g.count, lit: true })),
-    { from: "paid", to: "t-intern", weight: t.internship.hires, lit: true },
-    { from: "paid", to: "t-ft", weight: t.fulltime.hires, lit: true },
-    { from: "paid", to: "t-payroll", weight: t.payroll.hires, lit: true },
+    { from: "paid", to: "t-intern", weight: t.internship.students, lit: true },
+    { from: "paid", to: "t-ft", weight: t.fulltime.students, lit: true },
+    { from: "paid", to: "t-payroll", weight: t.payroll.students, lit: true },
     { from: "paid", to: "t-none", weight: t.notHired },
     ...t.internship.bands.map((b) => ({ from: "t-intern", to: `b-${b.id ?? "none"}`, weight: b.count, lit: true })),
     ...t.internship.bands.map((b) => ({ from: `b-${b.id ?? "none"}`, to: "m-hire", weight: b.count, lit: true })),
@@ -90,7 +91,7 @@ function GroupTable({ input, scope }: { input: TreeInput; scope: TreeScope }) {
             <tr className="border-b border-[color:var(--admin-rule)] text-left">
               <th scope="col" className={head}>Group</th>
               <th scope="col" className={cn(head, "text-right")}>Students</th>
-              <th scope="col" className={cn(head, "text-right")}>Hired</th>
+              <th scope="col" className={cn(head, "text-right")}>Students hired</th>
               <th scope="col" className={cn(head, "text-right")}>Hire rate</th>
               <th scope="col" className={cn(head, "text-right")}>Hiring fees</th>
               <th scope="col" className={cn(head, "text-right")}>Consultancy</th>
@@ -100,7 +101,7 @@ function GroupTable({ input, scope }: { input: TreeInput; scope: TreeScope }) {
           </thead>
           <tbody>
             {rows.map(({ s, t }) => {
-              const hired = t.paid - t.notHired;
+              const hired = t.hired;
               const total = s === "paid";
               return (
                 <tr key={s} aria-current={s === scope ? "true" : undefined} className={cn("border-b border-[color:var(--admin-rule)] last:border-0", total && "font-semibold", s === scope && "bg-brand-50")}>
@@ -138,7 +139,7 @@ export default async function InternDashboardPage({ searchParams }: { searchPara
   }
   const t = input ? internTree(input, scope) : null;
   const all = input ? internTree(input, "paid") : null;
-  const subtitle = all ? `${n(all.signedUp)} signed up · ${n(all.paid)} paid · ${pct(all.paid - all.notHired, all.paid)} of them hired` : undefined;
+  const subtitle = all ? `${n(all.signedUp)} signed up · ${n(all.paid)} paid · ${pct(all.hired, all.paid)} of them hired` : undefined;
   const view = t ? build(t) : null;
 
   return (
