@@ -35,7 +35,7 @@ export async function loadPaymentsData(): Promise<{ paid: PaidItem[]; upcoming: 
   const pending: (typeof payouts)[number][] = [];
   for (const p of payouts) {
     const status = p.status.toLowerCase();
-    if (status === "pending" && p.kind !== "payroll") pending.push(p);
+    if (status === "pending") pending.push(p); // a payroll payout reopened to pending shows as upcoming, never vanishes
     if (status === "paid" && (p.kind === "stipend" || p.kind === "completion_bonus" || p.kind === "payroll")) {
       paid.push({ id: p.id, internId: p.internId, kind: p.kind, amountMinor: p.amountMinor, paidAt: p.paidAt ? new Date(p.paidAt).toISOString() : null, referenceId: p.referenceId });
     }

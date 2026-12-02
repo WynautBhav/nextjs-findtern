@@ -9,7 +9,7 @@ import { legacyFeeFlag } from "@/lib/admin/fee-flag";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { RECEIVED_STATUSES } from "@/lib/admin/invoice-rows";
 import { revenueMinorOf } from "@/lib/admin/revenue";
-import { hiredWhere, isTestEmployer } from "@/lib/admin/scope";
+import { hiredWhere, inrMinorSql, isTestEmployer } from "@/lib/admin/scope";
 import { orderRecordedFee } from "@/lib/billing-plan";
 import { isPayrollFullTime, offerScore, parseOffer } from "@/lib/offer";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
@@ -46,7 +46,7 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
     db.select({ id: P.id, status: P.status, amountMinor: P.amountMinor, currency: P.currency, raw: P.raw, paidAt: P.paidAt }).from(P),
     db.select().from(schema.employerPaymentProposals),
     db
-      .select({ internId: schema.internPayouts.internId, minor: sql<number>`coalesce(sum(${schema.internPayouts.amountMinor}), 0)::bigint` })
+      .select({ internId: schema.internPayouts.internId, minor: sql<number>`coalesce(sum(${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)}), 0)::bigint` })
       .from(schema.internPayouts)
       .where(and(eq(schema.internPayouts.kind, "stipend"), eq(schema.internPayouts.status, "paid")))
       .groupBy(schema.internPayouts.internId),

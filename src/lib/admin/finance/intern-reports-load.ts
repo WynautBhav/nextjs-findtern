@@ -13,8 +13,8 @@ export async function loadInternReportInput(): Promise<ReportInput> {
   const [fees, refunds, payouts] = await Promise.all([
     loadInvoicedFees(),
     db.$client.query(
-      // Dated when the refund settled (raised, when the gateway never said): the money left then, not when the fee was paid.
-      `SELECT r.amount_minor, p.currency, coalesce(r.settled_at, r.created_at) AS at
+      // Dated when the refund settled, else when it was raised (the same rule as Payments to candidates): the money left then.
+      `SELECT r.amount_minor, p.currency, coalesce(r.settled_at, r.initiated_at, r.updated_at, r.created_at) AS at
          FROM payment_refunds r JOIN intern_payments p ON p.id = r.intern_payment_id WHERE r.status = 'refunded'`,
     ),
     db
