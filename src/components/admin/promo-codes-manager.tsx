@@ -29,7 +29,6 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -37,20 +36,16 @@ import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/app/use-confirm";
 import { ADMIN_PILL_PRIMARY, ADMIN_PILL_SECONDARY, ADMIN_SURFACE } from "@/components/admin/surface";
 import { FILTER_CONTROL, FILTER_SELECT, FilterBar, FilterField } from "@/components/admin/filter-controls";
-import { COLLEGE_CODE_LOCKED, promoExpiryProblem, promoState, type PromoAppliesTo, type PromoState } from "@/lib/promo-rules";
+import { promoState, type PromoState } from "@/lib/promo-rules";
+import { PromoFormDialog } from "@/components/admin/promo-form-dialog";
 import { FullWaiverDialog, type Audience as WaiverAudience } from "@/components/admin/full-waiver-dialog";
 import { isFullWaiver } from "@/lib/full-waiver";
-import { fullDiscountUsesWaiver } from "@/lib/admin/promo-edit-rules";
-import { isoToIstInput, istInputToIso } from "@/lib/admin/promo-form-time";
 import { filterPromosByAudience, paginate, sortPromos, type PromoAudienceFilter, type PromoSort, type Redemption } from "@/lib/admin/promo-redemptions";
 
 const PAGE_SIZE = 10;
 const SORT_LABELS: Record<PromoSort, string> = { newest: "Newest first", used: "Most used", code: "Code A to Z", ending: "Ending soonest" };
 
 type RedemptionsView = { code: string; usedCount: number; totalDiscountInrMinor: number; redemptions: (Omit<Redemption, "redeemedAt"> & { redeemedAt: string | null })[] };
-
-const inputClass =
-  "mt-1.5 min-h-11 w-full rounded-apple-sm border border-ink-200 bg-surface px-3 text-base sm:text-sm text-ink-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring placeholder:text-text-subtle focus:border-brand-500";
 
 /** The old tab's columns in the old order, with Audience (after Discount) and College added. */
 const COLUMNS = ["Code", "Discount", "Audience", "College", "Used", "Min order", "Valid period", "Status", "Actions"] as const;
@@ -112,28 +107,11 @@ export function PromoCodesManager({
   const [redeemView, setRedeemView] = useState<RedemptionsView | null>(null);
   const [redeemError, setRedeemError] = useState("");
 
-  // Modal Dialog state (Add / Edit)
+  // Add / Edit dialog: `editing` is the row being edited, null for a new code.
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingPromo, setEditingPromo] = useState<PromoCode | null>(null);
-  // A college code's discount, audience and cap are changed on the college screen only.
-  const collegeLocked = Boolean(editingPromo?.collegeId);
-  const [saving, setSaving] = useState(false);
-  const [errorMsg, setErrorMsg] = useState("");
-  /** The dialog field (its id) the error is about, so it is marked invalid and focused. */
-  const [errorField, setErrorField] = useState<string | null>(null);
-
-  // Form state
-  const [code, setCode] = useState("");
-  const [description, setDescription] = useState("");
-  const [discountType, setDiscountType] = useState<"percentage" | "fixed">("percentage");
-  const [discountValue, setDiscountValue] = useState<number | string>(10);
-  const [maxUsages, setMaxUsages] = useState<number | string>("");
-  const [minOrderAmountRupees, setMinOrderAmountRupees] = useState<number | string>("");
-  const [validFrom, setValidFrom] = useState("");
-  const [validUntil, setValidUntil] = useState("");
-  const [isActive, setIsActive] = useState(true);
-  const [reusable, setReusable] = useState(false);
-  const [appliesTo, setAppliesTo] = useState<PromoAppliesTo>("intern");
+  const [editing, setEditing] = useState<PromoCode | null>(null);
+  const openCreateModal = () => { setEditing(null); setModalOpen(true); };
+  const openEditModal = (promo: PromoCode) => { setEditing(promo); setModalOpen(true); };
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -141,24 +119,6 @@ export function PromoCodesManager({
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   // A refused toggle / delete, shown on the card it belongs to.
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
-
-  function openCreateModal() {
-    setEditingPromo(null);
-    setCode("");
-    setDescription("");
-    setDiscountType("percentage");
-    setDiscountValue(10);
-    setMaxUsages("");
-    setMinOrderAmountRupees("");
-    setValidFrom("");
-    setValidUntil("");
-    setIsActive(true);
-    setReusable(false);
-    setAppliesTo("intern");
-    setErrorMsg("");
-    setErrorField(null);
-    setModalOpen(true);
-  }
 
   async function openRedemptions(promo: PromoCode) {
     setRedeemFor(promo);
@@ -171,161 +131,6 @@ export function PromoCodesManager({
       setRedeemView(data);
     } catch (err: unknown) {
       setRedeemError(err instanceof Error ? err.message : "Could not load the redemptions.");
-    }
-  }
-
-  function openEditModal(promo: PromoCode) {
-    setEditingPromo(promo);
-    setCode(promo.code);
-    setDescription(promo.description || "");
-    setDiscountType(promo.discountType === "fixed" ? "fixed" : "percentage");
-    setDiscountValue(promo.discountType === "fixed" ? promo.discountValue / 100 : promo.discountValue);
-    setMaxUsages(promo.maxUsages ?? "");
-    setMinOrderAmountRupees(promo.minOrderAmountMinor ? promo.minOrderAmountMinor / 100 : "");
-    // The date fields are IST, whatever zone the admin's browser is in.
-    setValidFrom(isoToIstInput(promo.validFrom));
-    setValidUntil(isoToIstInput(promo.validUntil));
-    setIsActive(promo.isActive);
-    setReusable(promo.reusable);
-    setAppliesTo(promo.appliesTo === "intern" || promo.appliesTo === "employer" || promo.appliesTo === "subscription" ? promo.appliesTo : "both");
-    setErrorMsg("");
-    setErrorField(null);
-    setModalOpen(true);
-  }
-
-  function invalid(message: string, field: string) {
-    setErrorMsg(message);
-    setErrorField(field);
-    document.getElementById(field)?.focus();
-  }
-
-  /** aria-invalid and the link to the dialog's error text, for the field the error is about. */
-  const bad = (id: string) => (errorField === id ? ({ "aria-invalid": true, "aria-describedby": "promo-error" } as const) : {});
-
-  async function handleSavePromo(e: React.FormEvent) {
-    e.preventDefault();
-    setErrorMsg("");
-    setErrorField(null);
-
-    const trimmedCode = code.trim().toUpperCase();
-    if (!trimmedCode) {
-      invalid("Promo code is required.", "promo-code");
-      return;
-    }
-    const valNum = Number(discountValue);
-    // Fixed amounts are typed in rupees and stored in paise.
-    const stored = discountType === "fixed" ? Math.round(valNum * 100) : valNum;
-    if (isNaN(valNum) || valNum <= 0) {
-      invalid("Please provide a valid discount value greater than 0.", "promo-value");
-      return;
-    }
-    if (discountType === "percentage" && valNum > 100) {
-      invalid("Percentage discount cannot exceed 100%.", "promo-value");
-      return;
-    }
-    // A 100% code for anyone but interns is a full-waiver code (the one code that may make a payment free): hand it to that dialog.
-    if (!editingPromo && fullDiscountUsesWaiver({ discountType, discountValue: valNum, appliesTo })) {
-      if (!canMintWaiver) {
-        invalid("A 100% code for this audience is a full-waiver code. Ask someone with finance access to create it.", "promo-value");
-        return;
-      }
-      setModalOpen(false);
-      setWaiverSeed((s) => ({ key: s.key + 1, audience: appliesTo }));
-      setWaiverOpen(true);
-      return;
-    }
-    if (discountType === "percentage" && valNum === 100 && appliesTo !== "intern") {
-      invalid(
-        appliesTo === "subscription"
-          ? "A subscription code can't be 100%. To give a subscription away, create a full-waiver code for the subscription."
-          : "Only an intern code can be 100%. Company codes can't cover the whole stipend.",
-        "promo-value",
-      );
-      return;
-    }
-    if (validFrom && validUntil && (istInputToIso(validUntil) ?? "") < (istInputToIso(validFrom) ?? "")) {
-      invalid("The end date must be on or after the start date.", "promo-until");
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const payload: Record<string, unknown> = {
-        code: trimmedCode,
-        // null clears a field that was set before.
-        description: description.trim() || null,
-        discountType,
-        discountValue: stored,
-        maxUsages: maxUsages !== "" ? Number(maxUsages) : null,
-        minOrderAmountMinor:
-          minOrderAmountRupees !== "" ? Math.round(Number(minOrderAmountRupees) * 100) : null,
-        validFrom: istInputToIso(validFrom),
-        validUntil: istInputToIso(validUntil),
-        isActive,
-        reusable,
-        appliesTo,
-      };
-
-      if (editingPromo) {
-        // Update
-        const res = await csrfFetch(`/api/admin/promo-codes/${editingPromo.id}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || "Failed to update promo code.");
-        }
-
-        setPromos((prev) =>
-          prev.map((p) =>
-            p.id === editingPromo.id
-              ? {
-                  ...p,
-                  code: trimmedCode,
-                  description: description.trim() || null,
-                  discountType,
-                  discountValue: stored,
-                  maxUsages: maxUsages !== "" ? Number(maxUsages) : null,
-                  minOrderAmountMinor:
-                    minOrderAmountRupees !== "" ? Math.round(Number(minOrderAmountRupees) * 100) : null,
-                  validFrom: istInputToIso(validFrom) ? new Date(istInputToIso(validFrom)!) : null,
-                  validUntil: istInputToIso(validUntil) ? new Date(istInputToIso(validUntil)!) : null,
-                  isActive,
-                  reusable,
-                  appliesTo,
-                  updatedAt: new Date(),
-                }
-              : p
-          )
-        );
-      } else {
-        // Create
-        const res = await csrfFetch("/api/admin/promo-codes", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          throw new Error(errData.error || "Failed to create promo code.");
-        }
-
-        const data = await res.json();
-        if (data.promo) {
-          setPromos((prev) => [data.promo, ...prev]);
-        }
-      }
-
-      setModalOpen(false);
-      router.refresh();
-    } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "An error occurred.");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -395,10 +200,6 @@ export function PromoCodesManager({
     setCopiedCode(promo.code);
     setTimeout(() => setCopiedCode(null), 2000);
   }
-
-  // Warn before saving: a code that ends in the past is refused by the server too. An unchanged date on an edit is allowed.
-  const untilIso = istInputToIso(validUntil);
-  const pastUntil = untilIso ? promoExpiryProblem(new Date(untilIso), editingPromo?.validUntil ? new Date(editingPromo.validUntil) : null) : null;
 
   // Filtered rows
   const filteredAll = promos.filter((promo) => {
@@ -756,230 +557,19 @@ export function PromoCodesManager({
         }}
       />
 
-      {/* Add / Edit Dialog */}
-      <Dialog open={modalOpen} onOpenChange={setModalOpen}>
-        <DialogContent className="apple-admin max-w-md sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg font-semibold tracking-[-0.02em]">
-              <Tag className="size-5 text-brand-600" />
-              {editingPromo ? "Edit code" : "New code"}
-            </DialogTitle>
-            <DialogDescription className="text-sm">
-              {editingPromo
-                ? "Update terms, limits or discount."
-                : "A voucher employers or interns apply at checkout."}
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSavePromo} className="space-y-4 pt-2">
-            {collegeLocked && (
-              <p className="rounded-apple-sm bg-ink-50 px-3 py-2 text-sm text-ink-700" role="note">
-                {COLLEGE_CODE_LOCKED}
-              </p>
-            )}
-            {errorMsg && (
-              <div id="promo-error" role="alert" className="rounded-apple-sm bg-danger-soft p-3 text-sm font-medium text-danger">
-                {errorMsg}
-              </div>
-            )}
-
-            <div>
-              <label htmlFor="promo-code" className="block text-sm font-semibold text-ink-800">
-                Code
-              </label>
-              <input
-                id="promo-code"
-                {...bad("promo-code")}
-                type="text"
-                required
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                placeholder="WELCOME20"
-                className={`${inputClass} uppercase tracking-[0.08em]`}
-              />
-            </div>
-
-            <div>
-              <label htmlFor="promo-desc" className="block text-sm font-semibold text-ink-800">
-                Description <span className="font-normal text-ink-600">(optional)</span>
-              </label>
-              <input
-                id="promo-desc"
-                type="text"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Early adopter discount"
-                className={inputClass}
-              />
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="promo-type" className="block text-sm font-semibold text-ink-800">
-                  Type
-                </label>
-                <select
-                  id="promo-type"
-                  value={discountType}
-                  disabled={collegeLocked}
-                  onChange={(e) => setDiscountType(e.target.value as "percentage" | "fixed")}
-                  className={inputClass}
-                >
-                  <option value="percentage">Percentage</option>
-                  <option value="fixed">Fixed ₹</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="promo-value" className="block text-sm font-semibold text-ink-800">
-                  {discountType === "percentage" ? "Percent" : "Rupees"}
-                </label>
-                <input
-                  id="promo-value"
-                {...bad("promo-value")}
-                  type="number"
-                  min="1"
-                  max={discountType === "percentage" ? "100" : undefined}
-                  required
-                  value={discountValue}
-                  disabled={collegeLocked}
-                  onChange={(e) => setDiscountValue(e.target.value)}
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-            </div>
-            {!editingPromo && fullDiscountUsesWaiver({ discountType, discountValue: Number(discountValue), appliesTo }) ? (
-              <p className="text-xs text-ink-600">100% for this audience is a full-waiver code: the whole payment is free, no card. Next step sets its uses and expiry.</p>
-            ) : null}
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="promo-max" className="block text-sm font-semibold text-ink-800">
-                  Max uses <span className="font-normal text-ink-600">(blank ∞)</span>
-                </label>
-                <input
-                  id="promo-max"
-                  type="number"
-                  min="1"
-                  value={maxUsages}
-                  disabled={collegeLocked}
-                  onChange={(e) => setMaxUsages(e.target.value)}
-                  placeholder="50"
-                  aria-describedby="promo-max-help"
-                  className={`${inputClass} tabular-nums`}
-                />
-                <p id="promo-max-help" className="mt-1 text-xs text-ink-600">{reusable ? "An account can use this code again. This is the total across all uses." : "Each account can use a code once. This is the total across all accounts."}</p>
-              </div>
-              <div>
-                <label htmlFor="promo-min" className="block text-sm font-semibold text-ink-800">
-                  Min order ₹ <span className="font-normal text-ink-600">(optional)</span>
-                </label>
-                <input
-                  id="promo-min"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={minOrderAmountRupees}
-                  onChange={(e) => setMinOrderAmountRupees(e.target.value)}
-                  placeholder="2499"
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="promo-from" className="block text-sm font-semibold text-ink-800">
-                  From, IST <span className="font-normal text-ink-600">(optional)</span>
-                </label>
-                <input
-                  id="promo-from"
-                  type="datetime-local"
-                  value={validFrom}
-                  onChange={(e) => setValidFrom(e.target.value)}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label htmlFor="promo-until" className="block text-sm font-semibold text-ink-800">
-                  Until, IST <span className="font-normal text-ink-600">(optional)</span>
-                </label>
-                <input
-                  id="promo-until"
-                {...bad("promo-until")}
-                  type="datetime-local"
-                  value={validUntil}
-                  onChange={(e) => setValidUntil(e.target.value)}
-                  aria-describedby="promo-until-help"
-                  className={inputClass}
-                />
-                <p id="promo-until-help" className="mt-1 text-xs text-ink-600">Ends at this time, IST.</p>
-                {pastUntil ? <p role="alert" className="mt-1 text-xs font-semibold text-danger">{pastUntil}</p> : null}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between rounded-apple-sm bg-ink-50 px-3 py-2">
-              <span className="text-sm font-medium text-ink-800">
-                Active{isActive ? "" : " · disabled"}
-              </span>
-              <Switch
-                checked={isActive}
-                onCheckedChange={setIsActive}
-                aria-label="Active status"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="promo-applies" className="block text-sm font-semibold text-ink-800">
-                Who can use it
-              </label>
-              <select
-                id="promo-applies"
-                value={appliesTo}
-                disabled={collegeLocked}
-                onChange={(e) => setAppliesTo(e.target.value as PromoAppliesTo)}
-                aria-describedby="promo-applies-help"
-                className={inputClass}
-              >
-                <option value="both">Interns and companies</option>
-                <option value="intern">Interns only (activation fee)</option>
-                <option value="employer">Companies only (hiring checkout)</option>
-                <option value="subscription">Employer subscription (Findtern Pro)</option>
-              </select>
-              <p id="promo-applies-help" className="mt-1 text-xs text-ink-600">
-                {appliesTo === "subscription"
-                  ? "Takes money off the Findtern Pro subscription only. It does not work on hires or intern activation, and hiring codes do not work on the subscription."
-                  : "Hiring and activation codes never apply to the Findtern Pro subscription. Choose Employer subscription for a code that does."}
-              </p>
-            </div>
-
-<div className="flex items-center justify-between gap-3 rounded-apple-sm bg-ink-50 px-3 py-2">
-              <span>
-                <span id="promo-reusable-label" className="block text-sm font-medium text-ink-800">Same account can use it again</span>
-                <span className="block text-xs text-ink-600">For testing. Max uses still caps the total.</span>
-              </span>
-              <Switch checked={reusable} onCheckedChange={setReusable} disabled={collegeLocked} aria-labelledby="promo-reusable-label" />
-            </div>
-
-            <DialogFooter className="sticky bottom-0 -mb-6 bg-background pt-2 pb-6">
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className={buttonClass({ variant: "ghost", size: "md" })}
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className={buttonClass({ variant: "primary", size: "md" })}
-              >
-                {saving && <Loader2 className="size-4 animate-spin" />}
-                {editingPromo ? "Save changes" : "Create code"}
-              </button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <PromoFormDialog
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        editing={editing}
+        canMintWaiver={canMintWaiver}
+        onWaiver={(audience) => {
+          setWaiverSeed((w) => ({ key: w.key + 1, audience }));
+          setWaiverOpen(true);
+        }}
+        onSaved={(saved) =>
+          setPromos((prev) => (saved.mode === "create" ? [saved.promo, ...prev] : prev.map((p) => (p.id === saved.id ? { ...p, ...saved.patch } : p))))
+        }
+      />
 
       {confirmDialog}
     </div>
