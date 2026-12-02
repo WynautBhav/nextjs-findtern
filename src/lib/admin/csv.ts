@@ -18,6 +18,8 @@
 
 const NEEDS_QUOTING = /[",\r\n]/;
 const FORMULA_START = /^[=+\-@\t\r]/;
+// A plain negative number ("-7000.00", a net below zero) cannot run anything; prefixing it would turn it into text.
+const PLAIN_NEGATIVE = /^-\d+(\.\d+)?$/;
 
 /** Escapes one cell value for CSV. */
 export function csvCell(value: unknown): string {
@@ -31,7 +33,7 @@ export function csvCell(value: unknown): string {
         : JSON.stringify(value);
 
   if (text === "") return "";
-  if (FORMULA_START.test(text)) text = `'${text}`;
+  if (FORMULA_START.test(text) && !PLAIN_NEGATIVE.test(text)) text = `'${text}`;
   if (NEEDS_QUOTING.test(text)) text = `"${text.replace(/"/g, '""')}"`;
 
   return text;

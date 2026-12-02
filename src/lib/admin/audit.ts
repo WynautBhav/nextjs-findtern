@@ -24,6 +24,7 @@ export const AUDIT_ACTIONS = {
   "export.payments": "Exported employer payments (orders and invoices)",
   "export.finance_documents": "Exported the Invoices & billing documents list",
   "export.intern_guarantee": "Exported the guaranteed internship refunds list",
+  "export.intern_billing": "Exported the Intern invoices list or the Intern money report",
   "export.hired": "Exported hired candidates",
   "export.report": "Exported the Reports workbook",
   "payout.resend_email": "Resent a payout email",

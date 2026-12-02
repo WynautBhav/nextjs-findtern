@@ -194,7 +194,20 @@ function niceStep(raw: number) {
  * Which way the money flowed each month: money in as columns above one zero line, money out below it, on one scale
  * (₹, dollars at ₹100 = $1). Hover a month for its in, out and net; the same figures are in a table for screen readers.
  */
-export function FlowChart({ monthly, className }: { monthly: FinanceOverview["monthly"]; className?: string }) {
+export function FlowChart({
+  monthly,
+  className,
+  title = "Money in and out",
+  description,
+  labels = { in: "In", out: "Out" },
+}: {
+  monthly: FinanceOverview["monthly"];
+  className?: string;
+  /** Intern Reports reuses the chart for its own range (any number of months) and its own words. */
+  title?: string;
+  description?: string;
+  labels?: { in: string; out: string };
+}) {
   const maxIn = Math.max(0, ...monthly.map((m) => m.inMinor));
   const maxOut = Math.max(0, ...monthly.map((m) => m.outMinor));
   const step = niceStep(Math.max(maxIn, maxOut, 100_000) / 2);
@@ -207,21 +220,23 @@ export function FlowChart({ monthly, className }: { monthly: FinanceOverview["mo
   const net = totalIn - totalOut;
   const ticks = Array.from({ length: rows + 1 }, (_, k) => (up - k) * step);
   const lastKey = monthly[monthly.length - 1]?.month;
+  // A range longer than a year repeats month names: the tooltip and the table say which year.
+  const nameOf = (month: string) => (monthly.length > 12 ? `${istMonthLabel(month)} ${month.slice(0, 4)}` : istMonthLabel(month));
 
   return (
     <Panel className={className}>
       <PanelHeader
-        title="Money in and out"
-        description={`Past year · ${net < 0 ? "−" : "+"}${rupees(Math.abs(net))} after money out`}
+        title={title}
+        description={description ?? `Past year · ${net < 0 ? "−" : "+"}${rupees(Math.abs(net))} after money out`}
         action={
           <span className="flex items-center gap-4 text-xs text-text-subtle">
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden className="size-2.5 rounded-[3px] bg-[color:var(--admin-tile)]" />
-              In <span className="nums tabular-nums text-foreground">{rupees(totalIn)}</span>
+              {labels.in} <span className="nums tabular-nums text-foreground">{rupees(totalIn)}</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden className="size-2.5 rounded-[3px] bg-ink-400" />
-              Out <span className="nums tabular-nums text-foreground">{rupees(totalOut)}</span>
+              {labels.out} <span className="nums tabular-nums text-foreground">{rupees(totalOut)}</span>
             </span>
           </span>
         }
@@ -237,9 +252,9 @@ export function FlowChart({ monthly, className }: { monthly: FinanceOverview["mo
               </div>
             ))}
           </div>
-          <ol aria-hidden className="absolute top-0 right-0 bottom-6 left-[3.25rem] grid grid-cols-12 gap-1 sm:gap-2">
+          <ol aria-hidden className="absolute top-0 right-0 bottom-6 left-[3.25rem] grid gap-1 sm:gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(1, monthly.length)}, minmax(0, 1fr))` }}>
             {monthly.map((m, idx) => {
-              const label = istMonthLabel(m.month);
+              const label = nameOf(m.month);
               const flat = !m.inMinor && !m.outMinor;
               return (
                 <li key={m.month} className="group/col relative h-full">
@@ -256,8 +271,8 @@ export function FlowChart({ monthly, className }: { monthly: FinanceOverview["mo
                   {flat ? null : (
                     <span className={cn("pointer-events-none absolute top-2 z-10 hidden w-max rounded-lg bg-[color:var(--admin-pop)] px-2.5 py-1.5 text-xs text-[color:var(--admin-pop-ink)] shadow-lg group-hover/col:block", idx < 2 ? "left-0" : idx > monthly.length - 3 ? "right-0" : "left-1/2 -translate-x-1/2")}>
                       <span className="block font-medium">{label}</span>
-                      <span className="nums block tabular-nums">In {rupees(m.inMinor)}</span>
-                      <span className="nums block tabular-nums">Out {rupees(m.outMinor)}</span>
+                      <span className="nums block tabular-nums">{labels.in} {rupees(m.inMinor)}</span>
+                      <span className="nums block tabular-nums">{labels.out} {rupees(m.outMinor)}</span>
                     </span>
                   )}
                 </li>
@@ -270,14 +285,14 @@ export function FlowChart({ monthly, className }: { monthly: FinanceOverview["mo
           <thead>
             <tr>
               <th scope="col">Month</th>
-              <th scope="col">In</th>
-              <th scope="col">Out</th>
+              <th scope="col">{labels.in}</th>
+              <th scope="col">{labels.out}</th>
             </tr>
           </thead>
           <tbody>
             {monthly.map((m) => (
               <tr key={m.month}>
-                <th scope="row">{istMonthLabel(m.month)}</th>
+                <th scope="row">{nameOf(m.month)}</th>
                 <td>{rupees(m.inMinor)}</td>
                 <td>{rupees(m.outMinor)}</td>
               </tr>
