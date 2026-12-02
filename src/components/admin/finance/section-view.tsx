@@ -33,7 +33,7 @@ export function pillRow(key: FilterKey | "status", label: string, counts: Record
 }
 
 /** The summary strip: one container split by hairlines into equal cells, label above figure. */
-function StatStrip({ stats }: { stats: Stat[] }) {
+export function StatStrip({ stats }: { stats: Stat[] }) {
   return (
     <dl className={cn("grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-admin-card)] bg-[color:var(--admin-rule)] shadow-[var(--admin-shadow)]", stats.length >= 3 ? "lg:grid-cols-4" : "sm:grid-cols-2", stats.length === 3 && "lg:grid-cols-3")}>
       {stats.map((s, i) => (
