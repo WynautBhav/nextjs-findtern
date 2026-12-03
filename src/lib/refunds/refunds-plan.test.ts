@@ -11,7 +11,7 @@ const base: ScanRow = {
   interviewStatus: "pending", failedAttempts: 0, hasLiveRefund: false,
 };
 
-test("scan: eligible, waiver and after-entitlement excluded, consumed -> review", () => {
+test("scan: eligible either order, waiver excluded, consumed -> review", () => {
   const plan = planScan([
     base,
     { ...base, paymentRowId: "w", gateway: "college_drive", amountMinor: 0 },
@@ -20,8 +20,8 @@ test("scan: eligible, waiver and after-entitlement excluded, consumed -> review"
     { ...base, paymentRowId: "done", hasLiveRefund: true },
     { ...base, paymentRowId: "retry", failedAttempts: 1 },
   ], "admin", now);
-  assert.deepEqual(plan.map((p) => [p.row.internPaymentId, p.status]), [["p1", "eligible"], ["used", "review"], ["retry", "eligible"]]);
-  assert.equal(plan[2].row.idempotencyKey, "refund:retry:2");
+  assert.deepEqual(plan.map((p) => [p.row.internPaymentId, p.status]), [["p1", "eligible"], ["late", "eligible"], ["used", "review"], ["retry", "eligible"]]);
+  assert.equal(plan[3].row.idempotencyKey, "refund:retry:2");
 });
 
 test("scan: two entitlements, one consumed -> single review row", () => {

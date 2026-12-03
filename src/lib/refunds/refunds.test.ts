@@ -18,7 +18,7 @@ test("eligibility matrix", () => {
   assert.equal(el({ status: "created" }).eligible, false);
   assert.equal(el({ gateway: "paypal" }).eligible, false);
   assert.equal(el({ amountMinor: 0 }).eligible, false);
-  assert.equal(el({ paidAt: new Date("2026-12-01") }).eligible, false);
+  assert.equal(el({ paidAt: new Date("2026-12-01") }).eligible, true); // paid after the college code: still a double payment (owner, 3 Dec 2026)
   assert.equal(el({ paidAt: new Date("2025-01-01") }).eligible, false);
   assert.equal(el({}, [{ internPaymentId: "p1", status: "refunded" }]).eligible, false);
   assert.equal(el({}, [{ internPaymentId: "p1", status: "failed" }]).eligible, true);

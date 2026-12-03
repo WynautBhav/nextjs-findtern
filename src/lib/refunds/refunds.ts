@@ -23,7 +23,7 @@ export interface RefundLike {
   status: string;
   gatewayRefundId?: string | null;
   idempotencyKey: string;
-  /** Why the refund exists (drive_entitlement_after_payment, interview_consumed); for the audit row. */
+  /** Why the refund exists (drive_entitlement_after_payment, payment_after_drive_seat, interview_consumed); for the audit row. */
   reason?: string | null;
 }
 
@@ -42,7 +42,7 @@ export function eligibility(input: {
   if (payment.status !== "paid") return { eligible: false, reason: "not_paid" };
   if (!(payment.amountMinor > 0)) return { eligible: false, reason: "no_amount" };
   if (!payment.paymentId || !payment.paidAt) return { eligible: false, reason: "no_gateway_payment" };
-  if (payment.paidAt.getTime() > entitlement.redeemedAt.getTime()) return { eligible: false, reason: "paid_after_redemption" };
+  // Either order is a double payment (owner, 3 Dec 2026): a card payment that lands after the college code is refunded too.
   if (existingRefunds.some((r) => r.internPaymentId === payment.id && r.status !== "failed")) {
     return { eligible: false, reason: "refund_exists" };
   }

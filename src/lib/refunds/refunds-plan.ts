@@ -37,7 +37,7 @@ export function planScan(rows: ScanRow[], actor: string, now = new Date()): Plan
     byPayment.set(r.paymentRowId, {
       row: buildRefundRow({ id: r.paymentRowId, amountMinor: r.amountMinor }, actor, r.failedAttempts + 1),
       status: consumed ? "review" : "eligible",
-      reason: consumed ? "interview_consumed" : "drive_entitlement_after_payment",
+      reason: consumed ? "interview_consumed" : r.paidAt && r.paidAt.getTime() > r.redeemedAt.getTime() ? "payment_after_drive_seat" : "drive_entitlement_after_payment",
     });
   }
   return [...byPayment.values()];

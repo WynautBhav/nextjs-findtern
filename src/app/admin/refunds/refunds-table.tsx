@@ -72,6 +72,7 @@ export function RefundsTable(props: { rows: RefundListRow[]; total: number; page
             <select id="refund-reason" className={FILTER_SELECT} value={props.reason} onChange={(e) => go({ ...filters, reason: e.target.value })}>
               <option value="">All reasons</option>
               <option value="drive_entitlement_after_payment">Drive seat after payment</option>
+              <option value="payment_after_drive_seat">Payment after drive seat</option>
               <option value="interview_consumed">Interview already used</option>
               <option value="guarantee_window">Guarantee window closed</option>
             </select>

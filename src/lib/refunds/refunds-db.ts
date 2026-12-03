@@ -60,7 +60,7 @@ export async function scanAndCreate(actor: string): Promise<{ created: number; r
             (SELECT count(*)::int FROM payment_refunds r WHERE r.intern_payment_id=p.id AND r.status='failed') AS failed_attempts,
             EXISTS (SELECT 1 FROM payment_refunds r WHERE r.intern_payment_id=p.id AND r.status<>'failed') AS has_live_refund
        FROM intern_payments p JOIN drive_entitlements e ON e.intern_id=p.intern_id
-      WHERE p.gateway='razorpay' AND p.status='paid' AND p.amount_minor>0 AND p.paid_at <= e.redeemed_at
+      WHERE p.gateway='razorpay' AND p.status='paid' AND p.amount_minor>0
       LIMIT 5000`,
   );
   const rows: ScanRow[] = found.rows.map((r) => ({

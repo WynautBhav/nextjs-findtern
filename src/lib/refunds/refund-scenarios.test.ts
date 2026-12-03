@@ -53,10 +53,11 @@ test("A: paid by a college code (waiver row, amount 0) or a full-waiver promo is
   assert.deepEqual(elig(dayN(10), { amountMinor: 0 }), { eligible: false, reason: "no_amount" });
 });
 
-test("A: unpaid, no gateway id, already refunded, or paid after the entitlement: excluded", () => {
+test("A: unpaid, no gateway id or already refunded: excluded", () => {
   assert.deepEqual(elig(dayN(1), { status: "created" }), { eligible: false, reason: "not_paid" });
   assert.deepEqual(elig(dayN(1), { paymentId: null }), { eligible: false, reason: "no_gateway_payment" });
-  assert.deepEqual(elig(dayN(1), { paidAt: new Date(redeemedAt.getTime() + 1) }), { eligible: false, reason: "paid_after_redemption" });
+  // Owner decision 3 Dec 2026: a card payment that lands after the college code (the race) is a double payment too, so it is refunded.
+  assert.equal(elig(dayN(1), { paidAt: new Date(redeemedAt.getTime() + 1) }).eligible, true);
   const again = eligibility({ payment: payment(), entitlement: { redeemedAt }, existingRefunds: [{ internPaymentId: "p1", status: "refunded" }], now: dayN(1) });
   assert.deepEqual(again, { eligible: false, reason: "refund_exists" });
   const retryAfterFail = eligibility({ payment: payment(), entitlement: { redeemedAt }, existingRefunds: [{ internPaymentId: "p1", status: "failed" }], now: dayN(1) });
@@ -78,6 +79,12 @@ test("A: planner: AI interview taken (consumed) -> review, not eligible; untouch
     ["p1", "eligible", "drive_entitlement_after_payment", FEE_INR],
     ["p2", "review", "interview_consumed", FEE_INR],
   ]);
+});
+
+test("A: planner: a card payment that landed after the college code is refunded too, labelled as such", () => {
+  const late = new Date(redeemedAt.getTime() + 20 * 60_000);
+  const plan = planScan([scan({ paidAt: late })], "admin", dayN(30));
+  assert.deepEqual(plan.map((p) => [p.status, p.reason, p.row.amountMinor]), [["eligible", "payment_after_drive_seat", FEE_INR]]);
 });
 
 test("A: planner has no input for proposals, offers, interviews or profile verification: they cannot change the outcome", () => {

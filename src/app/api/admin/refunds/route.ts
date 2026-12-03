@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   }
 }
 
-/** Scan: creates refund rows for students whose paid fee preceded a drive entitlement. Idempotent. */
+/** Scan: creates refund rows for students who paid the fee by card and were also covered by a drive code, in either order. Idempotent. */
 export async function POST(req: Request) {
   const guard = await requireMutation({ req, roles: ["admin"] });
   if (!guard.ok) return guard.response;
