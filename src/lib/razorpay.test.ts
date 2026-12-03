@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { buildRefundRequest, createOrder, fetchGatewayPaid, fetchGatewayRefund, listGatewayPaymentRefunds, razorpayApiBase, razorpayConfigured, refundReceipt } from "./razorpay.ts";
+import { buildRefundRequest, createOrder, createRefund, fetchGatewayPaid, fetchGatewayRefund, listGatewayPaymentRefunds, razorpayApiBase, razorpayConfigured, refundReceipt } from "./razorpay.ts";
 
 const realFetch = globalThis.fetch;
 const env = { id: process.env.RAZORPAY_KEY_ID, secret: process.env.RAZORPAY_KEY_SECRET };
@@ -107,4 +107,28 @@ test("fetchGatewayPaid: Razorpay unreachable, unknown payment or no keys reads n
   assert.equal(await fetchGatewayPaid("order_X", "../evil"), null);
   delete process.env.RAZORPAY_KEY_ID;
   assert.equal(await fetchGatewayPaid("order_X", "pay_A1"), null);
+});
+
+test("orders and refunds go where reads go: the loopback stub outside production, Razorpay otherwise", async () => {
+  process.env.RAZORPAY_KEY_ID = "rzp_test_key";
+  process.env.RAZORPAY_KEY_SECRET = "secret";
+  const saved = { base: process.env.RAZORPAY_API_BASE, vercel: process.env.VERCEL_ENV };
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string | URL | Request) => {
+    urls.push(String(url));
+    return new Response(JSON.stringify({ id: "x_1", amount: 100, currency: "INR", status: "processed" }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    process.env.RAZORPAY_API_BASE = "http://127.0.0.1:4346";
+    delete process.env.VERCEL_ENV;
+    await createOrder({ amountMinor: 100, currency: "INR", receipt: "r1" });
+    await createRefund({ paymentId: "pay_1", amountMinor: 100, idempotencyKey: "stub-k1" });
+    process.env.VERCEL_ENV = "production"; // a mis-set base on the live site is ignored
+    await createOrder({ amountMinor: 100, currency: "INR", receipt: "r2" });
+    await createRefund({ paymentId: "pay_2", amountMinor: 100, idempotencyKey: "stub-k2" });
+  } finally {
+    if (saved.base === undefined) delete process.env.RAZORPAY_API_BASE; else process.env.RAZORPAY_API_BASE = saved.base;
+    if (saved.vercel === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = saved.vercel;
+  }
+  assert.deepEqual(urls.map((u) => new URL(u).origin), ["http://127.0.0.1:4346", "http://127.0.0.1:4346", "https://api.razorpay.com", "https://api.razorpay.com"]);
 });

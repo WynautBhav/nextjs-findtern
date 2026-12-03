@@ -25,7 +25,7 @@ export async function createOrder(input: {
   const notes = Object.fromEntries(
     Object.entries(input.notes ?? {}).map(([k, v]) => [k, (typeof v === "string" ? v : JSON.stringify(v)).slice(0, 256)]),
   );
-  const res = await fetch("https://api.razorpay.com/v1/orders", {
+  const res = await fetch(`${razorpayApiBase()}/v1/orders`, {
     method: "POST",
     headers: {
       Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
@@ -134,7 +134,7 @@ export function createRefund(input: { paymentId: string; amountMinor: number; id
   const run = (async () => {
     const { keyId, keySecret } = keys();
     const req = buildRefundRequest(input);
-    const res = await fetch(`https://api.razorpay.com${req.path}`, {
+    const res = await fetch(`${razorpayApiBase()}${req.path}`, {
       method: "POST",
       headers: {
         Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`,
@@ -154,8 +154,9 @@ export function createRefund(input: { paymentId: string; amountMinor: number; id
 }
 
 /**
- * Where reads go. api.razorpay.com, unless RAZORPAY_API_BASE names a loopback host and this is not production
- * (the e2e stub). A mis-set variable on the live site is ignored, so a read can never be pointed elsewhere.
+ * Where every Razorpay call goes (orders, refunds, reads). api.razorpay.com, unless RAZORPAY_API_BASE names a loopback
+ * host and this is not production (the local e2e/simulation stub). A mis-set variable on the live site is ignored, so a
+ * call can never be pointed elsewhere there.
  */
 export function razorpayApiBase(env: Record<string, string | undefined> = process.env): string {
   const raw = (env.RAZORPAY_API_BASE ?? "").trim();

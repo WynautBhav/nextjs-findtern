@@ -23,11 +23,13 @@ const tokenFile = `${homedir()}/.supabase/access-token`;
 const TOKEN = (process.env.SUPABASE_ACCESS_TOKEN ?? (existsSync(tokenFile) ? readFileSync(tokenFile, "utf8") : "")).trim();
 if (!TOKEN) throw new Error("No Supabase token: run `npx supabase login` first");
 
-async function sql(query) {
+async function sql(query, attempt = 0) {
   const res = await fetch(`https://api.supabase.com/v1/projects/${REF}/database/query`, {
     method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, body: JSON.stringify({ query }),
   });
   const text = await res.text();
+  // The Management API throttles bursts: wait and try again (up to ~2 minutes).
+  if ((res.status === 429 || res.status >= 502) && attempt < 8) { await new Promise((r) => setTimeout(r, 2000 * 2 ** Math.min(attempt, 5))); return sql(query, attempt + 1); }
   if (!res.ok) { const e = new Error(`HTTP ${res.status}: ${text.slice(0, 1500)}`); e.body = text; throw e; }
   return JSON.parse(text);
 }
@@ -56,12 +58,22 @@ let bytes = 0;
 for (const t of [...tables, "admins", "colleges"]) {
   const [{ n }] = await sq(`SELECT count(*)::int n FROM "${t}"`);
   counts[t] = n;
-  let seq = 0;
-  for (let off = 0; off < n; off += 300) {
-    const [{ j }] = await sq(`SELECT json_agg(t)::text j FROM (SELECT * FROM "${t}" ORDER BY 1 OFFSET ${off} LIMIT 300) t`);
+  // Chunks of about 1.5 MB of JSON: few requests, each well under the API's body limit.
+  let seq = 0, batch = [], size = 0;
+  const flush = async () => {
+    if (!batch.length) return;
+    const j = `[${batch.join(",")}]`;
     bytes += j.length;
     await sql(`INSERT INTO reseed_stage.chunks (tbl, seq, rows) VALUES (${lit(t)}, ${seq++}, ${lit(j)}::jsonb)`);
+    batch = []; size = 0;
+  };
+  for (let off = 0; off < n; off += 2000) {
+    for (const { r } of await sq(`SELECT row_to_json(t)::text r FROM (SELECT * FROM "${t}" ORDER BY 1 OFFSET ${off} LIMIT 2000) t`)) {
+      batch.push(r); size += r.length;
+      if (size > 1_500_000) await flush();
+    }
   }
+  await flush();
 }
 await sql(`INSERT INTO reseed_stage.expect (tbl, n) VALUES ${tables.map((t) => `(${lit(t)}, ${counts[t]})`).join(", ")}`);
 console.log(`[push] uploaded ${(bytes / 1e6).toFixed(1)} MB in chunks; ${Object.values(counts).reduce((a, b) => a + b, 0)} rows`);

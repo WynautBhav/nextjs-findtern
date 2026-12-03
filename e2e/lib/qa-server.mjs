@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import { ARTIFACTS, ROOT, testDatabaseUrl } from "./env.mjs";
 import { one } from "./db.mjs";
+import { STUB_KEY_ID, STUB_KEY_SECRET, STUB_WEBHOOK_SECRET } from "./razorpay-stub.mjs";
 
 export const QA_PORT = Number(process.env.QA_PORT || 3500);
 export const QA_ORIGIN = `http://localhost:${QA_PORT}`;
@@ -51,6 +52,8 @@ export function qaEnv() {
     UPLOAD_ROOT: join(ARTIFACTS, "qa-uploads"),
     LEGACY_UPLOAD_ROOT: join(ARTIFACTS, "qa-legacy-uploads"),
     NEXT_TELEMETRY_DISABLED: "1",
+    // QA_RAZORPAY_STUB=<origin of e2e/lib/razorpay-stub.mjs>: real checkout, verify and refunds against the loopback stub.
+    ...(process.env.QA_RAZORPAY_STUB ? { PAYMENTS_MODE: "", RAZORPAY_KEY_ID: STUB_KEY_ID, RAZORPAY_KEY_SECRET: STUB_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET: STUB_WEBHOOK_SECRET, RAZORPAY_API_BASE: process.env.QA_RAZORPAY_STUB } : {}),
   };
 }
 

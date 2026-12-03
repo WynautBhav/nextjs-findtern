@@ -6,12 +6,15 @@
  * Razorpay, and the server's key id/secret are throwaway test values.
  *
  * Razorpay API surface used (WP-R, PLAN §3.5):
+ *   POST /v1/orders                       { amount, currency, receipt, notes }
+ *   GET  /v1/payments/:paymentId
  *   POST /v1/payments/:paymentId/refund   { amount, speed, receipt, notes }
  *   GET  /v1/payments/:paymentId/refunds
  *   GET  /v1/refunds/:id
  * Control (the spec only):
  *   GET  /__stub/calls          every call seen, newest last
  *   POST /__stub/mode           { mode: "processed" | "pending" | "fail" | "timeout" }
+ *   POST /__stub/capture        { order_id }   pay an order in full, like Checkout; answers the payment
  *   POST /__stub/reset          forget calls and refunds, back to "processed"
  *   POST /__stub/settle         { id, status: "processed" | "failed" }   flip a refund like the gateway would
  *
@@ -32,6 +35,8 @@ export const STUB_WEBHOOK_SECRET = "e2e-stub-webhook-secret";
 export function startStub(port) {
   const calls = [];
   const refunds = new Map(); // id -> refund entity
+  const orders = new Map(); // id -> order entity
+  const payments = new Map(); // id -> captured payment entity
   let mode = "processed";
   let seq = 0;
   const STARTED = Date.now().toString(36);
@@ -66,8 +71,19 @@ export function startStub(port) {
     if (path === "/__stub/reset" && req.method === "POST") {
       calls.length = 0;
       refunds.clear();
+      orders.clear();
+      payments.clear();
       mode = "processed";
       return json(res, 200, { ok: true });
+    }
+    // Pay an order like Checkout would: a captured payment for the order's full amount.
+    if (path === "/__stub/capture" && req.method === "POST") {
+      const o = orders.get(body.order_id);
+      if (!o) return json(res, 404, { error: "unknown order" });
+      const id = `pay_e2e_${STARTED}${++seq}`;
+      const p = { id, entity: "payment", order_id: o.id, amount: o.amount, currency: o.currency, status: "captured", created_at: Math.floor(Date.now() / 1000) };
+      payments.set(id, p);
+      return json(res, 200, p);
     }
     if (path === "/__stub/settle" && req.method === "POST") {
       const r = refunds.get(body.id);
@@ -81,7 +97,18 @@ export function startStub(port) {
     calls.push({ method: req.method, path, body, authorised: auth === expected, at: Date.now(), mode });
     if (auth !== expected) return json(res, 401, { error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" } });
 
-    let m = /^\/v1\/payments\/([^/]+)\/refund$/.exec(path);
+    if (path === "/v1/orders" && req.method === "POST") {
+      const id = `order_e2e_${STARTED}${++seq}`;
+      const o = { id, entity: "order", amount: body.amount, currency: body.currency ?? "INR", receipt: body.receipt ?? null, notes: body.notes ?? {}, status: "created", created_at: Math.floor(Date.now() / 1000) };
+      orders.set(id, o);
+      return json(res, 200, o);
+    }
+    let m = /^\/v1\/payments\/([^/]+)$/.exec(path);
+    if (m && req.method === "GET") {
+      const p = payments.get(m[1]);
+      return p ? json(res, 200, p) : json(res, 404, { error: { description: "The requested id does not exist" } });
+    }
+    m = /^\/v1\/payments\/([^/]+)\/refund$/.exec(path);
     if (m && req.method === "POST") {
       if (mode === "fail") return json(res, 400, { error: { code: "BAD_REQUEST_ERROR", description: "Stub: the refund was refused" } });
       // Unique per stub start: the refunds table keeps gateway ids across runs on a reused test database.
