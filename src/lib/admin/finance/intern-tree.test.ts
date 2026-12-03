@@ -22,7 +22,7 @@ const hires: TreeHire[] = [
   hire({ proposalId: "p3", internId: "b", band: "assured", feeOnFile: false }),
   hire({ proposalId: "p4", internId: "d", band: null, fee: { inr: 200_000, usd: 0 } }),
   hire({ proposalId: "p5", internId: "f", track: "fulltime", band: null, fee: { inr: 1_200_000, usd: 0 } }),
-  hire({ proposalId: "p6", internId: "g", track: "payroll", band: null, payrollFee: { inr: 0, usd: 30_000 } }),
+  hire({ proposalId: "p6", internId: "g", track: "payroll", band: null, fee: { inr: 0, usd: 400_000 }, payrollFee: { inr: 0, usd: 30_000 } }), // a USD hire pays the 8.33% too
   hire({ proposalId: "p7", internId: "h", band: "standard" }), // hired but fee never settled
 ];
 const stipendPaidInr = new Map([["a", 1_600_000], ["b", 800_000], ["d", 100], ["h", 999]]);
@@ -52,7 +52,8 @@ test("everyone who paid: bands sum to internship hires, money kept per currency,
   assert.equal(t.internship.bands.reduce((n, b) => n + b.count, 0), t.internship.hires);
   assert.deepEqual(t.internship.hiringFee, { inr: 700_000, usd: 5_000 });
   assert.equal(t.internship.stipendInr, 1_600_000 + 800_000 + 100);
-  assert.deepEqual([t.fulltime.hires, t.fulltime.consultancyFee], [1, { inr: 1_200_000, usd: 0 }]);
+  assert.deepEqual([t.fulltime.hires, t.fulltime.consultancyFee], [1, { inr: 1_200_000, usd: 400_000 }]);
+  // The consulting fee is every full-time hire's, payroll ones included: the card it hangs off counts them all.
   assert.deepEqual([t.payroll.hires, t.payroll.payrollFee], [1, { inr: 0, usd: 30_000 }]);
   // a, b, d, f, g hired; c and e not.
   assert.equal(t.notHired, 2);

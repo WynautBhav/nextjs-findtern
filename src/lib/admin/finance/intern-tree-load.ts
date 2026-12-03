@@ -10,7 +10,7 @@ import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
 import { RECEIVED_STATUSES } from "@/lib/admin/invoice-rows";
 import { revenueMinorOf } from "@/lib/admin/revenue";
 import { hiredWhere, inrMinorSql, isTestEmployer } from "@/lib/admin/scope";
-import { orderRecordedFee } from "@/lib/billing-plan";
+import { orderHireFee } from "@/lib/billing-plan";
 import { isPayrollFullTime, offerScore, parseOffer } from "@/lib/offer";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
 import { employerSide } from "@/lib/admin/stipend-dues";
@@ -119,17 +119,17 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
     const theirOrders = settledOrders(orders.filter((o) => o.employerId === h.employer_id));
     const side = track === "internship" ? employerSide(h.id, offer, theirOrders, h.hired_at) : null;
     const ft = offer.fullTime;
-    // The fee the first paid order recorded for this hire (as billing-plan's recordedFeeOf), in that order's currency.
+    // The fee the first paid order took for this hire (hiring fee, or a full-time hire's consulting fee), in that order's currency.
     const first = (ordersOf.get(h.id) ?? [])
       .slice()
       .sort((a, b) => (a.paidAt?.getTime() ?? 0) - (b.paidAt?.getTime() ?? 0))
-      .find((o) => orderRecordedFee(o.raw, h.id) !== null);
+      .find((o) => orderHireFee(o.raw, h.id, ft) !== null);
     hires.push({
       proposalId: h.id,
       internId: h.intern_id,
       track,
       band: score !== null ? bandIdForScore(score) : null,
-      fee: first ? addMoney(NO_MONEY, orderRecordedFee(first.raw, h.id), first.currency) : NO_MONEY,
+      fee: first ? addMoney(NO_MONEY, orderHireFee(first.raw, h.id, ft), first.currency) : NO_MONEY,
       feeOnFile: first !== undefined,
       payrollFee: payrollFeeOf.get(h.id) ?? NO_MONEY,
       score,

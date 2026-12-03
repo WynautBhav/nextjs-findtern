@@ -128,7 +128,8 @@ export function internTree(input: TreeInput, scope: TreeScope = "paid"): InternT
     scope,
     paid,
     internship: { students: students(intern), hires: intern.length, bands, hiringFee: intern.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY), feeNotOnFile: notOnFile(intern), stipendInr },
-    fulltime: { students: students(ft), hires: ft.length, consultancyFee: ft.reduce((m, h) => sumMoney(m, h.fee), NO_MONEY), feeNotOnFile: notOnFile(ft) },
+    // Every full-time hire pays the one-time consulting fee; a USD payroll hire pays it too, before the monthly payroll fee.
+    fulltime: { students: students(ft), hires: ft.length, consultancyFee: [...ft, ...pr].reduce((m, h) => sumMoney(m, h.fee), NO_MONEY), feeNotOnFile: notOnFile([...ft, ...pr]) },
     payroll: { students: students(pr), hires: pr.length, payrollFee: pr.reduce((m, h) => sumMoney(m, h.payrollFee), NO_MONEY) },
     hired: hired.size,
     hires: hires.length,

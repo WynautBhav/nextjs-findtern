@@ -1,3 +1,4 @@
+import { fullTimeFeeMinor, fullTimeRate } from "./checkout.ts";
 import { engagementPeriods } from "./employer-timesheets.ts";
 import { isRealDay } from "./offer.ts";
 import { orderProposalIds } from "./order-ids.ts";
@@ -77,6 +78,16 @@ export function orderRecordedFee(raw: unknown, proposalId: string): number | nul
   const n = obj(r.notes ?? obj(r.order).notes);
   const v = Number(obj(n.perHireFeeMinor)[proposalId]);
   return Number.isFinite(v) && v >= 0 ? Math.round(v) : null;
+}
+
+/**
+ * What an order took for one hire's one-time fee, or null when the order does not cover it. A full-time hire's line is its
+ * consulting fee (checkout's fullTimeFeeMinor of the offer's CTC at its rate; the order records 0 as its hiring fee);
+ * any other hire is the hiring fee the order recorded.
+ */
+export function orderHireFee(raw: unknown, proposalId: string, fullTime: { annualCtcMinor?: number | null; feeRate?: number | null } | null): number | null {
+  if (!fullTime) return orderRecordedFee(raw, proposalId);
+  return orderNotes(raw).ids.includes(proposalId) ? fullTimeFeeMinor(fullTime.annualCtcMinor ?? 0, fullTimeRate(fullTime)) : null;
 }
 
 /** The fee recorded for a hire on the first paid order that names one, else null. */

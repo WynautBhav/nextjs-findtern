@@ -72,7 +72,7 @@ function build(t: InternTree, input: TreeInput, hiringFee: string | undefined): 
   const internHires = input.hires.filter((h) => h.track === "internship" && inScopeOf(input, t.scope, h.internId));
   const withFee = internHires.filter((h) => h.feeOnFile).length;
   const withStipend = internHires.filter((h) => (h.stipendReceived?.inr ?? 0) + (h.stipendReceived?.usd ?? 0) > 0).length;
-  const ft = input.hires.filter((h) => h.track === "fulltime" && inScopeOf(input, t.scope, h.internId));
+  const ft = input.hires.filter((h) => (h.track === "fulltime" || h.track === "payroll") && inScopeOf(input, t.scope, h.internId));
   const campus = ft.filter((h) => h.channel === "campus").length;
   const leaves: TreeNode[] = [
     { id: "m-hire", label: hiringFee ? `Hiring fee (${hiringFee}) + stipend received` : "Hiring fee + stipend received", value: n(t.internship.hires), sub: `${n(withFee)} hiring ${withFee === 1 ? "fee" : "fees"} · ${n(withStipend)} paying stipend`, lit: true, breakdown: list("m-hire", t.scope) },
@@ -86,7 +86,7 @@ function build(t: InternTree, input: TreeInput, hiringFee: string | undefined): 
     { from: "paid", to: "t-none", weight: t.notHired },
     ...t.internship.bands.map((b) => ({ from: "t-intern", to: `b-${b.id ?? "none"}`, weight: b.count, lit: true })),
     ...t.internship.bands.map((b) => ({ from: `b-${b.id ?? "none"}`, to: "m-hire", weight: b.count, lit: true })),
-    { from: "t-ft", to: "m-ft", weight: t.fulltime.hires, lit: true },
+    { from: "t-ft", to: "m-ft", weight: ftHires, lit: true },
   ];
   const outline = [
     { ...signed, depth: 0 },

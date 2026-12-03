@@ -348,3 +348,16 @@ test("new rule: invoice = Hiring charge line + Month 1 charge line; the next ord
   assert.match(inv.get("a")!.description, /hiring charge \+ Month 1 charge/);
   assert.match(inv.get("b")!.lines[0].detail ?? "", /Month 2 of 3/);
 });
+
+test("a full-time hire's fee on a paid order is the consulting fee checkout charged (8.33% or the drive's 1%), not the 0 hiring fee", async () => {
+  const { orderHireFee } = await import("./billing-plan.ts");
+  const raw = { notes: { proposalIds: ["ft1", "in1"], perHireFeeMinor: { ft1: 0, in1: 500_000 } } };
+  // The same figure lineCharge charges for that line.
+  const std = { annualCtcMinor: 60_000_000, feeRate: null };
+  assert.equal(orderHireFee(raw, "ft1", std), lineCharge(parseOffer({ fullTimeOffer: { annualCtc: 600000, ctcCurrency: "INR", jobTitle: "x", startDate: "2026-10-05" } } as never, "INR"), 7).totalMinor);
+  assert.equal(orderHireFee(raw, "ft1", std), 4_998_000);
+  assert.equal(orderHireFee(raw, "ft1", { annualCtcMinor: 45_000_000, feeRate: 0.01 }), 450_000);
+  // An internship keeps the hiring fee the order recorded; an order that does not name the hire took nothing for it.
+  assert.equal(orderHireFee(raw, "in1", null), 500_000);
+  assert.equal(orderHireFee(raw, "other", std), null);
+});

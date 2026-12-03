@@ -33,7 +33,7 @@ test("every pop-up has as many rows as its card says, in every scope", () => {
     assert.equal(treeBreakdown(input, scope, "t-intern").rows.length, t.internship.hires);
     assert.equal(treeBreakdown(input, scope, "t-ft").rows.length, t.fulltime.hires + t.payroll.hires);
     assert.equal(treeBreakdown(input, scope, "t-none").rows.length, t.notHired);
-    assert.equal(treeBreakdown(input, scope, "m-ft").rows.length, t.fulltime.hires);
+    assert.equal(treeBreakdown(input, scope, "m-ft").rows.length, t.fulltime.hires + t.payroll.hires);
     for (const g of t.groups) assert.equal(treeBreakdown(input, scope, `g-${g.key}` as "g-full").rows.length, g.count);
     for (const b of t.internship.bands) assert.equal(treeBreakdown(input, scope, `b-${b.id ?? "none"}` as "b-none").rows.length, b.count);
   }
@@ -52,7 +52,7 @@ test("hiring fee and stipend are two columns with their total; consulting shows 
   assert.deepEqual(asha.band, { band: "assured", score: 8.4 });
   assert.equal(m.rows.find((r) => r.id === "p2")!.total, null);
   const ft = treeBreakdown(input, "paid", "m-ft");
-  assert.deepEqual(ft.rows.map((r) => [r.id, (r.channel as { label: string }).label, r.rate]), [["p4", "Standard", 8.33], ["p5", "College virtual drive", 1]]);
+  assert.deepEqual(ft.rows.map((r) => [r.id, (r.channel as { label: string }).label, r.rate]), [["p4", "Standard", 8.33], ["p5", "College virtual drive", 1], ["p6", "Payroll (USD)", 8.33]]);
 });
 
 test("every pop-up that names a candidate also shows their email and phone, from the same person", () => {

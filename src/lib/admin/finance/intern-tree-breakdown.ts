@@ -134,7 +134,7 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
         note: "A dash is a fee not on file (older orders) or no internship month paid yet. Dollar amounts are shown in rupees.",
       };
     case "m-ft": {
-      const consult = hires.filter((h) => h.track === "fulltime");
+      const consult = hires.filter((h) => h.track === "fulltime" || h.track === "payroll"); // payroll hires pay the consulting fee too
       return {
         title: "Consulting fee (full time)",
         description: "Each full-time placement and the rate it was charged: 8.33% of annual CTC on the standard channel, 1% from a college virtual drive.",
@@ -155,7 +155,7 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
           ...contact(h),
           band: band(h),
           company: h.company ?? null,
-          channel: h.channel === "campus" ? { label: "College virtual drive", tone: "info" } : { label: "Standard", tone: "neutral" },
+          channel: h.channel === "campus" ? { label: "College virtual drive", tone: "info" } : h.track === "payroll" ? { label: "Payroll (USD)", tone: "neutral" } : { label: "Standard", tone: "neutral" },
           rate: h.feeRatePct ?? 8.33,
           ctc: inrOf(h.ctc),
           fee: inrOf(h.fee),
