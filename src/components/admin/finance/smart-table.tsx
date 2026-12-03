@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, ExternalLink, Search } from "lucide-react";
 
 import { DialogExport } from "@/components/admin/dialog-export";
@@ -164,7 +165,8 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
           {shown.length.toLocaleString("en-IN")} {shown.length === 1 ? "row" : "rows"}
           {sorts.length > 1 ? ` · sorted by ${sorts.length} columns` : ""}
         </span>
-        {exportName ? <DialogExport name={exportName} rows={shown} columns={visible.filter((c) => c.csv).map((c) => ({ header: c.header, value: c.csv! }))} /> : null}
+        {/* Every list exports (owner, 3 Dec 2026): a column without its own CSV value exports the value it sorts by. */}
+        <DialogExport name={exportName ?? caption} rows={shown} columns={visible.flatMap((c) => { const v = c.csv ?? c.sortValue; return v && typeof c.header === "string" && c.header ? [{ header: c.header, value: v }] : []; })} />
         {choosable.length ? (
           <DropdownMenu>
             <DropdownMenuTrigger className={cn(buttonClass({ variant: "outline", size: "sm" }), "gap-1.5")}>
@@ -343,7 +345,13 @@ export function dataColumns(cols: DataColumn[]): SmartColumn<DataRow>[] {
       numeric,
       defaultHidden: c.defaultHidden,
       fixed: c.fixed,
-      cell: (r) => renderCell(kind, r[c.key] ?? null),
+      // A row that carries its person's profile (`profile`) makes the name open it.
+      cell: (r) =>
+        c.key === "name" && typeof r.profile === "string" && r[c.key] ? (
+          <Link href={r.profile} className="font-medium underline-offset-2 hover:underline focus-visible:underline">{String(r[c.key])}</Link>
+        ) : (
+          renderCell(kind, r[c.key] ?? null)
+        ),
       csv: dataCsvColumn(c)?.value,
       sortValue: kind === "view" ? undefined : (r) => sortOf(kind, r[c.key] ?? null),
     };
@@ -351,7 +359,9 @@ export function dataColumns(cols: DataColumn[]): SmartColumn<DataRow>[] {
 }
 
 const textOf = (r: DataRow) =>
-  Object.values(r)
+  Object.entries(r)
+    .filter(([k]) => k !== "profile")
+    .map(([, v]) => v)
     .map((v) => (isObj(v) ? ("label" in v ? v.label : "band" in v && v.band ? BAND_NAME[v.band] : "") : String(v ?? "")))
     .join(" ");
 

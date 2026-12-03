@@ -19,6 +19,7 @@ import { SortSelect } from "./sort-select.tsx";
 import { hasActiveFilters } from "./table-state.ts";
 import { ADMIN_SURFACE } from "./surface.ts";
 import { TableToolbar, type ToolbarFilter } from "./table-toolbar.tsx";
+import { PagesExport } from "./pages-export.tsx";
 import { toQueryString } from "@/lib/admin/params";
 import { nextSorts, parseUrlSorts, urlSortParams } from "@/lib/admin/finance/multi-sort";
 import { cn } from "@/lib/utils";
@@ -246,7 +247,10 @@ export function DataTable<T>({
   pageKey?: string;
   perKey?: string;
 }) {
-  const hasToolbar = Boolean(searchPlaceholder || filters?.length || exportHref || extraControls || extraBefore);
+  // Every list exports: its own CSV route when it has one, else every page of the list as shown (PagesExport).
+  const exportId = `${(caption ?? noun).toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${pageKey ?? "page"}`;
+  const pagesExport = !exportHref && rows.length > 0 ? <PagesExport id={exportId} name={(caption ?? noun).toLowerCase().replace(/[^a-z0-9]+/g, "-")} pages={pages} pageKey={pageKey ?? "page"} /> : null;
+  const hasToolbar = Boolean(searchPlaceholder || filters?.length || exportHref || pagesExport || extraControls || extraBefore);
   // Below lg the header row is hidden, so sortable columns also get a select.
   const sortOptions = columns.flatMap((c) =>
     c.sort ? [{ value: c.sort, label: typeof c.header === "string" ? c.header : (c.label ?? c.sort) }] : [],
@@ -309,7 +313,7 @@ export function DataTable<T>({
             searchPlaceholder={searchPlaceholder}
             filters={filters}
             exportHref={exportHref}
-            extra={extraControls}
+            extra={pagesExport ? <>{extraControls}{pagesExport}</> : extraControls}
             extraBefore={extraBefore}
             pageKey={pageKey ?? "page"}
             sortOptions={sortOptions}
@@ -347,7 +351,7 @@ export function DataTable<T>({
             one block per row (data-stack, globals.css) instead of scrolling
             sideways with only the name column in view. */}
         {wrapTable(
-        <Table className="lg:min-w-[40rem]">
+        <Table className="lg:min-w-[40rem]" data-export-id={exportId}>
           {caption ? <caption className="sr-only">{caption}</caption> : null}
           <TableHeader>
             <TableRow className="hover:bg-transparent">

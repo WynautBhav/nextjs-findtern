@@ -173,6 +173,24 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Admin pages may be framed by the admin itself (same origin only): Export opens each page of a list in a hidden
+        // frame to read it as shown. Another site still cannot frame them.
+        source: "/admin/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy-Report-Only", value: CSP_SAME_ORIGIN_FRAME },
+        ],
+      },
+      {
+        // An offer exactly as its intern sees it, in the same admin document window (Log a payment, the earnings ledger).
+        // Staff only (the page checks the admin session); same origin only.
+        source: "/offer-preview/:id",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy-Report-Only", value: CSP_SAME_ORIGIN_FRAME },
+        ],
+      },
+      {
         // Hero videos, logos and marketing images in /public/media are not content-hashed, so not immutable:
         // a day in the browser and CDN, and a week of stale-while-revalidate. Next serves /public files with
         // max-age=0 otherwise, so every visit revalidated a 1 MB video.
