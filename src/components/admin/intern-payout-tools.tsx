@@ -26,6 +26,7 @@ import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { payoutCapMinor, type StipendDue } from "@/lib/admin/stipend-dues";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/admin/date-input";
 
 type Payout = {
   id: string;
@@ -336,8 +337,7 @@ export function InternPayoutTools({
               </label>
               <label className="block text-sm font-medium text-ink-700">
                 Payout date
-                <input
-                  type="date"
+                <DateInput
                   value={form.scheduledFor}
                   onChange={(e) => setForm({ ...form, scheduledFor: e.target.value })}
                   required

@@ -4,8 +4,7 @@ import { z } from "zod";
 
 import { withLock } from "@/lib/advisory-lock";
 import { recordAdminAudit } from "@/lib/admin/audit";
-import { completeInternship, notifyCompleted } from "@/lib/admin/complete-internship";
-import { afterRatingsSaved } from "@/lib/admin/score-live";
+import { isCompletable } from "@/lib/admin/complete-internship";
 import { getDb, schema } from "@/lib/db";
 import { reconcileApprovedSheet } from "@/lib/employer-credit-server";
 import { unfilledDays } from "@/lib/employer-timesheets";
@@ -90,8 +89,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   const now = new Date();
-  // One transaction: the final approval also completes the hire (+1 score, bonus payout).
-  const { updated, completion } = await withLock(`complete:${sheet.proposalId}`, async (tx) => {
+  // Approving never completes the hire: the employer marks it completed (POST /api/proposals/[id]/complete).
+  const updated = await withLock(`complete:${sheet.proposalId}`, async (tx) => {
     const [row] = await tx
       .update(schema.timesheets)
       .set({
@@ -105,8 +104,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       // sheet must not both win (and both notify).
       .where(and(eq(schema.timesheets.id, id), eq(schema.timesheets.status, "submitted")))
       .returning();
-    const done = row && decision === "approved" ? await completeInternship(tx, sheet.proposalId, session.uid) : null;
-    return { updated: row, completion: done };
+    return row;
   });
   if (!updated) {
     return NextResponse.json({ error: "Timesheet was already decided" }, { status: 409 });
@@ -122,19 +120,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       meta: { timesheetId: id, proposalId: sheet.proposalId, employerId: sheet.employerId, decision, ...(period ? { period } : {}), ...(reason?.trim() ? { note: reason.trim() } : {}) },
     });
   }
-  if (completion?.completed) {
-    // Who tripped the automatic completion (the approving employer or admin), so the bonus and score change have an author.
-    await recordAdminAudit(db, {
-      adminId: session.uid,
-      action: "intern.completed_auto",
-      targetType: "intern",
-      targetId: sheet.internId,
-      meta: { proposalId: sheet.proposalId, timesheetId: id, approverRole: session.role, bonusMinor: completion.amountMinor },
-    });
-    await afterRatingsSaved(sheet.internId, completion.prev, completion.next).catch(() => undefined);
-    await notifyCompleted(sheet.proposalId, completion);
-  }
-
   // A paid month approved with fewer hours than paid for leaves a surplus for admin to roll over or refund (owner, 1 Dec). Never throws.
   if (decision === "approved") await reconcileApprovedSheet(id);
 
@@ -153,5 +138,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     dedupeKey: decision === "approved" ? `timesheet_approved:${id}` : `timesheet_rejected:${id}:${now.getTime()}`,
   });
 
-  return NextResponse.json({ timesheet: updated });
+  const completionReady = decision === "approved" && (await isCompletable(db, sheet.proposalId));
+  return NextResponse.json({ timesheet: updated, completionReady, proposalId: sheet.proposalId });
 }

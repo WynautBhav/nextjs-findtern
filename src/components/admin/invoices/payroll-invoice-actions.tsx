@@ -12,6 +12,7 @@ import type { PayrollInvoiceDto } from "@/lib/admin/payroll-view";
 import { formatMoney } from "@/lib/format";
 import { downloadInvoice } from "@/lib/invoice";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/admin/date-input";
 
 const field =
   "mt-1.5 min-h-11 w-full rounded-apple-sm border border-ink-200 bg-surface px-3 text-base text-ink-900 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring placeholder:text-text-subtle";
@@ -156,7 +157,7 @@ export function PayrollInvoiceActions({ invoice, canWrite, today }: { invoice: P
               <label htmlFor="wire-day" className="block text-sm font-medium text-ink-800">
                 Received on
               </label>
-              <input id="wire-day" type="date" max={today} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} className={field} />
+              <DateInput id="wire-day" max={today} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} className={field} />
             </div>
             {dialogAlert}
             <DialogFooter>

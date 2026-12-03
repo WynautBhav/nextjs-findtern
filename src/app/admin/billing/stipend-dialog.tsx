@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import type { ManualStipend } from "@/lib/admin/billing/types";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
+import { DateInput } from "@/components/admin/date-input";
 
 type Candidate = { id: string; name: string; email: string };
 type Kind = "stipend" | "completion_bonus" | "payroll";
@@ -241,7 +242,7 @@ export function StipendDialog({
           </div>
           <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
             <Field id={`${uid}-date`} label="Payment date">
-              <input id={`${uid}-date`} type="date" max={nowIst().date} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={FIELD} />
+              <DateInput id={`${uid}-date`} max={nowIst().date} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={FIELD} />
             </Field>
             <Field id={`${uid}-time`} label="Time (India)">
               <input id={`${uid}-time`} type="time" value={paidTime} onChange={(e) => setPaidTime(e.target.value)} className={FIELD} />

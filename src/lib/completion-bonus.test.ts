@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { grantCompletionBonus } from "./admin/ratings.ts";
 import { stipendDues } from "./admin/stipend-dues.ts";
-import { bonusAmountMinor, bonusBand, completionBonusPlan, isEngagementComplete, offerBonusMinor } from "./completion-bonus.ts";
+import { bonusAmountMinor, bonusBand, completionBlocker, completionBonusPlan, isEngagementComplete, offerBonusMinor } from "./completion-bonus.ts";
 
 const plan = (score: number | null, over = {}) =>
   completionBonusPlan({ alreadyGranted: false, fullTime: false, ended: false, extra: score === null ? {} : { findternScore: score }, ...over });
@@ -107,4 +107,19 @@ test("the offer promises the edited amount for every band, below 6 included", ()
   assert.equal(offerBonusMinor(5.9, { fullTime: false }, EDITED), 150000);
   assert.equal(offerBonusMinor(null, { fullTime: false }, EDITED), 150000);
   assert.equal(offerBonusMinor(9, { fullTime: true }, EDITED), null);
+});
+
+const ready = { hired: true, completionBonusAt: null, fullTime: false, endedAt: null, startDate: "2026-01-01", months: 2, hiredAt: null };
+const both = [{ start: "2026-01-01", end: "2026-01-31" }, { start: "2026-02-01", end: "2026-02-28" }];
+
+test("completion blocker: every month approved is ready", () => {
+  assert.equal(completionBlocker(ready, both), null);
+});
+
+test("completion blocker: a missing month, a past completion, full-time, ended or unhired blocks", () => {
+  assert.equal(completionBlocker(ready, both.slice(0, 1)), "incomplete");
+  assert.equal(completionBlocker({ ...ready, completionBonusAt: new Date() }, both), "already");
+  assert.equal(completionBlocker({ ...ready, fullTime: true }, both), "full_time");
+  assert.equal(completionBlocker({ ...ready, endedAt: new Date() }, both), "ended");
+  assert.equal(completionBlocker({ ...ready, hired: false }, both), "not_hired");
 });

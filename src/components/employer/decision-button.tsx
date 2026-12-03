@@ -9,6 +9,7 @@ import { onRadioKeys, radioTab } from "@/components/intern/onboarding/fields";
 import { csrfFetch } from "@/lib/client-fetch";
 import { cn } from "@/lib/utils";
 import { fieldClass } from "@/components/employer/ui-tokens";
+import { CompleteInternshipDialog } from "@/components/employer/complete-internship";
 
 /**
  * Approve or send back a submitted timesheet, in place. Approving takes an
@@ -28,6 +29,8 @@ export function TimesheetDecision({ timesheetId, unfilled = 0 }: { timesheetId: 
   const [error, setError] = useState("");
   // Approving can't be undone, so it takes a second, deliberate tap (QA-132).
   const [confirming, setConfirming] = useState(false);
+  // Set when this approval finished the last month: offer "Mark internship completed" before the page refreshes.
+  const [completeFor, setCompleteFor] = useState<string | null>(null);
   const approveBlocked = mode === "approve" && unfilled > 0;
   const noteId = useId();
   const errorId = `${noteId}-error`;
@@ -66,7 +69,9 @@ export function TimesheetDecision({ timesheetId, unfilled = 0 }: { timesheetId: 
         setError(data.error ?? "That didn't go through. Nothing changed - try again.");
         return;
       }
-      router.refresh();
+      const data = await res.json().catch(() => ({}));
+      if (data.completionReady && data.proposalId) setCompleteFor(String(data.proposalId));
+      else router.refresh();
     } catch {
       setError("You appear to be offline. Nothing changed.");
     } finally {
@@ -76,6 +81,7 @@ export function TimesheetDecision({ timesheetId, unfilled = 0 }: { timesheetId: 
 
   return (
     <div className="space-y-3">
+      <CompleteInternshipDialog proposalId={completeFor ?? ""} open={completeFor !== null} onOpenChange={(o) => !o && setCompleteFor(null)} onClose={() => router.refresh()} />
       <div role="radiogroup" aria-label="Decision" onKeyDown={onRadioKeys} className="grid grid-cols-2 gap-1 rounded-apple-md bg-ink-100 p-1">
         {(
           [

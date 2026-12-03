@@ -7,6 +7,8 @@ import { createSchema, manualPayoutValues, paidOnProblem, payrollHireProblem } f
 import { schema } from "@/lib/db";
 import { isHiredProposal } from "@/lib/hire-status";
 import { requireMutation } from "@/lib/guards-mutation";
+import { parseOffer } from "@/lib/offer";
+import { loadPlacementDue, lockPlacement } from "@/lib/admin/stipend-queue";
 
 /**
  * Log a stipend, a completion bonus or a payroll salary that was paid outside the app. It is an ordinary paid `intern_payouts` row (see lib/admin/billing/stipend),
@@ -39,6 +41,24 @@ export async function POST(req: Request) {
       const problem = payrollHireProblem(hire);
       if (problem) return { error: problem, status: 409 } as const;
     }
+    if ((body.kind ?? "stipend") === "stipend" && body.proposalId) {
+      // A stipend tied to an internship: the candidate's own hired internship (not a full-time offer).
+      const [hire] = await tx.select({ status: schema.proposals.status, hiredAt: schema.proposals.hiredAt, offerDetails: schema.proposals.offerDetails, currency: schema.proposals.currency }).from(schema.proposals).where(and(eq(schema.proposals.id, body.proposalId), eq(schema.proposals.internId, body.internId))).limit(1);
+      if (!hire || !isHiredProposal(hire)) return { error: "That internship was not found for this candidate", status: 404 } as const;
+      if (parseOffer(hire.offerDetails, hire.currency).fullTime) return { error: "That hire is a full-time offer, which has no stipend", status: 409 } as const;
+      // One month at a time, against the server's own figures: the placement is locked so two logs for the same month
+      // (two tabs, two references) cannot both pass, and the month, stipend and amount are checked, not trusted.
+      await lockPlacement(tx, body.proposalId);
+      const { due } = await loadPlacementDue(tx, body.internId, body.proposalId);
+      if (!due || due.monthlyShareMinor <= 0) return { error: "This internship carries no stipend", status: 409 } as const;
+      if (due.remainingMonths <= 0) return { error: "Every month of this internship is already paid", status: 409 } as const;
+      if (body.amountMinor > due.monthlyShareMinor) return { error: "The amount is more than one month's stipend", status: 400 } as const;
+      if (body.breakdown) {
+        if (body.breakdown.month !== due.paidMonths + 1) return { error: `Month ${due.paidMonths + 1} is the next one to pay. Refresh the page.`, status: 409 } as const;
+        if (body.breakdown.monthlyMinor !== due.monthlyShareMinor) return { error: "The monthly stipend changed. Refresh the page.", status: 409 } as const;
+        if (body.breakdown.monthlyMinor - body.breakdown.deductionMinor !== body.amountMinor) return { error: "The amount must be the month's stipend less the deduction", status: 400 } as const;
+      }
+    }
     const [intern] = await tx.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.id, body.internId), eq(schema.users.role, "intern"))).limit(1);
     if (!intern) return { error: "That candidate was not found", status: 404 } as const;
     const [dup] = await tx
@@ -52,7 +72,7 @@ export async function POST(req: Request) {
     // Strict, inside the transaction: a failed audit row rolls the entry back instead of leaving an unlogged money record.
     await recordAdminAudit(
       tx,
-      { adminId: guard.session.uid, action: "payout.manual_log", targetType: "payout", targetId: payout.id, meta: { internId: body.internId, amountMinor: body.amountMinor, currency: body.currency, referenceId: body.referenceId, paidOn: body.paidOn, paidAt: payout.paidAt?.toISOString(), kind: payout.kind, ...(linkedHire ? { proposalId: linkedHire } : {}) } },
+      { adminId: guard.session.uid, action: "payout.manual_log", targetType: "payout", targetId: payout.id, meta: { internId: body.internId, amountMinor: body.amountMinor, currency: body.currency, referenceId: body.referenceId, paidOn: body.paidOn, paidAt: payout.paidAt?.toISOString(), kind: payout.kind, ...(linkedHire ? { proposalId: linkedHire } : {}), ...(body.breakdown && body.proposalId ? { proposalId: body.proposalId, month: body.breakdown.month, deductionMinor: body.breakdown.deductionMinor } : {}) } },
       { strict: true },
     );
     return { payout } as const;

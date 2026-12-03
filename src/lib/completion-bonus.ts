@@ -68,3 +68,17 @@ export function isEngagementComplete(
   if (!start) return false;
   return engagementPeriods(start, months).every((p) => uncoveredParts(p, approved).length === 0);
 }
+
+export type CompletionBlocker = "not_hired" | "already" | "full_time" | "ended" | "incomplete";
+
+/** Why a hire cannot be marked completed yet, or null when it can. The one rule completeInternship and the employer's button share. */
+export function completionBlocker(
+  p: { hired: boolean; completionBonusAt: Date | string | null; fullTime: boolean; endedAt: Date | string | null; startDate: string | null; months: number; hiredAt?: Date | string | null },
+  approved: Period[],
+): CompletionBlocker | null {
+  if (!p.hired) return "not_hired";
+  if (p.completionBonusAt) return "already";
+  if (p.fullTime) return "full_time";
+  if (p.endedAt) return "ended";
+  return isEngagementComplete(p.startDate, p.months, approved, p.hiredAt) ? null : "incomplete";
+}

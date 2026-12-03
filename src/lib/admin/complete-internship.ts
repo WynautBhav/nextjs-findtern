@@ -3,7 +3,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { schema } from "@/lib/db";
 import { isHiredProposal } from "@/lib/hire-status";
 import { grantCompletionBonus } from "@/lib/admin/ratings";
-import { bonusDueDate, completionBonusPlan, isEngagementComplete } from "@/lib/completion-bonus";
+import { bonusDueDate, completionBlocker, completionBonusPlan } from "@/lib/completion-bonus";
 import { isoDay, todayIst } from "@/lib/timesheet-days";
 import { parseOffer } from "@/lib/offer";
 import { incentivePlan } from "@/lib/college/wallet";
@@ -17,6 +17,36 @@ export type CompletionResult =
   | { completed: false; reason: "not_found" | "not_hired" | "incomplete" | "already" | "ended" | "full_time" }
   | { completed: true; prev: Record<string, unknown>; next: Record<string, unknown>; internId: string; amountMinor: number; bandId: string; scoreBefore: number | null };
 
+/** Plain refusal text and HTTP status for each reason a completion did not happen. */
+export const COMPLETION_REFUSED = {
+  not_found: ["Hire not found", 404],
+  not_hired: ["Only a hired proposal can be completed", 409],
+  incomplete: ["Every monthly timesheet must be approved first", 409],
+  already: ["This internship is already completed", 409],
+  ended: ["This placement ended early", 409],
+  full_time: ["Full-time offers have no completion bonus", 409],
+} as const;
+
+const approvedPeriods = async (tx: Pick<Tx, "select">, proposalId: string) =>
+  (
+    await tx
+      .select({ s: schema.timesheets.periodStart, e: schema.timesheets.periodEnd })
+      .from(schema.timesheets)
+      .where(and(eq(schema.timesheets.proposalId, proposalId), eq(schema.timesheets.status, "approved")))
+  ).map((x) => ({ start: isoDay(x.s), end: isoDay(x.e) }));
+
+const blockerOf = async (db: Pick<Tx, "select">, p: typeof schema.proposals.$inferSelect, offer: ReturnType<typeof parseOffer>) =>
+  completionBlocker(
+    { hired: isHiredProposal(p), completionBonusAt: p.completionBonusAt, fullTime: Boolean(offer.fullTime), endedAt: p.endedAt, startDate: offer.startDate, months: offer.months, hiredAt: p.hiredAt },
+    await approvedPeriods(db, p.id),
+  );
+
+/** True when every engagement month is approved and the hire is not yet completed: the "Mark internship completed" button's rule. */
+export async function isCompletable(db: Pick<Tx, "select">, proposalId: string): Promise<boolean> {
+  const [p] = await db.select().from(schema.proposals).where(eq(schema.proposals.id, proposalId)).limit(1);
+  return !!p && !(await blockerOf(db, p, parseOffer(p.offerDetails, p.currency)));
+}
+
 /**
  * Complete a hire when every engagement month has an approved timesheet: +1
  * score (cap 10) and one pending Findtern-paid bonus payout, in the caller's
@@ -26,19 +56,9 @@ export type CompletionResult =
 export async function completeInternship(tx: Tx, proposalId: string, by: string | null, internId?: string): Promise<CompletionResult> {
   const [p] = await tx.select().from(schema.proposals).where(eq(schema.proposals.id, proposalId)).limit(1);
   if (!p || (internId && p.internId !== internId)) return { completed: false, reason: "not_found" };
-  if (!isHiredProposal(p)) return { completed: false, reason: "not_hired" };
-  if (p.completionBonusAt) return { completed: false, reason: "already" };
   const offer = parseOffer(p.offerDetails, p.currency);
-  if (offer.fullTime) return { completed: false, reason: "full_time" };
-  if (p.endedAt) return { completed: false, reason: "ended" };
-
-  const sheets = await tx
-    .select({ s: schema.timesheets.periodStart, e: schema.timesheets.periodEnd })
-    .from(schema.timesheets)
-    .where(and(eq(schema.timesheets.proposalId, proposalId), eq(schema.timesheets.status, "approved")));
-  if (!isEngagementComplete(offer.startDate, offer.months, sheets.map((x) => ({ start: isoDay(x.s), end: isoDay(x.e) })), p.hiredAt)) {
-    return { completed: false, reason: "incomplete" };
-  }
+  const blocker = await blockerOf(tx, p, offer);
+  if (blocker) return { completed: false, reason: blocker };
 
   const [onboarding] = await tx
     .select({ id: schema.internOnboarding.id, extraData: schema.internOnboarding.extraData })

@@ -1,4 +1,5 @@
 import { formatDate, formatMoney } from "../../format.ts";
+import { isFullWaiver } from "../../full-waiver.ts";
 import { promoState, type PromoState } from "../../promo-rules.ts";
 import type { CsvColumn } from "../csv.ts";
 import { parseDateRange } from "../date-range.ts";
@@ -53,6 +54,10 @@ export type InternPromoRow = {
   seatsFilled: number;
   discountKind: DiscountKind;
   discountLabel: string;
+  /** The percentage, or paise for a fixed amount: what the Discount column sorts on, percentages before fixed amounts. */
+  discountSort: number;
+  /** Takes the whole payment: a 100% code or a full-waiver code. The list marks it in red. */
+  fullWaiver: boolean;
   /** validFrom, else createdAt. ISO. */
   issuedAt: string | null;
   expiresAt: string | null;
@@ -72,6 +77,8 @@ export function buildPromoRows(promos: readonly PromoSource[], usages: readonly 
     const used = by.get(p.id) ?? [];
     const studentIds = [...new Set(used.map((u) => u.userId))];
     const discountKind: DiscountKind = p.discountType === "fixed" ? "fixed" : "percentage";
+    const waiver = isFullWaiver(p);
+    const fullWaiver = waiver || (discountKind === "percentage" && p.discountValue >= 100);
     return {
       id: p.id,
       code: p.code,
@@ -81,7 +88,9 @@ export function buildPromoRows(promos: readonly PromoSource[], usages: readonly 
       seatsIssued: p.maxUsages,
       seatsFilled: p.usedCount,
       discountKind,
-      discountLabel: discountLabelOf(discountKind, p.discountValue),
+      discountLabel: waiver ? "100%" : discountLabelOf(discountKind, p.discountValue),
+      discountSort: (discountKind === "fixed" ? 1e10 : 0) + p.discountValue,
+      fullWaiver,
       issuedAt: iso(p.validFrom ?? p.createdAt),
       expiresAt: iso(p.validUntil),
       discountGivenMinor: used.reduce((n, u) => n + u.discountMinor, 0),

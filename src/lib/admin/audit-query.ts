@@ -104,7 +104,7 @@ export async function loadAudit(params: Record<string, string>, search: string, 
     db.select({ id: schema.adminRoles.id, key: schema.adminRoles.key, name: schema.adminRoles.name }).from(schema.adminRoles),
     officerIds.length ? db.select({ id: schema.collegeAdmins.id, a: schema.collegeAdmins.name, b: schema.collegeAdmins.email }).from(schema.collegeAdmins).where(inArray(schema.collegeAdmins.id, officerIds)) : [],
   ]);
-  // An action an employer tripped (automatic completion on final approval) has no staff row: name the company instead.
+  // An action an employer tripped (marking an internship completed) has no staff row: name the company instead.
   const actorIds = [...new Set(raw.filter((r) => r.staffName == null && r.staffEmail == null && !actorLabel(r.adminId)).map((r) => r.adminId))];
   const actors = new Map<string, string>();
   if (actorIds.length) {

@@ -45,7 +45,10 @@ test("everyone who paid: bands sum to internship hires, money kept per currency,
   assert.equal(t.internship.feeNotOnFile, 1);
   assert.equal(t.hired, 5);
   assert.equal(t.hired + t.notHired, t.paid);
-  assert.deepEqual(t.internship.bands.map((b) => [b.label, b.count]), [["Espresso", 1], ["Cappuccino", 1], ["Latte", 1], ["Band not recorded", 1]]);
+  // Hires, not students: a was hired twice, so 4 internship + 1 full-time + 1 payroll = 6 hires from 5 students.
+  assert.equal(t.hires, t.internship.hires + t.fulltime.hires + t.payroll.hires);
+  assert.equal(t.hires, 6);
+  assert.deepEqual(t.internship.bands.map((b) => [b.label, b.count]), [["Espresso", 1], ["Cappuccino", 1], ["Latte", 1], ["No score yet", 1]]);
   assert.equal(t.internship.bands.reduce((n, b) => n + b.count, 0), t.internship.hires);
   assert.deepEqual(t.internship.hiringFee, { inr: 700_000, usd: 5_000 });
   assert.equal(t.internship.stipendInr, 1_600_000 + 800_000 + 100);

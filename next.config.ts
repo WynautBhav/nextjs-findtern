@@ -17,7 +17,7 @@ const CSP = [
   // www.googleapis.com: the admin's browser sends redacted AI reports straight to Google Drive's resumable upload URL.
   "connect-src 'self' https://www.googleapis.com https://api.razorpay.com https://lumberjack.razorpay.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://www.facebook.com https://connect.facebook.net https://vitals.vercel-insights.com",
   // Razorpay checkout; the Google map on /contact; Tag Manager's noscript frame; the Meta pixel's frame.
-  "frame-src https://api.razorpay.com https://checkout.razorpay.com https://www.google.com https://www.googletagmanager.com https://www.facebook.com",
+  "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com https://www.google.com https://www.googletagmanager.com https://www.facebook.com",
   "worker-src 'self'",
   // The Meta pixel submits a form to facebook.com/tr.
   "form-action 'self' https://www.facebook.com",
@@ -28,6 +28,8 @@ const CSP = [
   // report-only policy collects nothing, and Safari ignores it.
   "report-uri /api/csp-report",
 ].join("; ");
+/** The same policy for the two admin documents shown in an Intern billing pop-up: framed by our own pages only. */
+const CSP_SAME_ORIGIN_FRAME = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
 
 /**
  * Legacy URL map.
@@ -152,6 +154,22 @@ const nextConfig: NextConfig = {
           // Report-only first: it logs what the policy would block (browser console) without
           // blocking anything. Move to Content-Security-Policy once a full crawl is clean.
           { key: "Content-Security-Policy-Report-Only", value: CSP },
+        ],
+      },
+      {
+        // Admin documents shown in a pop-up on the same admin page (Intern billing: View invoice, View offer). Same
+        // origin only: another site still cannot frame them. Later entries win for the same key, so this overrides DENY.
+        source: "/api/admin/finance/document",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy-Report-Only", value: CSP_SAME_ORIGIN_FRAME },
+        ],
+      },
+      {
+        source: "/api/admin/proposals/:id/pdf",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy-Report-Only", value: CSP_SAME_ORIGIN_FRAME },
         ],
       },
       {

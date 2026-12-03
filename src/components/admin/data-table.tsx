@@ -20,6 +20,7 @@ import { hasActiveFilters } from "./table-state.ts";
 import { ADMIN_SURFACE } from "./surface.ts";
 import { TableToolbar, type ToolbarFilter } from "./table-toolbar.tsx";
 import { toQueryString } from "@/lib/admin/params";
+import { nextSorts, parseUrlSorts, urlSortParams } from "@/lib/admin/finance/multi-sort";
 import { cn } from "@/lib/utils";
 
 /**
@@ -169,6 +170,7 @@ export function DataTable<T>({
   searchPlaceholder,
   filters,
   exportHref,
+  multiSort = false,
   extraControls,
   extraBefore,
   empty,
@@ -202,6 +204,8 @@ export function DataTable<T>({
   searchPlaceholder?: string;
   filters?: ToolbarFilter[];
   exportHref?: string;
+  /** Sort on several columns from the headers: the earlier keys stay as tie-breakers in `then=` (parseUrlSorts). */
+  multiSort?: boolean;
   extraControls?: React.ReactNode;
   /** Controls between the search box and the filters. */
   extraBefore?: React.ReactNode;
@@ -348,14 +352,18 @@ export function DataTable<T>({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {columns.map((column, index) => {
-                const active = column.sort && params.sort === column.sort;
-                const dir = active ? (params.dir === "asc" ? "asc" : "desc") : null;
-                const nextDir = dir ? (dir === "desc" ? "asc" : "desc") : (column.firstDir ?? "desc");
+                // multiSort: a click makes the column the first key and keeps the earlier ones as tie-breakers (`then=`).
+                const sorts = multiSort ? parseUrlSorts(params) : [];
+                const rank = multiSort && column.sort ? sorts.findIndex((s) => s.key === column.sort) : -1;
+                const active = column.sort && (multiSort ? rank >= 0 : params.sort === column.sort);
+                const dir = multiSort ? (rank >= 0 ? sorts[rank].dir : null) : active ? (params.dir === "asc" ? "asc" : "desc") : null;
+                const nextDir = dir && (!multiSort || rank === 0) ? (dir === "desc" ? "asc" : "desc") : (column.firstDir ?? "desc");
+                const sortQuery = multiSort && column.sort ? urlSortParams(nextSorts(sorts, column.sort, { firstDir: column.firstDir ?? "desc" })) : { sort: column.sort ?? "", dir: nextDir };
                 return (
                   <TableHead
                     key={index}
                     scope="col"
-                    aria-sort={dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}
+                    aria-sort={rank > 0 ? undefined : dir === "asc" ? "ascending" : dir === "desc" ? "descending" : undefined}
                     className={cn(
                       "h-11 bg-transparent px-3 py-2.5 text-[0.8125rem] font-medium text-text-subtle",
                       EDGE_PAD,
@@ -368,7 +376,7 @@ export function DataTable<T>({
                   >
                     {column.sort ? (
                       <Link
-                        href={`${basePath}${toQueryString({ ...params, sort: column.sort, dir: nextDir, [pageKey ?? "page"]: "" })}`}
+                        href={`${basePath}${toQueryString({ ...params, ...sortQuery, [pageKey ?? "page"]: "" })}`}
                         scroll={false}
                         className={cn(
                           "inline-flex items-center gap-1 rounded-full hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -384,6 +392,7 @@ export function DataTable<T>({
                         ) : (
                           <ArrowUpDown className="size-3 opacity-40" aria-hidden />
                         )}
+                        {rank >= 0 && sorts.length > 1 ? <span className="nums text-[11px] text-text-subtle" aria-label={`sort ${rank + 1}`}>{rank + 1}</span> : null}
                       </Link>
                     ) : (
                       column.header

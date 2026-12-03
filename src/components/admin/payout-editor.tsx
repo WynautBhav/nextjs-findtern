@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import { sendInline } from "@/components/admin/inline-control";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DateInput } from "@/components/admin/date-input";
 
 const FIELD =
   "h-10 w-full rounded-md border border-ink-300 bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 md:text-sm touch:h-11 disabled:opacity-60";
@@ -136,7 +137,7 @@ export function PayoutEditor({
             <fieldset className="space-y-1.5">
               <legend className="text-sm font-medium text-foreground">Paid date and time (India time)</legend>
               <div className="grid grid-cols-[minmax(0,1fr)_8rem] gap-3">
-                <input type="date" aria-label="Paid date" required max={istNow().date} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={FIELD} />
+                <DateInput aria-label="Paid date" required max={istNow().date} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={FIELD} />
                 <input type="time" aria-label="Paid time" required value={paidTime} onChange={(e) => setPaidTime(e.target.value)} className={FIELD} />
               </div>
             </fieldset>

@@ -4,6 +4,7 @@ import { inDateRange, invoiceFilters } from "../invoice-rows.ts";
 import { istMonthKey } from "../revenue.ts";
 import type { CandidateRoute, FeeRow } from "./candidates.ts";
 import { FILTERS } from "./contract.ts";
+import { parseUrlSorts, sortRows, type SortValue } from "./multi-sort.ts";
 
 /**
  * Billing & payments › Intern › Invoices (owner sketch 3, 2 Dec 2026): one plain list of the activation-fee payments that
@@ -153,3 +154,28 @@ const CSV_VALUE: Record<InvoiceKey, (r: InvoiceRow) => string> = {
 
 export const invoiceCsvColumns = (cols: readonly OptionalInvoiceKey[]): CsvColumn<InvoiceRow>[] =>
   activeInvoiceKeys(cols).map((k) => ({ header: INVOICE_HEADERS[k], value: CSV_VALUE[k] }));
+
+/* ── sorting: the page and the CSV sort the same way (multi-sort.ts, `sort`/`dir`/`then` in the URL) ──────────────── */
+
+const SORT_VALUE: Record<Exclude<InvoiceKey, "invoice">, (r: InvoiceRow) => SortValue> = {
+  name: (r) => r.internName.trim().toLowerCase() || null,
+  email: (r) => r.email,
+  phone: (r) => r.phone,
+  date: (r) => {
+    const t = Date.parse(feeDate(r) ?? "");
+    return Number.isNaN(t) ? null : t;
+  },
+  promo: (r) => r.promo.codeLabel,
+  college: (r) => r.collegeName,
+  total: (r) => r.amountMinor,
+  discount: (r) => r.promo.discountMinor,
+  cgst: (r) => (r.gst.mode === "intra" ? r.gst.cgstMinor + r.gst.sgstMinor : null),
+  igst: (r) => (r.gst.mode === "inter" ? r.gst.igstMinor : null),
+};
+export const INVOICE_SORT_KEYS = Object.keys(SORT_VALUE) as Exclude<InvoiceKey, "invoice">[];
+
+/** The rows in the URL's sort order (several keys allowed); no sort keeps the loader's order (newest first). */
+export function sortInvoices(rows: readonly InvoiceRow[], params: Record<string, string | undefined>): InvoiceRow[] {
+  const keys = parseUrlSorts(params, INVOICE_SORT_KEYS);
+  return sortRows(rows, keys, (r, k) => SORT_VALUE[k as keyof typeof SORT_VALUE](r));
+}

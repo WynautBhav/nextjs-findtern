@@ -10,10 +10,11 @@ import { Switch } from "@/components/ui/switch";
 import { csrfFetch } from "@/lib/client-fetch";
 import type { PromoCode } from "@/lib/db/schema";
 import { fullDiscountUsesWaiver } from "@/lib/admin/promo-edit-rules";
+import { openPicker } from "@/components/admin/date-input";
 import { isoToIstInput, istInputToIso } from "@/lib/admin/promo-form-time";
 import { COLLEGE_CODE_LOCKED, promoExpiryProblem, type PromoAppliesTo } from "@/lib/promo-rules";
 
-const inputClass =
+export const inputClass =
   "mt-1.5 min-h-11 w-full rounded-apple-sm border border-ink-200 bg-surface px-3 text-base sm:text-sm text-ink-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring placeholder:text-text-subtle focus:border-brand-500";
 
 const AUDIENCE_LABEL: Record<PromoAppliesTo, string> = {
@@ -176,6 +177,8 @@ function PromoForm({
         isActive,
         reusable,
         appliesTo,
+        // A new intern code from this form is a student code; a college's code is made in its own dialog.
+        ...(!editing && appliesTo === "intern" ? { audience: "student" as const } : {}),
       };
       const res = await csrfFetch(editing ? `/api/admin/promo-codes/${editing.id}` : "/api/admin/promo-codes", {
         method: editing ? "PUT" : "POST",
@@ -334,7 +337,7 @@ function PromoForm({
             <label htmlFor="promo-from" className="block text-sm font-semibold text-ink-800">
               From, IST <span className="font-normal text-ink-600">(optional)</span>
             </label>
-            <input id="promo-from" type="datetime-local" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} className={inputClass} />
+            <input id="promo-from" type="datetime-local" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} onClick={(e) => openPicker(e.currentTarget)} className={inputClass} />
           </div>
           <div>
             <label htmlFor="promo-until" className="block text-sm font-semibold text-ink-800">
@@ -346,6 +349,7 @@ function PromoForm({
               type="datetime-local"
               value={validUntil}
               onChange={(e) => setValidUntil(e.target.value)}
+              onClick={(e) => openPicker(e.currentTarget)}
               aria-describedby="promo-until-help"
               className={inputClass}
             />

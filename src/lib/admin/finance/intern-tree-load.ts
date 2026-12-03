@@ -13,6 +13,8 @@ import { hiredWhere, inrMinorSql, isTestEmployer } from "@/lib/admin/scope";
 import { orderRecordedFee } from "@/lib/billing-plan";
 import { isPayrollFullTime, offerScore, parseOffer } from "@/lib/offer";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
+import { employerSide } from "@/lib/admin/stipend-dues";
+import { settledOrders } from "@/lib/refund-accounting";
 import type { TreeHire, TreeInput } from "./intern-tree.ts";
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
@@ -26,9 +28,9 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
   const db = getDb();
   const P = schema.employerPayments;
   const [users, onboarding, payments, memberships, feeSetting, hireRows, orders, links, stipends] = await Promise.all([
-    db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.role, "intern")),
+    db.select({ id: schema.users.id, firstName: schema.users.firstName, lastName: schema.users.lastName, email: schema.users.email, createdAt: schema.users.createdAt }).from(schema.users).where(eq(schema.users.role, "intern")),
     db
-      .select({ userId: schema.internOnboarding.userId, payment: sql<Record<string, unknown> | null>`${schema.internOnboarding.extraData}->'payment'` })
+      .select({ userId: schema.internOnboarding.userId, payment: sql<Record<string, unknown> | null>`${schema.internOnboarding.extraData}->'payment'`, score: sql<unknown>`${schema.internOnboarding.extraData}->'findternScore'` })
       .from(schema.internOnboarding)
       .orderBy(...latestOnboardingOrder(schema.internOnboarding)),
     db
@@ -39,11 +41,11 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
       .from(schema.collegeMemberships)
       .where(sql`${schema.collegeMemberships.leftAt} IS NULL`),
     getInternActivationFeeMinor().catch(() => NaN),
-    db.execute<{ id: string; intern_id: string; employer_id: string; company_email: string | null; offer_details: unknown; currency: string | null }>(sql`
-      SELECT p.id, p.intern_id, p.employer_id, e.company_email, p.offer_details, p.currency
+    db.execute<{ id: string; intern_id: string; employer_id: string; company_email: string | null; company_name: string | null; offer_details: unknown; currency: string | null; hired_at: string | Date | null }>(sql`
+      SELECT p.id, p.intern_id, p.employer_id, e.company_email, e.company_name, p.offer_details, p.currency, p.hired_at
       FROM proposals p LEFT JOIN employers e ON e.id = p.employer_id
       WHERE ${hiredWhere("p")}`),
-    db.select({ id: P.id, status: P.status, amountMinor: P.amountMinor, currency: P.currency, raw: P.raw, paidAt: P.paidAt }).from(P),
+    db.select({ id: P.id, employerId: P.employerId, status: P.status, amountMinor: P.amountMinor, currency: P.currency, raw: P.raw, paidAt: P.paidAt }).from(P),
     db.select().from(schema.employerPaymentProposals),
     db
       .select({ internId: schema.internPayouts.internId, minor: sql<number>`coalesce(sum(${inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency)}), 0)::bigint` })
@@ -54,7 +56,12 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
   const fullFeeInrMinor = Number.isFinite(feeSetting) && feeSetting > 0 ? feeSetting : PRICING_DEFAULTS.activationFeeInrMinor;
 
   const flagOf = new Map<string, Record<string, unknown> | null>();
-  for (const o of onboarding) if (!flagOf.has(o.userId)) flagOf.set(o.userId, o.payment);
+  const scoreOf = new Map<string, number>();
+  for (const o of onboarding) {
+    if (!flagOf.has(o.userId)) flagOf.set(o.userId, o.payment);
+    const sc = Number(o.score);
+    if (!scoreOf.has(o.userId) && o.score !== null && Number.isFinite(sc)) scoreOf.set(o.userId, sc);
+  }
   const payOf = new Map<string, typeof payments>();
   for (const p of payments) payOf.set(p.internId, [...(payOf.get(p.internId) ?? []), p]);
   const routeOf = new Map(memberships.map((m) => [m.userId, m.verifiedBy]));
@@ -64,6 +71,9 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
     const flagAmount = Number(obj(flag).finalAmountMinor ?? obj(flag).amountMinor ?? 0);
     return {
       id: u.id,
+      name: `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || "Candidate",
+      email: u.email,
+      signedUpAt: u.createdAt ? new Date(u.createdAt).toISOString() : null,
       cohort: classifyStudent({
         payments: (payOf.get(u.id) ?? []).map((p) => ({ status: p.status, gateway: p.gateway, amountMinor: p.amountMinor, currency: p.currency, raw: p.raw })),
         flagPaid: legacyFeeFlag({ payment: flag }),
@@ -102,7 +112,11 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
     if (isTestEmployer({ id: h.employer_id, companyEmail: h.company_email })) continue;
     const offer = parseOffer(h.offer_details, h.currency);
     const track = isPayrollFullTime(offer) ? "payroll" : offer.fullTime !== null ? "fulltime" : "internship";
-    const score = offerScore(h.offer_details);
+    // The band comes from the score the offer was priced on, else the candidate's current Findtern Score.
+    const score = offerScore(h.offer_details) ?? scoreOf.get(h.intern_id) ?? null;
+    const theirOrders = settledOrders(orders.filter((o) => o.employerId === h.employer_id));
+    const side = track === "internship" ? employerSide(h.id, offer, theirOrders, h.hired_at) : null;
+    const ft = offer.fullTime;
     // The fee the first paid order recorded for this hire (as billing-plan's recordedFeeOf), in that order's currency.
     const first = (ordersOf.get(h.id) ?? [])
       .slice()
@@ -112,10 +126,18 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
       proposalId: h.id,
       internId: h.intern_id,
       track,
-      band: track === "internship" && score !== null ? bandIdForScore(score) : null,
+      band: score !== null ? bandIdForScore(score) : null,
       fee: first ? addMoney(NO_MONEY, orderRecordedFee(first.raw, h.id), first.currency) : NO_MONEY,
       feeOnFile: first !== undefined,
       payrollFee: payrollFeeOf.get(h.id) ?? NO_MONEY,
+      score,
+      company: h.company_name ?? "Company",
+      role: offer.roleTitle,
+      hiredAt: h.hired_at ? new Date(h.hired_at).toISOString() : null,
+      channel: ft ? (ft.driveId || ft.feeRate ? "campus" : "standard") : null,
+      feeRatePct: ft ? (ft.feeRate ? ft.feeRate * 100 : 8.33) : null,
+      ctc: ft?.annualCtcMinor ? addMoney(NO_MONEY, ft.annualCtcMinor, offer.currency) : NO_MONEY,
+      stipendReceived: side ? addMoney(NO_MONEY, side.paidInFull ? side.totalMinor : side.monthlyMinor * side.paidMonths, side.currency) : NO_MONEY,
     });
   }
 

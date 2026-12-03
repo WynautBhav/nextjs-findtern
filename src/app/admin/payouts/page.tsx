@@ -551,7 +551,7 @@ async function BonusesView({ params }: { params: Record<string, string> }) {
         empty={
           filtered
             ? { title: "No bonuses match", body: "Nothing matches this search or filter.", action: { href: `${BASE}?tab=bonuses`, label: "Clear filters" } }
-            : { title: "No completed internships yet", body: "A bonus is created when an internship's last timesheet is approved." }
+            : { title: "No completed internships yet", body: "A bonus is created when the company marks the internship completed." }
         }
       />
     </>

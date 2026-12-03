@@ -8,6 +8,7 @@ import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
+import { DateInput } from "@/components/admin/date-input";
 
 const FIELD = "h-10 w-full rounded-md border border-ink-300 bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 md:text-sm touch:h-11 disabled:opacity-60";
 const todayIst = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -109,7 +110,7 @@ export function RecordRefundButton({ orderId, currency, leftMinor, party, classN
               <label htmlFor={`${uid}-date`} className="text-sm font-medium text-foreground">
                 Refund date
               </label>
-              <input id={`${uid}-date`} type="date" required max={todayIst()} value={refundedOn} onChange={(e) => setRefundedOn(e.target.value)} className={FIELD} disabled={busy} />
+              <DateInput id={`${uid}-date`} required max={todayIst()} value={refundedOn} onChange={(e) => setRefundedOn(e.target.value)} className={FIELD} disabled={busy} />
             </div>
             <div className="space-y-1.5">
               <label htmlFor={`${uid}-reason`} className="text-sm font-medium text-foreground">

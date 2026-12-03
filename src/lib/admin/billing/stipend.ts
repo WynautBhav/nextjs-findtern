@@ -36,12 +36,35 @@ const fields = {
 
 export const PAYOUT_KINDS = ["stipend", "completion_bonus", "payroll"] as const;
 
-/** `kind` is an allow-list; `proposalId` (the internship, or for payroll the full-time hire) is read only for a completion bonus or a payroll salary, whose row must be tied to one. */
+/**
+ * How a stipend amount was reached (Stipend tab › Log a payment): the month, the unpaid hours and the deduction they
+ * cost. Stored on the row as `raw.stipend`; the deduction leaves the internship's total liability for good.
+ */
+export const stipendBreakdownSchema = z.object({
+  month: z.number().int().min(1).max(24),
+  monthlyMinor: z.number().int().min(0).max(MAX_STIPEND_MINOR),
+  hourlyMinor: z.number().min(0).max(MAX_STIPEND_MINOR),
+  workedHours: z.number().min(0).max(1000),
+  absentHours: z.number().min(0).max(1000),
+  unpaidHours: z.number().min(0).max(1000),
+  deductionMinor: z.number().int().min(0).max(MAX_STIPEND_MINOR),
+});
+export type StipendBreakdownInput = z.infer<typeof stipendBreakdownSchema>;
+
+/**
+ * `kind` is an allow-list; `proposalId` (the internship, or for payroll the full-time hire) is required for a completion
+ * bonus or a payroll salary, and optional for a stipend (Log a payment ties the month to its internship). `breakdown`
+ * is read only for a stipend tied to an internship, and its deduction must leave exactly the amount paid.
+ */
 export const createSchema = z
-  .object({ internId: z.string().trim().min(1, "Pick a candidate").max(64), kind: z.enum(PAYOUT_KINDS, { error: "Pick Stipend, Completion bonus or Payroll salary" }).optional(), proposalId: trimmed(64).optional(), ...fields })
+  .object({ internId: z.string().trim().min(1, "Pick a candidate").max(64), kind: z.enum(PAYOUT_KINDS, { error: "Pick Stipend, Completion bonus or Payroll salary" }).optional(), proposalId: trimmed(64).optional(), breakdown: stipendBreakdownSchema.optional(), ...fields })
   .superRefine((b, ctx) => {
     if (b.kind === "completion_bonus" && !b.proposalId) ctx.addIssue({ code: "custom", path: ["proposalId"], message: "Pick the internship this bonus is for" });
     if (b.kind === "payroll" && !b.proposalId) ctx.addIssue({ code: "custom", path: ["proposalId"], message: "Pick the full-time hire this salary is for" });
+    if (b.breakdown) {
+      if ((b.kind ?? "stipend") !== "stipend" || !b.proposalId) ctx.addIssue({ code: "custom", path: ["breakdown"], message: "A stipend breakdown needs its internship" });
+      else if (b.breakdown.deductionMinor > b.breakdown.monthlyMinor) ctx.addIssue({ code: "custom", path: ["breakdown"], message: "The deduction is more than the month's stipend" });
+    }
   });
 
 /** Why a proposal cannot take a payroll salary payment (null when it can): it must be a hire on a USD full-time offer, the kind Findtern runs payroll for. */
@@ -67,7 +90,7 @@ export const paidAtOf = (paidOn: string, paidTime: string = NO_TIME) => new Date
 /** `HH:mm` India time of an instant. */
 export const istHm = (when: Date) => new Date(when.getTime() + 330 * 60_000).toISOString().slice(11, 16);
 
-export type ManualRaw = { source: typeof MANUAL_SOURCE; proposalId?: string; paymentId?: string; opsNote?: string; loggedBy: string; loggedAt: string };
+export type ManualRaw = { source: typeof MANUAL_SOURCE; proposalId?: string; paymentId?: string; opsNote?: string; loggedBy: string; loggedAt: string; stipend?: StipendBreakdownInput };
 
 export const isManualPayout = (raw: unknown): boolean => typeof raw === "object" && raw !== null && (raw as { source?: unknown }).source === MANUAL_SOURCE;
 
@@ -75,8 +98,10 @@ export const isManualPayout = (raw: unknown): boolean => typeof raw === "object"
 export function manualPayoutValues(input: z.infer<typeof createSchema>, adminId: string, now: Date = new Date()) {
   const raw: ManualRaw = {
     source: MANUAL_SOURCE,
-    // A payroll row links its hire as stipend rows do (raw.proposalId); stipend readers skip it by kind.
-    ...(input.kind === "payroll" ? { proposalId: input.proposalId } : {}),
+    // A payroll row links its hire as stipend rows do (raw.proposalId); stipend readers skip it by kind. A stipend
+    // logged against its internship links it too, so it counts as that month (stipendDues) and carries its breakdown.
+    ...(input.kind === "payroll" || ((input.kind ?? "stipend") === "stipend" && input.proposalId) ? { proposalId: input.proposalId } : {}),
+    ...((input.kind ?? "stipend") === "stipend" && input.proposalId && input.breakdown ? { stipend: input.breakdown } : {}),
     ...(input.paymentId ? { paymentId: input.paymentId } : {}),
     ...(input.notes ? { opsNote: input.notes } : {}),
     loggedBy: adminId,

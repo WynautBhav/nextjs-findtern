@@ -12,7 +12,7 @@ import { StipendDialog, type StipendPreset } from "@/app/admin/billing/stipend-d
  * guarantee refund flow. With `preset` the candidate, type and offer are fixed. The page refreshes after a save, so
  * the new payment is in the list and the figures at once.
  */
-export function EnterPaymentButton({ label = "Enter a new payment", preset, variant = "primary" }: { label?: string; preset?: StipendPreset; variant?: "primary" | "outline" }) {
+export function EnterPaymentButton({ label = "Enter a new payment", preset, variant = "primary", kinds = ["stipend", "payroll"] }: { label?: string; preset?: StipendPreset; variant?: "primary" | "outline"; kinds?: ("stipend" | "payroll")[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
@@ -29,7 +29,7 @@ export function EnterPaymentButton({ label = "Enter a new payment", preset, vari
       {open ? (
         <StipendDialog
           edit={null}
-          kinds={["stipend", "payroll"]}
+          kinds={kinds}
           preset={preset}
           onClose={() => setOpen(false)}
           onSaved={(message) => {

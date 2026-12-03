@@ -163,6 +163,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "intern.activation_marked_paid": { orderId: "ord_1", amountMinor: 49900, reference: "UTR412345678901" },
   "intern.marked_completed": { proposalId: "pr-1", bonusMinor: 100000 },
   "intern.completed_auto": { proposalId: "pr-1", timesheetId: "t-1", approverRole: "employer", bonusMinor: 100000 },
+  "intern.completed_by_employer": { proposalId: "pr-1", approverRole: "employer", bonusMinor: 100000 },
   "intern.approval_update": { approvalStatus: { from: "Pending", to: "Approved" } },
   "intern.ratings_update": { communication: 8, coding: 7, aptitude: 6, interview: 9, findternScore: { from: 7, to: 8 } },
   "intern.academics_update": { changes: { score: { from: "", to: "8.4" }, scoreType: { from: "", to: "cgpa" } }, offers: 1 },

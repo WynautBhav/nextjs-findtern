@@ -95,7 +95,7 @@ export default async function InternGuaranteePage({ searchParams }: { searchPara
         if (r.canRefund && mayRefund) return <span className="text-xs text-text-subtle">Not paid through Razorpay</span>;
         if ((r.guaranteeStatus === "due" || r.guaranteeStatus === "overdue") && !r.canRefund) {
           return (
-            <Link href={`${internTabPath("payments")}?type=refund`} className="text-xs font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+            <Link href={internTabPath("refund")} className="text-xs font-medium text-foreground underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Refund started
             </Link>
           );

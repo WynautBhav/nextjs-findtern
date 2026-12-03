@@ -1,10 +1,11 @@
 "use client";
 
 import { useId, useState } from "react";
-import { CalendarDays } from "lucide-react";
+import { flushSync } from "react-dom";
 
 import { AutoSubmitForm } from "@/components/app/auto-submit-form";
 import { cn } from "@/lib/utils";
+import { CalendarButton } from "./date-input.tsx";
 import { FILTER_CONTROL, FilterField } from "./filter-controls.tsx";
 
 /**
@@ -57,6 +58,12 @@ export function DateRangeForm({
   const skip = new Set([fromKey, toKey, "page", ...drop]);
   const fromId = useId();
   const toId = useId();
+  /** A day picked on the calendar: shown in the field, then applied at once (the hidden ISO field updated first). */
+  const pick = (input: HTMLInputElement | null, set: (iso: string) => void, iso: string) => {
+    if (input) input.value = toDmy(iso);
+    flushSync(() => set(iso));
+    input?.form?.requestSubmit();
+  };
 
   return (
     <AutoSubmitForm className={cn("flex flex-wrap items-end gap-x-2.5 gap-y-3 max-sm:w-full", className)}>
@@ -69,10 +76,10 @@ export function DateRangeForm({
       {to ? <input type="hidden" name={toKey} value={to} /> : null}
       {(
         [
-          [fromLabel, params[fromKey], setFrom, fromId],
-          [toLabel, params[toKey], setTo, toId],
+          [fromLabel, params[fromKey], setFrom, fromId, from],
+          [toLabel, params[toKey], setTo, toId, to],
         ] as const
-      ).map(([label, initial, set, id]) => (
+      ).map(([label, initial, set, id, iso]) => (
         <FilterField key={label} label={label} htmlFor={id} className="max-sm:flex-1">
           <div className="relative">
             {/* Uncontrolled on purpose: AutoSubmitForm compares the value with
@@ -89,7 +96,7 @@ export function DateRangeForm({
               onChange={(e) => set(toIso(e.target.value))}
               className={field}
             />
-            <CalendarDays aria-hidden className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-text-subtle" />
+            <CalendarButton label={`${label}: pick a day on the calendar`} value={iso} onPick={(d) => pick(document.getElementById(id) as HTMLInputElement | null, set, d)} />
           </div>
         </FilterField>
       ))}

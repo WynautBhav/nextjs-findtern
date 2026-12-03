@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { csvFilename, csvResponse, toCsv } from "@/lib/admin/csv";
 import { documentAccess } from "@/lib/admin/finance/documents";
-import { filterInvoices, invoiceCsvColumns, parseInvoiceCols, parseInvoiceFilters } from "@/lib/admin/finance/intern-invoices";
+import { filterInvoices, invoiceCsvColumns, parseInvoiceCols, parseInvoiceFilters, sortInvoices } from "@/lib/admin/finance/intern-invoices";
 import { loadInternInvoiceRows } from "@/lib/admin/finance/intern-invoices-load";
 import { flattenParams } from "@/lib/admin/params";
 import { getSession } from "@/lib/auth";
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   const params = flattenParams(Object.fromEntries(new URL(req.url).searchParams.entries()));
   const filters = parseInvoiceFilters(params);
   const cols = parseInvoiceCols(params.cols);
-  const rows = filterInvoices(await loadInternInvoiceRows(), filters);
+  const rows = sortInvoices(filterInvoices(await loadInternInvoiceRows(), filters), params);
   if (rows.length > MAX_ROWS) return NextResponse.json({ error: `More than ${MAX_ROWS} invoices match. Narrow the filters (dates, promo) and export again.` }, { status: 413 });
   try {
     await recordAdminAudit(getDb(), { adminId: session.uid, action: "export.intern_billing", targetType: "intern_invoices", meta: { list: "invoices", rows: rows.length, filters, cols } }, { strict: true });

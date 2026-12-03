@@ -132,3 +132,10 @@ test("CSV is exactly the on-screen columns, one line per row, for the rows of th
   assert.equal(lines[1], "OLD625,Individual,Expired,100,32,₹625,11 Oct 2026,11 Nov 2026");
   assert.equal(lines[3], "PAUSED,Individual,Inactive,No limit,7,₹625,11 Oct 2026,");
 });
+
+test("a full waiver is a 100% percentage code or the full_waiver type; a 100% fixed amount is not one", () => {
+  assert.equal(by("e").fullWaiver, true); // JKLU, 100%
+  assert.equal(by("a").fullWaiver, false);
+  const extra = buildPromoRows([src({ id: "w", code: "FREE-X", discountType: "full_waiver", discountValue: 0 }), src({ id: "f", code: "FIX", discountType: "fixed", discountValue: 100 })], [], NOW);
+  assert.deepEqual(extra.map((r) => r.fullWaiver), [true, false]);
+});

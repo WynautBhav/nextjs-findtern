@@ -73,3 +73,27 @@ test("promo numbers above the integer column are refused with a message, not sto
     assert.match(r.success ? "" : r.error.issues[0].message, /too large|at most/i, name);
   }
 });
+
+import { promoCreateAudienceProblem } from "./promo-edit-rules.ts";
+
+test("create audience: a student code is an intern code with no college", () => {
+  assert.equal(promoCreateAudienceProblem({ audience: "student", appliesTo: "intern", collegeId: null }), null);
+  assert.equal(promoCreateAudienceProblem({ audience: "student", appliesTo: "intern" }), null);
+  assert.ok(promoCreateAudienceProblem({ audience: "student", appliesTo: "intern", collegeId: "c1" }), "a student code can't carry a college");
+  for (const appliesTo of ["employer", "both", "subscription"]) assert.ok(promoCreateAudienceProblem({ audience: "student", appliesTo }), `student code scoped ${appliesTo}`);
+});
+
+test("create audience: a college code is an intern code for one named college", () => {
+  assert.equal(promoCreateAudienceProblem({ audience: "college", appliesTo: "intern", collegeId: "c1" }), null);
+  assert.ok(promoCreateAudienceProblem({ audience: "college", appliesTo: "intern", collegeId: null }), "college required");
+  assert.ok(promoCreateAudienceProblem({ audience: "college", appliesTo: "intern", collegeId: "" }), "college required");
+  for (const appliesTo of ["employer", "both", "subscription"]) assert.ok(promoCreateAudienceProblem({ audience: "college", appliesTo, collegeId: "c1" }), `college code scoped ${appliesTo}`);
+});
+
+test("create audience: an intern-scoped code must say student or college; other scopes need no audience", () => {
+  assert.ok(promoCreateAudienceProblem({ appliesTo: "intern" }));
+  assert.equal(promoCreateAudienceProblem({ appliesTo: "employer" }), null);
+  assert.equal(promoCreateAudienceProblem({ appliesTo: "subscription" }), null);
+  assert.equal(promoCreateAudienceProblem({ appliesTo: "both" }), null);
+  assert.ok(promoCreateAudienceProblem({ appliesTo: "employer", collegeId: "c1" }), "only a college code has a college");
+});

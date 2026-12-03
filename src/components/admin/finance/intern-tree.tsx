@@ -1,15 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { BreakdownTrigger } from "@/components/admin/finance/smart-table";
 import { cn } from "@/lib/utils";
 
 /**
  * The Intern dashboard's money tree (owner sketch 4): nodes in columns on the deep card, joined by flows whose
  * thickness is the number of students or hires going that way (a Sankey drawn honestly: thickness ∝ count, stacked where
  * several leave or join one node). The selected group's path is lit; the rest stay quiet. Phone: the same nodes as an
- * indented list. Every node that has a list behind it is a link.
+ * indented list. Every node opens the list behind it in a floating pop-up (owner spec, 3 Dec 2026: no redirects).
  */
 
 export type TreeNode = {
@@ -18,7 +18,8 @@ export type TreeNode = {
   /** The figure: a count or a money string. */
   value: string;
   sub?: string;
-  href?: string;
+  /** The admin JSON route of the list behind the figure (a DataSet); every node has one. */
+  breakdown?: string;
   /** On the selected path (lit). */
   lit?: boolean;
   /** The selected group node. */
@@ -104,15 +105,17 @@ function Node({ n }: { n: TreeNode }) {
         ? "bg-[color:color-mix(in_srgb,var(--admin-deep-ink)_14%,var(--admin-deep))]"
         : "bg-[color:color-mix(in_srgb,var(--admin-deep-ink)_7%,var(--admin-deep))]",
   );
-  return n.href ? (
-    <Link
-      data-node={n.id}
-      href={n.href}
-      aria-current={n.current ? "true" : undefined}
-      className={cn(box, FOCUS, !n.current && "hover:bg-[color:color-mix(in_srgb,var(--admin-deep-ink)_20%,var(--admin-deep))]")}
-    >
-      {body}
-    </Link>
+  return n.breakdown ? (
+    <div data-node={n.id} className="relative z-10">
+      <BreakdownTrigger
+        href={n.breakdown}
+        label={`${n.label}: ${n.value}. Open the list`}
+        storageKey={`intern-dash-${n.id.split("-")[0]}`}
+        className={cn(box, "w-full text-left", FOCUS, !n.current && "hover:bg-[color:color-mix(in_srgb,var(--admin-deep-ink)_20%,var(--admin-deep))]")}
+      >
+        {body}
+      </BreakdownTrigger>
+    </div>
   ) : (
     <div data-node={n.id} className={box}>
       {body}

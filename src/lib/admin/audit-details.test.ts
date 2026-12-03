@@ -63,7 +63,7 @@ test("an older payout export logged as a candidates export is labelled by its ty
   const meta = { rows: 152, filters: { entity: "payouts" }, fullAccountNumbers: false };
   assert.equal(auditActionLabel("export.interns", meta), "Exported payouts");
   assert.equal(describeAudit("export.interns", meta), "Exported 152 rows of payouts");
-  assert.deepEqual(describeTarget("export.interns", "intern", null, meta, names), { name: "Payouts", href: "/admin/finance/intern/payments?type=stipend" });
+  assert.deepEqual(describeTarget("export.interns", "intern", null, meta, names), { name: "Payouts", href: "/admin/finance/intern/stipend" });
   assert.equal(auditActionLabel("export.interns", { rows: 3, filters: { type: "interns" } }), "Exported candidates");
   assert.equal(auditActionLabel("export.interns", { rows: 3, filters: { kind: "fulltime" } }), "Exported candidates");
   assert.equal(auditActionLabel("promo.update", {}), "Edited a promo code");

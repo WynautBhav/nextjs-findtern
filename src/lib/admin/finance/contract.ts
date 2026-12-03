@@ -74,29 +74,34 @@ export type FilterKey = keyof typeof FILTERS;
  * Billing & payments › Intern (owner sketches, 2 Dec 2026): seven tabs, each its own page. The section key stays
  * `candidates`, so every older link (overview cards, palette, dashboard queues) keeps one name for it.
  */
-export const INTERN_TABS = ["dashboard", "invoices", "promo", "payments", "guarantee", "payroll", "reports"] as const;
+export const INTERN_TABS = ["dashboard", "invoices", "promo", "stipend", "refund", "payroll", "bonus"] as const;
 export type InternTab = (typeof INTERN_TABS)[number];
 export const INTERN_TAB_LABEL: Record<InternTab, string> = {
   dashboard: "Dashboard",
   invoices: "Invoices",
   promo: "Promo codes",
-  payments: "Payments to candidates",
-  guarantee: "Guaranteed internship",
-  payroll: "Payroll (full time)",
-  reports: "Reports",
+  stipend: "Stipend",
+  refund: "Refund",
+  payroll: "Payroll",
+  bonus: "Completion bonus",
 };
-export const internTabPath = (tab: InternTab) => (tab === "dashboard" ? SECTION_PATH.candidates : `${SECTION_PATH.candidates}/${tab}`);
+/** Intern pages that left the tab bar (owner spec, 3 Dec 2026) but stay one click away from the Dashboard. */
+export const INTERN_EXTRA_PAGES = { guarantee: "Guaranteed internship", reports: "Reports" } as const;
+export type InternPage = InternTab | keyof typeof INTERN_EXTRA_PAGES;
+export const internTabPath = (tab: InternPage) => (tab === "dashboard" ? SECTION_PATH.candidates : `${SECTION_PATH.candidates}/${tab}`);
+/** The tab that lists one kind of payment to candidates (the old Payments to candidates `?type=`). */
+export const PAYMENT_TYPE_TAB: Record<PaymentType, InternTab> = { stipend: "stipend", bonus: "bonus", refund: "refund", payroll: "payroll" };
 
 /** Payments to candidates: `?type=` values (the strip's figures), each the kind of money paid out. */
 export const PAYMENT_TYPES = { stipend: "Stipends", bonus: "Completion bonuses", refund: "Refunds", payroll: "Payroll paid" } as const;
 export type PaymentType = keyof typeof PAYMENT_TYPES;
 
 /** An older candidate `view` → the Intern tab that now shows it (and the payment type it filters to). */
-const CANDIDATE_VIEW_TAB: Record<string, { tab: InternTab; type?: PaymentType }> = {
+const CANDIDATE_VIEW_TAB: Record<string, { tab: InternPage }> = {
   fees: { tab: "invoices" },
-  payouts: { tab: "payments", type: "stipend" },
-  bonuses: { tab: "payments", type: "bonus" },
-  refunds: { tab: "payments", type: "refund" },
+  payouts: { tab: "stipend" },
+  bonuses: { tab: "bonus" },
+  refunds: { tab: "refund" },
   guarantee: { tab: "guarantee" },
 };
 
@@ -108,7 +113,6 @@ export function financeHref(section: FinanceSection, params: Partial<Record<"vie
   if (mapped) {
     path = internTabPath(mapped.tab);
     delete rest.view;
-    if (mapped.type) rest.type = mapped.type;
   }
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(rest)) if (v) q.set(k, v);

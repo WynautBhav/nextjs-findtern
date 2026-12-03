@@ -73,3 +73,17 @@ export function promoMakesFree(
   if (scope === "intern" || scope === "both") return value >= prices.activationMinor;
   return false;
 }
+
+/**
+ * Admin create: who a new code is for. "student" = an intern code with no college; "college" = an intern code bound to one
+ * college. An intern-scoped code must say which; the other scopes (hiring, subscription, both) name no audience and no college.
+ */
+export function promoCreateAudienceProblem({ audience, appliesTo, collegeId }: { audience?: "student" | "college"; appliesTo?: string | null; collegeId?: string | null }): string | null {
+  if (audience === undefined) {
+    if (appliesTo === "intern") return "Choose whether this code is for students or for a college";
+    return collegeId ? "Only a college code names a college" : null;
+  }
+  if (appliesTo !== "intern") return "A student or college code is an intern code";
+  if (audience === "student") return collegeId ? "A student code can't belong to a college" : null;
+  return collegeId ? null : "Choose the college this code is for";
+}

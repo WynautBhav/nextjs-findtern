@@ -3,13 +3,15 @@ import Link from "next/link";
 
 import { InternHeader } from "@/components/admin/finance/intern-header";
 import { InternTreeDiagram, type TreeEdge, type TreeNode } from "@/components/admin/finance/intern-tree";
+import { BreakdownTrigger } from "@/components/admin/finance/smart-table";
 import { AdminLoadError, Panel, PanelHeader } from "@/components/admin/panel";
 import { formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
-import { financeHref, internTabPath } from "@/lib/admin/finance/contract";
-import { internTree, TREE_SCOPE_LABEL, TREE_SCOPES, type InternTree, type TreeInput, type TreeScope } from "@/lib/admin/finance/intern-tree";
+import { INTERN_EXTRA_PAGES, internTabPath } from "@/lib/admin/finance/contract";
+import { BAND_RANGE, hiringFeeLabel, internTree, TREE_SCOPE_LABEL, TREE_SCOPES, type InternTree, type TreeInput, type TreeScope } from "@/lib/admin/finance/intern-tree";
+import type { TreeNodeKey } from "@/lib/admin/finance/intern-tree-breakdown";
 import { loadInternTreeInput } from "@/lib/admin/finance/intern-tree-load";
 import { flattenParams, type RawSearchParams } from "@/lib/admin/params";
-import { formatMoney } from "@/lib/format";
+import { getPricingConfig } from "@/lib/platform-settings";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Intern billing · Finance · Admin" };
@@ -18,49 +20,73 @@ export const dynamic = "force-dynamic";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const n = (x: number) => x.toLocaleString("en-IN");
 const money = (m: Money) => formatMoneyTotal(m, "split");
-const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: false });
 const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)}%` : "—");
 const scopeHref = (s: TreeScope) => (s === "paid" ? internTabPath("dashboard") : `${internTabPath("dashboard")}?scope=${s}`);
-/** A fee figure, or why it is missing: hires whose paid order recorded no fee are "not on file", never a ₹0 charge. */
-const feeSub = (missing: number, fallback: string) => (missing ? `${plural(missing, "hire", "hires")} with no fee on file` : fallback);
 const plural = (k: number, one: string, many: string) => `${n(k)} ${k === 1 ? one : many}`;
+/** The JSON list behind a figure, for its pop-up (intern-tree-breakdown.ts). */
+const list = (node: TreeNodeKey, scope: TreeScope) => `/api/admin/finance/intern/dashboard?node=${node}&scope=${scope}`;
 
-function build(t: InternTree): { columns: TreeNode[][]; edges: TreeEdge[]; outline: (TreeNode & { depth: number })[] } {
+/**
+ * The tree's nodes and flows. Owner spec, 3 Dec 2026: every figure opens its list; hires count over both tracks (a
+ * student hired on an internship and then full time is two hires), bands are Findtern Score bands, the hiring-fee card
+ * shows counts only, and payroll and money paid out stay off the dashboard (Payroll, Stipend tabs).
+ */
+function build(t: InternTree, input: TreeInput, hiringFee: string | undefined): { columns: TreeNode[][]; edges: TreeEdge[]; outline: (TreeNode & { depth: number })[] } {
   const inScope = (g: string) => g !== "unpaid" && (t.scope === "paid" || g === t.scope);
+  const ftHires = t.fulltime.hires + t.payroll.hires;
+  const ftStudents = new Set(input.hires.filter((h) => h.track !== "internship" && inScopeOf(input, t.scope, h.internId)).map((h) => h.internId)).size;
   const groups: TreeNode[] = t.groups.map((g) => ({
     id: `g-${g.key}`,
     label: g.label,
     value: n(g.count),
     sub: `${pct(g.count, t.signedUp)} of sign-ups${g.waived ? ` · ${n(g.waived)} fully waived` : ""}`,
-    href: g.key === "unpaid" ? "/admin/interns?payment=unpaid" : scopeHref(g.key as TreeScope),
+    breakdown: list(`g-${g.key}` as TreeNodeKey, t.scope),
     lit: inScope(g.key),
     current: g.key === t.scope,
   }));
-  const signed: TreeNode = { id: "signed", label: "Total signed up", value: n(t.signedUp), sub: "Every intern account", lit: true };
-  const paid: TreeNode = { id: "paid", label: t.scope === "paid" ? "All paid" : TREE_SCOPE_LABEL[t.scope], value: n(t.paid), sub: `${n(t.hired)} hired · ${pct(t.hired, t.paid)}`, lit: true, lead: true, href: financeHref("candidates", { view: "fees", ...(t.scope !== "paid" ? { route: t.scope } : {}) }) };
+  const signed: TreeNode = { id: "signed", label: "Total signed up", value: n(t.signedUp), sub: "Every intern account", lit: true, breakdown: list("signed", t.scope) };
+  const paid: TreeNode = {
+    id: "paid",
+    label: t.scope === "paid" ? "All paid" : TREE_SCOPE_LABEL[t.scope],
+    // The card is the hires (owner spec: Paid the full fee = 5 internship + 1 full time = 6 hired), so its pop-up's rows equal its figure.
+    value: `${n(t.hires)} hired`,
+    sub: `${n(t.internship.hires)} internship + ${n(ftHires)} full time · of ${plural(t.paid, "paid student", "paid students")}`,
+    lit: true,
+    lead: true,
+    breakdown: list("hired", t.scope),
+  };
   const tracks: TreeNode[] = [
-    { id: "t-intern", label: "Hired on internship", value: n(t.internship.students), sub: `Students · ${plural(t.internship.hires, "hire", "hires")}`, lit: true },
-    { id: "t-ft", label: "Hired on full time", value: n(t.fulltime.students), sub: `Students · ${plural(t.fulltime.hires, "hire", "hires")}`, lit: true, href: financeHref("employers", { view: "payments", type: "fulltime" }) },
-    { id: "t-payroll", label: "Payroll hired", value: n(t.payroll.students), sub: "Students on Findtern payroll", lit: true, href: internTabPath("payroll") },
-    { id: "t-none", label: "Not hired yet", value: n(t.notHired), sub: "Students, paid, no hire" },
+    { id: "t-intern", label: "Hired on internship", value: n(t.internship.hires), sub: plural(t.internship.students, "student", "students"), lit: true, breakdown: list("t-intern", t.scope) },
+    { id: "t-ft", label: "Hired on full time", value: n(ftHires), sub: plural(ftStudents, "student", "students"), lit: true, breakdown: list("t-ft", t.scope) },
+    { id: "t-none", label: "Not hired yet", value: n(t.notHired), sub: "Students, paid, no hire", breakdown: list("t-none", t.scope) },
   ];
-  const bands: TreeNode[] = t.internship.bands.map((b) => ({ id: `b-${b.id ?? "none"}`, label: b.label, value: n(b.count), sub: plural(b.count, "hire", "hires"), lit: b.count > 0 }));
+  const bands: TreeNode[] = t.internship.bands.map((b) => ({
+    id: `b-${b.id ?? "none"}`,
+    label: b.id ? `${b.label} band` : b.label,
+    value: n(b.count),
+    sub: b.id ? `Score ${BAND_RANGE[b.id]} · ${plural(b.count, "hire", "hires")}` : plural(b.count, "hire", "hires"),
+    lit: b.count > 0,
+    breakdown: list(`b-${b.id ?? "none"}` as TreeNodeKey, t.scope),
+  }));
+  // Counts only on the card (owner spec); the pop-up has the money, fee and stipend in two columns.
+  const internHires = input.hires.filter((h) => h.track === "internship" && inScopeOf(input, t.scope, h.internId));
+  const withFee = internHires.filter((h) => h.feeOnFile).length;
+  const withStipend = internHires.filter((h) => (h.stipendReceived?.inr ?? 0) + (h.stipendReceived?.usd ?? 0) > 0).length;
+  const ft = input.hires.filter((h) => h.track === "fulltime" && inScopeOf(input, t.scope, h.internId));
+  const campus = ft.filter((h) => h.channel === "campus").length;
   const leaves: TreeNode[] = [
-    { id: "m-hire", label: "Hiring fee + stipend", value: money(t.internship.hiringFee), sub: `${feeSub(t.internship.feeNotOnFile, "Hiring fees received")} · + ${inr(t.internship.stipendInr)} stipend paid to interns`, lit: true, href: financeHref("employers", { view: "payments", type: "internship" }) },
-    { id: "m-ft", label: "Consultancy fees", value: money(t.fulltime.consultancyFee), sub: feeSub(t.fulltime.feeNotOnFile, "Full-time hiring fees received"), lit: true, href: financeHref("employers", { view: "payments", type: "fulltime" }) },
-    { id: "m-payroll", label: "Payroll fees", value: money(t.payroll.payrollFee), sub: "Paid payroll invoices, less salary", lit: true, href: internTabPath("payroll") },
+    { id: "m-hire", label: hiringFee ? `Hiring fee (${hiringFee}) + stipend received` : "Hiring fee + stipend received", value: n(t.internship.hires), sub: `${n(withFee)} hiring ${withFee === 1 ? "fee" : "fees"} · ${n(withStipend)} paying stipend`, lit: true, breakdown: list("m-hire", t.scope) },
+    { id: "m-ft", label: "Consulting fee (full time)", value: money(t.fulltime.consultancyFee), sub: `${n(ft.length - campus)} at 8.33% · ${n(campus)} at 1% (college drive)`, lit: true, breakdown: list("m-ft", t.scope) },
   ];
   const edges: TreeEdge[] = [
     ...t.groups.map((g) => ({ from: "signed", to: `g-${g.key}`, weight: g.count, lit: inScope(g.key) })),
     ...t.groups.filter((g) => inScope(g.key)).map((g) => ({ from: `g-${g.key}`, to: "paid", weight: g.count, lit: true })),
-    { from: "paid", to: "t-intern", weight: t.internship.students, lit: true },
-    { from: "paid", to: "t-ft", weight: t.fulltime.students, lit: true },
-    { from: "paid", to: "t-payroll", weight: t.payroll.students, lit: true },
+    { from: "paid", to: "t-intern", weight: t.internship.hires, lit: true },
+    { from: "paid", to: "t-ft", weight: ftHires, lit: true },
     { from: "paid", to: "t-none", weight: t.notHired },
     ...t.internship.bands.map((b) => ({ from: "t-intern", to: `b-${b.id ?? "none"}`, weight: b.count, lit: true })),
     ...t.internship.bands.map((b) => ({ from: `b-${b.id ?? "none"}`, to: "m-hire", weight: b.count, lit: true })),
     { from: "t-ft", to: "m-ft", weight: t.fulltime.hires, lit: true },
-    { from: "t-payroll", to: "m-payroll", weight: t.payroll.hires, lit: true },
   ];
   const outline = [
     { ...signed, depth: 0 },
@@ -72,57 +98,78 @@ function build(t: InternTree): { columns: TreeNode[][]; edges: TreeEdge[]; outli
     { ...tracks[1], depth: 2 },
     { ...leaves[1], depth: 3 },
     { ...tracks[2], depth: 2 },
-    { ...leaves[2], depth: 3 },
-    { ...tracks[3], depth: 2 },
   ];
   return { columns: [[signed], groups, [paid], tracks, bands, leaves], edges, outline };
 }
 
-/** "Same as above", side by side: each paid group's hires and what they brought in, and the total over all three. */
+/** Is this student in the tree's scope (paid, and in the group when one is picked)? The rule `internTree` counts by. */
+function inScopeOf(input: TreeInput, scope: TreeScope, internId: string): boolean {
+  const s = input.students.find((x) => x.id === internId);
+  if (!s) return false;
+  const g = s.cohort === "waived" ? "promo" : s.cohort;
+  return g !== "unpaid" && (scope === "paid" || g === scope);
+}
+
+const CELL_BTN = cn("rounded-sm underline-offset-4 decoration-[color:var(--admin-hatch)] hover:underline", FOCUS);
+
+/** "Same as above", side by side: each paid group's hires and the money they brought in. Incoming money only. */
 function GroupTable({ input, scope }: { input: TreeInput; scope: TreeScope }) {
   const rows = (["full", "promo", "college", "paid"] as const).map((s) => ({ s, t: internTree(input, s) }));
   const head = "px-3 py-2 text-xs font-normal text-text-subtle";
   return (
     <Panel>
-      <PanelHeader title="Each group, side by side" description="Hires and money per fee group. Pick a row to draw its tree." />
+      <PanelHeader title="Each group, side by side" description="Hires and the money they brought in. Pick a group to draw its tree; pick a number for its list." />
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[760px] text-sm">
+        <table className="w-full min-w-[640px] text-sm">
           <thead>
             <tr className="border-b border-[color:var(--admin-rule)] text-left">
               <th scope="col" className={head}>Group</th>
               <th scope="col" className={cn(head, "text-right")}>Students</th>
-              <th scope="col" className={cn(head, "text-right")}>Students hired</th>
+              <th scope="col" className={cn(head, "text-right")}>Hires</th>
               <th scope="col" className={cn(head, "text-right")}>Hire rate</th>
               <th scope="col" className={cn(head, "text-right")}>Hiring fees</th>
-              <th scope="col" className={cn(head, "text-right")}>Consultancy</th>
-              <th scope="col" className={cn(head, "text-right")}>Payroll fees</th>
-              <th scope="col" className={cn(head, "text-right")}>Stipend paid out</th>
+              <th scope="col" className={cn(head, "text-right")}>Consulting fees</th>
             </tr>
           </thead>
           <tbody>
             {rows.map(({ s, t }) => {
-              const hired = t.hired;
               const total = s === "paid";
+              const name = total ? "All paid students" : TREE_SCOPE_LABEL[s];
               return (
                 <tr key={s} aria-current={s === scope ? "true" : undefined} className={cn("border-b border-[color:var(--admin-rule)] last:border-0", total && "font-semibold", s === scope && "bg-brand-50")}>
                   <th scope="row" className="px-3 py-2.5 text-left font-medium">
                     <Link href={scopeHref(s)} className={cn("rounded-sm underline-offset-4 hover:underline", FOCUS)}>
-                      {total ? "All paid students" : TREE_SCOPE_LABEL[s]}
+                      {name}
                     </Link>
                   </th>
-                  <td className="nums px-3 py-2.5 text-right tabular-nums">{n(t.paid)}</td>
-                  <td className="nums px-3 py-2.5 text-right tabular-nums">{n(hired)}</td>
-                  <td className="nums px-3 py-2.5 text-right tabular-nums text-text-subtle">{pct(hired, t.paid)}</td>
-                  <td className="nums px-3 py-2.5 text-right tabular-nums">{money(t.internship.hiringFee)}</td>
-                  <td className="nums px-3 py-2.5 text-right tabular-nums">{money(t.fulltime.consultancyFee)}</td>
-                  <td className="nums px-3 py-2.5 text-right tabular-nums">{money(t.payroll.payrollFee)}</td>
-                  <td className="nums px-3 py-2.5 text-right tabular-nums">{inr(t.internship.stipendInr)}</td>
+                  <td className="nums px-3 py-2.5 text-right tabular-nums">
+                    <BreakdownTrigger href={list("paid", s)} label={`${name}: ${n(t.paid)} students. Open the list`} className={CELL_BTN} storageKey="intern-dash-students">
+                      {n(t.paid)}
+                    </BreakdownTrigger>
+                  </td>
+                  <td className="nums px-3 py-2.5 text-right tabular-nums">
+                    <BreakdownTrigger href={list("hired", s)} label={`${name}: ${n(t.hires)} hires. Open the list`} className={CELL_BTN} storageKey="intern-dash-hires">
+                      {n(t.hires)}
+                    </BreakdownTrigger>
+                  </td>
+                  <td className="nums px-3 py-2.5 text-right tabular-nums text-text-subtle">{pct(t.hired, t.paid)}</td>
+                  <td className="nums px-3 py-2.5 text-right tabular-nums">
+                    <BreakdownTrigger href={list("m-hire", s)} label={`${name}: hiring fees. Open the list`} className={CELL_BTN} storageKey="intern-dash-m">
+                      {money(t.internship.hiringFee)}
+                    </BreakdownTrigger>
+                  </td>
+                  <td className="nums px-3 py-2.5 text-right tabular-nums">
+                    <BreakdownTrigger href={list("m-ft", s)} label={`${name}: consulting fees. Open the list`} className={CELL_BTN} storageKey="intern-dash-m">
+                      {money(t.fulltime.consultancyFee)}
+                    </BreakdownTrigger>
+                  </td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
+      <p className="px-3 pb-3 text-xs text-text-subtle">Hire rate is students hired over students paid; a student hired twice is one student and two hires.</p>
     </Panel>
   );
 }
@@ -140,11 +187,24 @@ export default async function InternDashboardPage({ searchParams }: { searchPara
   const t = input ? internTree(input, scope) : null;
   const all = input ? internTree(input, "paid") : null;
   const subtitle = all ? `${n(all.signedUp)} signed up · ${n(all.paid)} paid · ${pct(all.hired, all.paid)} of them hired` : undefined;
-  const view = t ? build(t) : null;
+  const hiringFee = hiringFeeLabel(await getPricingConfig().catch(() => null));
+  const view = t && input ? build(t, input, hiringFee) : null;
 
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
-      <InternHeader tab="dashboard" subtitle={subtitle} />
+      <InternHeader
+        tab="dashboard"
+        subtitle={subtitle}
+        action={
+          <nav aria-label="More intern billing" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {(Object.keys(INTERN_EXTRA_PAGES) as (keyof typeof INTERN_EXTRA_PAGES)[]).map((k) => (
+              <Link key={k} href={internTabPath(k)} className={cn("rounded-sm font-medium underline-offset-4 hover:underline", FOCUS)}>
+                {INTERN_EXTRA_PAGES[k]}
+              </Link>
+            ))}
+          </nav>
+        }
+      />
       {t && view && input ? (
         <>
           <section aria-labelledby="tree-title" className="overflow-hidden rounded-[var(--radius-admin-card)] bg-[color:var(--admin-deep)] p-5 text-[color:var(--admin-deep-ink)] sm:p-7">

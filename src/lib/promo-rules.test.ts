@@ -105,6 +105,23 @@ test("a student in another college can't redeem this college's code", () => {
   assert.equal(collegeCodeMemberProblem(undefined, "college-a"), null);
 });
 
+test("cross-role: every kind of code is refused on the payments it is not for", async () => {
+  const { promoAudienceProblem } = await import("./promo-rules.ts");
+  // Student (intern) code, and a college code (stored as appliesTo intern): never an employer hire or the subscription.
+  for (const scope of ["intern"]) {
+    assert.ok(promoAudienceProblem(scope, "employer"), `${scope} code on a hire`);
+    assert.ok(promoAudienceProblem(scope, "subscription"), `${scope} code on the subscription`);
+    assert.equal(promoAudienceProblem(scope, "intern"), null);
+  }
+  // An employer code never discounts an intern, and a subscription code only the subscription.
+  assert.ok(promoAudienceProblem("employer", "intern"));
+  assert.ok(promoAudienceProblem("employer", "subscription"));
+  assert.ok(promoAudienceProblem("subscription", "intern"));
+  assert.ok(promoAudienceProblem("subscription", "employer"));
+  assert.equal(promoAudienceProblem("employer", "employer"), null);
+  assert.equal(promoAudienceProblem("subscription", "subscription"), null);
+});
+
 // ---- Admin audit (package S) -------------------------------------------------------------------------------------
 import { INVALID_PROMO, promoExpiryProblem, promoState, promoDeleteProblem, promoHoldProblem, promoMaxUsagesProblem, promoRenameProblem } from "./promo-rules.ts";
 

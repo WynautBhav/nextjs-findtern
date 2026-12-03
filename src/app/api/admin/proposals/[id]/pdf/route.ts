@@ -14,8 +14,9 @@ export const runtime = "nodejs";
 /**
  * Any sent proposal as a PDF, for admins (the proxy rule is interns:read; checked here too). Built from the same drawer
  * data the Projects pop-up shows (project-offers.ts loadOfferRow). Drafts and unknown ids are 404. Audited, fail closed.
+ * `?inline=1` shows it in the browser instead of downloading it (the Stipend tab's View offer pop-up).
  */
-export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getSession();
   if (!session || session.role !== "admin") return NextResponse.json({ error: "Unauthenticated" }, { status: 401 });
   if (!hasAnyPermission(session, ["interns:read"])) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -35,7 +36,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   return new Response(new Uint8Array(bytes), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${proposalPdfFilename(row.candidate, row.drawer.company)}"`,
+      "Content-Disposition": `${new URL(req.url).searchParams.get("inline") === "1" ? "inline" : "attachment"}; filename="${proposalPdfFilename(row.candidate, row.drawer.company)}"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },

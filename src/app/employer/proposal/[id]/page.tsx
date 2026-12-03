@@ -26,6 +26,8 @@ import { avatarUrl } from "@/lib/employer-pool";
 import { presenceOf, type PresenceLabel } from "@/lib/presence";
 import { buttonClass } from "@/components/ui/button";
 import { FullTimeOfferButton } from "@/components/employer/full-time-offer-button";
+import { CompleteInternshipButton } from "@/components/employer/complete-internship";
+import { isCompletable } from "@/lib/admin/complete-internship";
 import { ProposalActions } from "@/components/employer/proposal-actions";
 import { ProposalOfferForm } from "@/components/employer/proposal-offer-form";
 import { offerState } from "@/components/employer/proposal-state";
@@ -97,6 +99,7 @@ export default async function EmployerProposalDetail({
   let internExtra: unknown = null;
   let photoUrl: string | null = null;
   let presence: PresenceLabel | null = null;
+  let completable = false;
   try {
     const db = getDb();
     const [row] = await db
@@ -148,6 +151,7 @@ export default async function EmployerProposalDetail({
       .limit(1);
     photoUrl = doc ? avatarUrl(proposal.internId) : null;
     presence = (await presenceOf([proposal.internId]))[proposal.internId] ?? null;
+    completable = !projectDown && isActiveHire(proposal) && (await isCompletable(db, proposal.id));
   } catch (err) {
     console.error("[employer/proposal] names", err);
   }
@@ -327,6 +331,7 @@ export default async function EmployerProposalDetail({
         canPay={false}
         canWithdraw={state.canWithdraw}
       />
+      {completable ? <CompleteInternshipButton proposalId={proposal.id} className="w-full justify-center" /> : null}
       {isActiveHire(proposal) && !ft ? (
         <Link href="/employer/timesheets" className={buttonClass({ variant: "outline", block: true })}>
           <Clock className="size-4" aria-hidden />

@@ -18,6 +18,7 @@ import {
 import type { SurplusRow } from "@/lib/admin/employer-credits-load";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
+import { DateInput } from "@/components/admin/date-input";
 
 const FIELD =
   "h-10 w-full rounded-md border border-ink-300 bg-transparent px-3 text-base outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 md:text-sm touch:h-11 disabled:opacity-60";
@@ -388,9 +389,8 @@ export function SurplusPanel({
                   >
                     Refund date
                   </label>
-                  <input
+                  <DateInput
                     id={`${uid}-date`}
-                    type="date"
                     required
                     max={todayIst()}
                     value={refundedOn}

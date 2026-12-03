@@ -6,6 +6,8 @@ import { ArrowLeft, ArrowUpRight, Download } from "lucide-react";
 
 import { getDb, schema } from "@/lib/db";
 import { requireRole } from "@/lib/auth";
+import { CompleteInternshipButton } from "@/components/employer/complete-internship";
+import { isCompletable } from "@/lib/admin/complete-internship";
 import { TimesheetDecision } from "@/components/employer/decision-button";
 import { TimesheetReview } from "@/components/employer/timesheet-review";
 import { TakedownBanner } from "@/components/employer/takedown-banner";
@@ -54,6 +56,7 @@ export default async function EmployerTimesheetDetail({ params }: { params: Prom
   let masked = true;
   let projectName: string | null = null;
   let down: { id: string; reason: string | null } | null = null;
+  let completable = false;
   try {
     const db = getDb();
     const [row] = await db
@@ -73,6 +76,7 @@ export default async function EmployerTimesheetDetail({ params }: { params: Prom
       down = row.takenDownAt && row.projectId ? { id: row.projectId, reason: row.takenDownReason } : null;
       const unlocked = (await hiredInternIds(db, timesheet.employerId)).has(timesheet.internId);
       masked = !unlocked;
+      completable = !down && (await isCompletable(db, timesheet.proposalId));
       name = !unlocked && ini !== "?" ? `Candidate ${ini}` : displayNameOf({ id: timesheet.internId, fullName: `${first} ${last}`.trim() || "Intern", initials: ini }, unlocked);
     }
   } catch (err) {
@@ -124,7 +128,10 @@ export default async function EmployerTimesheetDetail({ params }: { params: Prom
               </p>
             </div>
           </div>
-          <StatusPill status={status} />
+          <div className="flex flex-col items-end gap-3">
+            <StatusPill status={status} />
+            {completable ? <CompleteInternshipButton proposalId={timesheet.proposalId} /> : null}
+          </div>
         </div>
         <dl className="grid grid-cols-2 border-t border-white/15 bg-black/10 sm:grid-cols-4">
           {totals.map(([label, value], i) => (

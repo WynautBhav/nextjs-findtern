@@ -1,44 +1,56 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Building2, GraduationCap, Plus } from "lucide-react";
 
+import { CollegePromoDialog, type CollegeChoice } from "@/components/admin/finance/college-promo-dialog";
 import { PromoFormDialog } from "@/components/admin/promo-form-dialog";
 import { useProgressRouter } from "@/components/layout/navigation-progress";
 import { buttonClass } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { csrfFetch } from "@/lib/client-fetch";
 import type { PromoCode } from "@/lib/db/schema";
 import { cn } from "@/lib/utils";
 
 const AUDIENCES = ["intern"] as const;
 const TEXT_ACTION = "inline-flex min-h-9 items-center rounded-sm px-2 text-sm font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60 max-lg:min-h-11";
+const CHOICE = "flex w-full items-center gap-3 rounded-apple-sm border border-ink-200 bg-surface p-4 text-left transition-colors hover:border-ink-400 hover:bg-ink-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** The screen's one primary button: a new Individual promo code. College codes are one per college, set on its page. */
-export function CreatePromoButton({ canMintWaiver }: { canMintWaiver: boolean }) {
-  const [open, setOpen] = useState(false);
+/** The screen's one primary button. It opens a first step: a code for Students or for Colleges (one per college). */
+export function CreatePromoButton({ canMintWaiver, colleges }: { canMintWaiver: boolean; colleges: CollegeChoice[] }) {
+  const [step, setStep] = useState<"choose" | "student" | "college" | null>(null);
   return (
     <>
-      <button type="button" className={buttonClass({ variant: "primary", size: "md" })} onClick={() => setOpen(true)}>
+      <button type="button" className={buttonClass({ variant: "primary", size: "md" })} onClick={() => setStep("choose")}>
         <Plus className="size-4" aria-hidden />
-        Create new promo
+        Create new promo code
       </button>
-      <PromoFormDialog
-        open={open}
-        onOpenChange={setOpen}
-        editing={null}
-        canMintWaiver={canMintWaiver}
-        audiences={AUDIENCES}
-        note={
-          <>
-            College codes are set on the{" "}
-            <Link href="/admin/colleges" className="font-medium underline underline-offset-2">
-              college&apos;s page
-            </Link>
-            .
-          </>
-        }
-      />
+      <Dialog open={step === "choose"} onOpenChange={(o) => !o && setStep(null)}>
+        <DialogContent className="apple-admin max-w-md sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-semibold tracking-[-0.02em]">Create new promo code</DialogTitle>
+            <DialogDescription className="text-sm">Who is the code for?</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 pt-2">
+            <button type="button" className={CHOICE} onClick={() => setStep("student")}>
+              <GraduationCap className="size-5 shrink-0 text-brand-600" aria-hidden />
+              <span>
+                <span className="block text-sm font-semibold text-ink-900">Create promo code for Students</span>
+                <span className="block text-xs text-ink-600">Any student can use it at checkout.</span>
+              </span>
+            </button>
+            <button type="button" className={CHOICE} onClick={() => setStep("college")}>
+              <Building2 className="size-5 shrink-0 text-brand-600" aria-hidden />
+              <span>
+                <span className="block text-sm font-semibold text-ink-900">Create promo code for Colleges</span>
+                <span className="block text-xs text-ink-600">One code per college, for its verified students.</span>
+              </span>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <PromoFormDialog open={step === "student"} onOpenChange={(o) => !o && setStep(null)} editing={null} canMintWaiver={canMintWaiver} audiences={AUDIENCES} />
+      <CollegePromoDialog open={step === "college"} onOpenChange={(o) => !o && setStep(null)} colleges={colleges} />
     </>
   );
 }

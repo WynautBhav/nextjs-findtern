@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Copy, Loader2, ShieldAlert, Sparkles } from "lucide-react";
 
+import { openPicker } from "@/components/admin/date-input";
 import { csrfFetch } from "@/lib/client-fetch";
 import { isoToIstInput, istInputToIso } from "@/lib/admin/promo-form-time";
 import { FULL_WAIVER_LIMITS, generateWaiverCode } from "@/lib/full-waiver";
@@ -200,6 +201,7 @@ export function FullWaiverDialog({
                     value={validUntil}
                     max={latest}
                     onChange={(e) => setValidUntil(e.target.value)}
+                    onClick={(e) => openPicker(e.currentTarget)}
                     className={inputClass}
                   />
                 </div>

@@ -7,12 +7,13 @@ import { DateRangeForm } from "@/components/admin/date-range-form";
 import { InternHeader } from "@/components/admin/finance/intern-header";
 import { InvoiceColumnsMenu, InvoiceTotalRange } from "@/components/admin/finance/intern-invoices-controls";
 import { NONE, StatStrip } from "@/components/admin/finance/section-view";
+import { ViewDocButton } from "@/components/admin/finance/smart-table";
 import { AdminLoadError, Panel } from "@/components/admin/panel";
 import { NEW_TAB_ATTRS, NEW_TAB_HINT } from "@/components/ui/new-tab";
 import { FILTERS } from "@/lib/admin/finance/contract";
 import { documentHref } from "@/lib/admin/finance/documents";
 import {
-  activeInvoiceKeys, feeDate, filterInvoices, INVOICE_HEADERS, invoiceMonthFinding, invoiceStats, OPTIONAL_INVOICE_KEYS, parseInvoiceCols, parseInvoiceFilters, type InvoiceKey, type InvoiceRow,
+  activeInvoiceKeys, feeDate, filterInvoices, sortInvoices, INVOICE_HEADERS, invoiceMonthFinding, invoiceStats, OPTIONAL_INVOICE_KEYS, parseInvoiceCols, parseInvoiceFilters, type InvoiceKey, type InvoiceRow,
 } from "@/lib/admin/finance/intern-invoices";
 import { loadInternInvoiceRows } from "@/lib/admin/finance/intern-invoices-load";
 import { flattenParams, parsePageRequest, toQueryString, type RawSearchParams } from "@/lib/admin/params";
@@ -46,15 +47,19 @@ const CELL: Record<InvoiceKey, Omit<Column<InvoiceRow>, "header">> = {
   igst: { numeric: true, cell: (r) => (r.gst.mode === "inter" ? inr(r.gst.igstMinor) : NONE) },
   invoice: {
     cell: (r) => (
+      <span className="inline-flex items-center gap-3">
+      <ViewDocButton view={{ label: "View invoice", href: documentHref("invoice", r.id, "candidate"), title: `Invoice ${r.invoiceNumber} · ${r.internName.trim() || "Candidate"}` }} className="whitespace-nowrap" />
       <a
         href={documentHref("invoice", r.id, "candidate")}
         {...NEW_TAB_ATTRS}
         aria-label={`Download invoice ${r.invoiceNumber}${NEW_TAB_HINT}`}
+        title="Download"
         className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-sm font-medium text-foreground underline-offset-4 hover:underline touch:min-h-11", FOCUS)}
       >
         <Download className="size-3.5" aria-hidden />
-        Download
+        <span className="sr-only">Download</span>
       </a>
+      </span>
     ),
   },
 };
@@ -87,11 +92,11 @@ export default async function InternInvoicesPage({ searchParams }: { searchParam
     );
   }
 
-  const rows = filterInvoices(all, filters);
+  const rows = sortInvoices(filterInvoices(all, filters), params);
   const s = invoiceStats(rows);
   const pages = Math.max(1, Math.ceil(rows.length / req.perPage));
   const page = Math.min(req.page, pages);
-  const columns: Column<InvoiceRow>[] = activeInvoiceKeys(cols).map((k) => ({ header: INVOICE_HEADERS[k], ...CELL[k] }));
+  const columns: Column<InvoiceRow>[] = activeInvoiceKeys(cols).map((k) => ({ header: INVOICE_HEADERS[k], ...CELL[k], ...(k !== "invoice" ? { sort: k, firstDir: k === "name" || k === "email" || k === "promo" || k === "college" ? ("asc" as const) : ("desc" as const) } : {}) }));
   const exportParams = { ...params };
   delete exportParams.page;
   delete exportParams.per;
@@ -121,6 +126,7 @@ export default async function InternInvoicesPage({ searchParams }: { searchParam
         rows={rows.slice((page - 1) * req.perPage, page * req.perPage)}
         rowKey={(r) => r.id}
         columns={columns}
+        multiSort
         noun="invoices"
         caption="Intern invoices"
         density="compact"

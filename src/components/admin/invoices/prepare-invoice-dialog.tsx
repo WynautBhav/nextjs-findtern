@@ -12,6 +12,7 @@ import type { DraftLineDto } from "@/lib/admin/payroll-view";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
 import { formatPeriod } from "@/lib/invoice-premium";
+import { DateInput } from "@/components/admin/date-input";
 
 const field =
   "mt-1.5 min-h-11 w-full rounded-apple-sm border border-ink-200 bg-surface px-3 text-base text-ink-900 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring placeholder:text-text-subtle";
@@ -179,7 +180,7 @@ export function PrepareInvoiceDialog({
                   <label className={label} htmlFor="pl-due">
                     Due date
                   </label>
-                  <input id="pl-due" type="date" min={today} value={dueOn} onChange={(e) => setDueOn(e.target.value)} className={field} />
+                  <DateInput id="pl-due" min={today} value={dueOn} onChange={(e) => setDueOn(e.target.value)} className={field} />
                 </div>
                 <div>
                   <label className={label} htmlFor="pl-note">
