@@ -130,7 +130,9 @@ test("intern offer screens mark Accept unavailable with the reason; decline butt
   assert.doesNotMatch(dec, /(?<!aria-)disabled=\{[^}]*acceptBlocked/);
   assert.match(dec, /onClick=\{\(\) => setDeclineOpen\(true\)\}\s+disabled=\{busy !== null\}/);
   assert.match(read("intern/proposals/page.tsx"), /acceptBlocked=\{takenDown \? TAKEDOWN_BLOCKS\.accept : null\}/);
-  assert.match(read("intern/proposals/[id]/page.tsx"), /acceptBlocked=\{takedownBlock\(project\.row, "accept"\)\}/);
+  // The offer page renders OfferDetail (shared with the staff preview, which shows no Accept at all).
+  assert.match(read("intern/proposals/[id]/page.tsx"), /<OfferDetail internId=\{session\.uid\} proposalId=\{id\} session=\{session\} \/>/);
+  assert.match(readFileSync(join(APP, "../components/intern/offer/offer-detail.tsx"), "utf8"), /acceptBlocked=\{takedownBlock\(project\.row, "accept"\)\}/);
 });
 
 // ── Revision 3 (wiring pins; the behaviour is in e2e/listing-takedown.e2e.mjs) ──
