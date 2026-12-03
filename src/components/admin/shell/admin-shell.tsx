@@ -24,9 +24,9 @@
  */
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useProgressRouter } from "@/components/layout/navigation-progress";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import { ChevronDown, ChevronsLeft, ChevronsRight, LogOut, Menu, MessageSquare, Moon, Sun, X } from "lucide-react";
 
@@ -74,6 +74,8 @@ const SLIDE = { duration: seconds(ADMIN_DUR.base), ease: ADMIN_EASE };
 /** A queue count reads "99+" past 99 so the pill never grows wide. */
 const formatBadge = (n: number) => (n > 99 ? "99+" : String(Math.round(n)));
 
+const noSubscribe = () => () => {};
+
 export function AdminShell({
   homeHref,
   groups,
@@ -111,6 +113,11 @@ export function AdminShell({
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [theme, setTheme] = useState<AdminTheme>(initialTheme);
   const [signOutError, setSignOutError] = useState(false);
+  // Opened inside the admin's own pop-up (a candidate, offer or company over a list): the page alone, no rail or top bar.
+  // `?embed=1` decides it on the server render; being in a frame keeps it for links followed inside the pop-up.
+  const embedParam = useSearchParams()?.get("embed") === "1";
+  const inFrame = useSyncExternalStore(noSubscribe, () => window.self !== window.top, () => false);
+  const embedded = embedParam || inFrame;
 
   // Portalled surfaces (dialogs, sheets, menus, the command palette) render under <body>: they
   // get the theme and the admin token block through <html>. Re-run when the toggle flips.
@@ -228,6 +235,20 @@ export function AdminShell({
 
   const circle =
     "apple-spring relative grid size-11 shrink-0 place-items-center rounded-full border border-[var(--admin-panel-edge)] bg-[var(--admin-panel)] text-ink-700 hover:text-ink-900";
+
+  if (embedded) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <div data-console="admin" data-admin-theme={theme} className={cn("apple-admin min-h-[100dvh] bg-[var(--admin-frame)] text-foreground", theme === "dark" && "dark")} style={{ colorScheme: theme }}>
+          <ToastProvider>
+            <main id="main" tabIndex={-1} className="mx-auto w-full min-w-0 max-w-[90rem] px-[clamp(1rem,3vw,1.5rem)] pb-10 pt-4 outline-none">
+              {children}
+            </main>
+          </ToastProvider>
+        </div>
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">

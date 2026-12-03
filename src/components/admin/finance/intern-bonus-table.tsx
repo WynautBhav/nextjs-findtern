@@ -26,7 +26,8 @@ const ORDER: Record<BonusStage, number> = { upcoming: 0, pending: 1, paid: 2 };
 type Filter = "all" | BonusStage;
 
 const profileView = (r: BonusBoardRow) => ({ label: r.name, href: `/admin/interns/${encodeURIComponent(r.internId)}`, title: r.name });
-const offerView = (r: BonusBoardRow) => ({ label: r.offer, href: `/api/admin/proposals/${encodeURIComponent(r.proposalId)}/pdf?inline=1`, title: `Offer · ${r.name} · ${r.company ?? ""}` });
+const offerView = (r: BonusBoardRow) => ({ label: r.offer, href: `/admin/proposal-tracker/${encodeURIComponent(r.proposalId)}`, title: `Offer · ${r.name} · ${r.company ?? ""}` });
+const companyView = (r: BonusBoardRow, company: string) => ({ label: company, href: `/admin/companies/${encodeURIComponent(r.employerId ?? "")}`, title: company });
 const bandText = (r: BonusBoardRow) => (r.band ? `${BAND_NAME[r.band]} (${BAND_RANGE[r.band]})` : "No band");
 
 function LogBonusDialog({ r, onClose, onSaved }: { r: BonusBoardRow; onClose: () => void; onSaved: (reference: string) => void }) {
@@ -122,7 +123,7 @@ export function BonusTable({ rows: initial, canWrite }: { rows: BonusBoardRow[];
     { key: "name", header: "Name", fixed: true, sortValue: (r) => r.name, csv: (r) => r.name, cell: (r) => <ViewDocButton view={profileView(r)} className="block max-w-[11rem] truncate text-left" /> },
     { key: "offer", header: "Offer", sortValue: (r) => r.offer, csv: (r) => r.offer, cell: (r) => <ViewDocButton view={offerView(r)} className="block max-w-[12rem] truncate text-left font-normal" /> },
     { key: "band", header: "Band", sortValue: (r) => (r.band ? { standard: 1, skilled: 2, assured: 3 }[r.band] : null), csv: bandText, cell: (r) => <BandTag band={r.band} score={null} /> },
-    { key: "company", header: "Company name", sortValue: (r) => r.company, csv: (r) => r.company ?? "", cell: (r) => (r.company ? <span className="block max-w-[12rem] truncate">{r.company}</span> : NONE) },
+    { key: "company", header: "Company name", sortValue: (r) => r.company, csv: (r) => r.company ?? "", cell: (r) => (r.company && r.employerId ? <ViewDocButton view={companyView(r, r.company)} className="block max-w-[12rem] truncate text-left font-normal" /> : r.company ? <span className="block max-w-[12rem] truncate">{r.company}</span> : NONE) },
     {
       key: "completion", header: "Internship completion", sortValue: (r) => (r.completed ? 1 : 0), csv: (r) => (r.completed ? "Completed" : "Not completed"),
       cell: (r) => <StatusBadge tone={r.completed ? "success" : "neutral"} label={r.completed ? "Completed" : "Not completed"} dot={false} />,

@@ -282,6 +282,8 @@ const NONE = <span className="text-text-subtle">—</span>;
 /** A PDF or page opened over the list, never a new page (owner spec: zero redirects). */
 export function ViewDocButton({ view, className }: { view: CellView; className?: string }) {
   const [open, setOpen] = useState(false);
+  // An admin page opens as the page alone (AdminShell's embed mode); "Open in a new tab" keeps the full console.
+  const frameSrc = view.href.startsWith("/admin/") ? `${view.href}${view.href.includes("?") ? "&" : "?"}embed=1` : view.href;
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={cn("rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline", FOCUS, className)}>
@@ -298,7 +300,7 @@ export function ViewDocButton({ view, className }: { view: CellView; className?:
                 </a>
               </DialogDescription>
             </DialogHeader>
-            <iframe src={view.href} title={view.title} className="min-h-0 w-full flex-1 rounded-md border border-[color:var(--admin-rule)] bg-white" />
+            <iframe src={frameSrc} title={view.title} className="min-h-0 w-full flex-1 rounded-md border border-[color:var(--admin-rule)] bg-white" />
           </DialogContent>
         </Dialog>
       ) : null}
