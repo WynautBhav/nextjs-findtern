@@ -106,10 +106,10 @@ async function load() {
       .leftJoin(schema.projects, eq(schema.projects.id, schema.interviews.projectId))
       .orderBy(desc(schema.interviews.createdAt)),
     db
-      // Only the keys guaranteeState reads: the stored end, and the open-to-work switch (off 30 days ends it).
+      // Only the keys guaranteeState reads: the stored end, and the open-to-work switch (off more than 30 days in total ends it).
       .select({
         userId: schema.internOnboarding.userId,
-        extra: sql<Record<string, unknown>>`jsonb_build_object('guaranteeEndedAt', ${schema.internOnboarding.extraData}->'guaranteeEndedAt', 'guaranteeEndReason', ${schema.internOnboarding.extraData}->'guaranteeEndReason', 'openToWork', ${schema.internOnboarding.extraData}->'openToWork', 'hiddenAt', ${schema.internOnboarding.extraData}->'hiddenAt', 'hiddenByAdmin', ${schema.internOnboarding.extraData}->'hiddenByAdmin')`,
+        extra: sql<Record<string, unknown>>`jsonb_build_object('guaranteeEndedAt', ${schema.internOnboarding.extraData}->'guaranteeEndedAt', 'guaranteeEndReason', ${schema.internOnboarding.extraData}->'guaranteeEndReason', 'openToWork', ${schema.internOnboarding.extraData}->'openToWork', 'hiddenAt', ${schema.internOnboarding.extraData}->'hiddenAt', 'hiddenByAdmin', ${schema.internOnboarding.extraData}->'hiddenByAdmin', 'hiddenMsBefore', ${schema.internOnboarding.extraData}->'hiddenMsBefore')`,
       })
       .from(schema.internOnboarding)
       .where(sql`${schema.internOnboarding.extraData} ? 'guaranteeEndedAt' or ${schema.internOnboarding.extraData}->>'openToWork' = 'false'`),

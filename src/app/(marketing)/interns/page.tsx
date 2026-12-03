@@ -100,7 +100,7 @@ const INTERN_FAQ = [
       category: "Guarantee",
       question: "What are the three refund conditions?",
       answer:
-        "One: your assessment is scored. Two: you stay reachable and respond to employer requests. Three: you turn down or let lapse no more than 3 offers. Failing any one ends the obligation - in your favour, not the platform's.",
+        "One: your assessment is scored. Two: you stay reachable and respond to employer requests. Three: you turn down or let lapse no more than 2 offers. Failing any one ends the obligation - in your favour, not the platform's.",
     },
     {
       id: "i3a",
@@ -114,7 +114,7 @@ const INTERN_FAQ = [
       category: "Guarantee",
       question: "How many offers can I turn down?",
       answer:
-        "Up to 3 during the 6-month window. Turn down or let more than 3 offers lapse and you are no longer eligible for the refund. Only formal offers count - an interview request you pass on is not an offer.",
+        "Up to 2 during the 6-month window. Turn down or let a 3rd offer lapse and you are no longer eligible for the refund. Only formal offers count - an interview request you pass on is not an offer.",
     },
     {
       id: "i4",

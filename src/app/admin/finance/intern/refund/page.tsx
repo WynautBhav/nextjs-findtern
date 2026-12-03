@@ -1,59 +1,45 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 
 import { InternHeader } from "@/components/admin/finance/intern-header";
-import { DataSetTable, type DataColumn, type DataRow } from "@/components/admin/finance/smart-table";
+import { RefundsTable } from "@/components/admin/finance/intern-refunds-table";
 import { AdminLoadError, Panel } from "@/components/admin/panel";
-import { INTERN_EXTRA_PAGES, internTabPath } from "@/lib/admin/finance/contract";
-import { KIND_LABEL } from "@/lib/admin/finance/intern-payments";
-import { loadPaymentsData } from "@/lib/admin/finance/intern-payments-load";
-import { formatMoney } from "@/lib/format";
+import { internTabPath } from "@/lib/admin/finance/contract";
+import type { RefundRow } from "@/lib/admin/finance/intern-refunds";
+import { loadInternRefunds } from "@/lib/admin/finance/intern-refunds-load";
+import { canWrite } from "@/lib/admin/permissions";
+import { getSession } from "@/lib/auth";
+import { formatDate, formatMoney } from "@/lib/format";
+import { todayIst } from "@/lib/offer";
 
-export const metadata: Metadata = { title: "Refund · Intern · Finance · Admin" };
+export const metadata: Metadata = { title: "Refunds · Intern · Finance · Admin" };
 export const dynamic = "force-dynamic";
 
-const COLUMNS: DataColumn[] = [
-  { key: "name", header: "Candidate", fixed: true },
-  { key: "email", header: "Email" },
-  { key: "type", header: "Type", kind: "badge" },
-  { key: "amount", header: "Amount", kind: "money" },
-  { key: "date", header: "Refunded on", kind: "date" },
-  { key: "promo", header: "Promo used", defaultHidden: true },
-  { key: "reference", header: "Reference" },
-];
+const inr = (minor: number) => formatMoney(minor, "INR", { zeroLabel: false });
 
-/** Billing & payments › Intern › Refund (owner spec, 3 Dec 2026): every refund that went back to a candidate, one row each. */
+/** The header's one finding: what is still owed back if no one is placed, and the next refund date. */
+function finding(rows: RefundRow[], today: string): string {
+  const eligible = rows.filter((r) => r.status === "eligible");
+  const refunded = rows.filter((r) => r.status === "refunded");
+  const owed = eligible.reduce((s, r) => s + r.paidMinor, 0);
+  const next = eligible.map((r) => r.refundDate).filter((d): d is string => Boolean(d) && d! >= today).sort()[0];
+  const back = refunded.reduce((s, r) => s + (r.refunded?.amountMinor ?? 0), 0);
+  const parts = [`${inr(owed)} refundable to ${eligible.length} eligible ${eligible.length === 1 ? "candidate" : "candidates"}`];
+  if (next) parts.push(`next refund date ${formatDate(`${next}T06:00:00Z`)}`);
+  parts.push(`${inr(back)} refunded so far`);
+  return `${parts.join(" · ")}.`;
+}
+
+/** Billing › Intern › Refunds (owner notebook, 3 Dec 2026): every candidate in the 6-month guarantee, their status worked out from the system, and Log payment. */
 export default async function InternRefundPage() {
-  const data = await loadPaymentsData().catch((e) => (console.error("[finance/intern/refund] load", e), null));
-  const person = new Map((data?.people ?? []).map((p) => [p.internId, p]));
-  const rows: DataRow[] = (data?.paid ?? [])
-    .filter((p) => p.kind === "refund" || p.kind === "guarantee_refund")
-    .map((p) => ({
-      id: p.id,
-      name: person.get(p.internId)?.name || "Candidate",
-      email: person.get(p.internId)?.email ?? null,
-      type: { label: KIND_LABEL[p.kind], tone: p.kind === "guarantee_refund" ? "info" : "neutral" },
-      amount: p.amountMinor,
-      date: p.paidAt,
-      promo: person.get(p.internId)?.promo ?? null,
-      reference: p.referenceId,
-    }));
-  const total = rows.reduce((s, r) => s + (r.amount as number), 0);
-  const subtitle = data ? `${formatMoney(total, "INR", { zeroLabel: false })} refunded to ${rows.length} ${rows.length === 1 ? "candidate" : "candidates"}.` : undefined;
+  const today = todayIst();
+  const [rows, session] = await Promise.all([loadInternRefunds({ withPromo: true }).catch((e) => (console.error("[finance/intern/refund] load", e), null)), getSession()]);
+  const mayWrite = canWrite(session?.permissions, "/api/admin/finance");
 
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
-      <InternHeader
-        tab="refund"
-        subtitle={subtitle}
-        action={
-          <Link href={internTabPath("guarantee")} className="text-sm font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            {INTERN_EXTRA_PAGES.guarantee} requests
-          </Link>
-        }
-      />
-      {data ? (
-        <DataSetTable set={{ title: "Refunds to candidates", columns: COLUMNS, rows, initialSort: [{ key: "date", dir: "desc" }] }} storageKey="intern-refund" pageSize={25} />
+      <InternHeader tab="refund" subtitle={rows ? finding(rows, today) : undefined} />
+      {rows ? (
+        <RefundsTable rows={rows} canWrite={mayWrite} today={today} />
       ) : (
         <Panel>
           <AdminLoadError what="the refunds" retryHref={internTabPath("refund")} />

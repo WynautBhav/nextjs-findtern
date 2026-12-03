@@ -94,6 +94,7 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "refund.webhook": { refundId: "r-1", from: "initiated", to: "refunded", gatewayRefundId: "rfnd_1", reason: "drive_entitlement_after_payment", trigger: "razorpay webhook" },
   "refund.employer_recorded": { orderId: "o-1", gatewayRefundId: "rfnd_1", amountMinor: 1000000, currency: "INR", refundedAfterMinor: 1000000, paidMinor: 2900000, trigger: "razorpay webhook" },
   "refund.employer_manual": { orderRowId: "o-1", employerId: "e-1", amountMinor: 400000, currency: "INR", referenceId: "UTR9", refundedOn: "2026-11-30", reason: "Short month", refundedAfterMinor: 400000, paidMinor: 4400000 },
+  "refund.log": { internId: "i-1", amountMinor: 149900, paidMinor: 149900, reference: "UTR9", creditNote: "CN-1", reason: "guarantee_window", refundDate: "2027-05-27" },
   "credit_note.issued": { number: "CN-021226-01", againstKind: "employer_payment", againstId: "o-1", againstInvoiceNumber: "021126-14", partyType: "employer", partyId: "e-1", amountMinor: 400000, currency: "INR", reasonCode: "refund", reason: "Short month", refundId: "manual_k1", employerCreditId: null },
   "credit_note.voided": { number: "CN-021226-01", againstKind: "employer_payment", againstId: "o-1", amountMinor: 400000, currency: "INR", reason: "Issued on the wrong order" },
   "credit.surplus_found": { employerId: "e-1", proposalId: "p-1", timesheetId: "t-1", month: 2, hoursPaid: 176, hoursWorked: 160, amountMinor: 400000, currency: "INR" },

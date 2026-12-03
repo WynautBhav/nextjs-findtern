@@ -1,4 +1,4 @@
-import { OPEN_TO_WORK_OFF, hiddenTooLong } from "./guarantee.ts";
+import { OPEN_TO_WORK_OFF, hiddenMs, hiddenTooLong } from "./guarantee.ts";
 
 /**
  * What switching "open to work" does to a profile's `extra_data`.
@@ -16,7 +16,9 @@ export function openToWorkPatch(next: boolean, previous: Record<string, unknown>
     const now = new Date();
     // Off for 30+ days ended the guarantee (guarantee.ts): store that end, so switching back on does not restore it.
     const ended = hiddenTooLong(previous, now) && typeof previous.guaranteeEndedAt !== "string" ? { guaranteeEndedAt: now.toISOString(), guaranteeEndReason: OPEN_TO_WORK_OFF } : {};
-    return { openToWork: true, hiddenAt: null, openToWorkAt: now.toISOString(), ...ended };
+    // Cumulative rule (3 Dec 2026): keep the stretch that just ended, so the next one adds to it.
+    const hiddenMsBefore = hiddenMs(previous, now);
+    return { openToWork: true, hiddenAt: null, openToWorkAt: now.toISOString(), hiddenMsBefore, ...ended };
   }
   const alreadyHidden = previous.openToWork === false && typeof previous.hiddenAt === "string";
   return {

@@ -201,7 +201,7 @@ test("interview emails carry no meeting link", () => {
 
 test("the new-offer email promises no decline limit to a student who joined with a college code", () => {
   const base = { internName: "A", companyName: "B", role: "C", proposalId: "p1" };
-  assert.match(JSON.stringify(emails.proposalReceived(base)), /turn down up to 3 offers/);
+  assert.match(JSON.stringify(emails.proposalReceived(base)), /turn down up to 2 offers/);
   const college = JSON.stringify(emails.proposalReceived({ ...base, noGuarantee: true }));
   assert.doesNotMatch(college, /up to 3|refund guarantee/);
   assert.match(college, /as many offers as you want/);

@@ -57,11 +57,11 @@ test("search, sort and pagination helpers", () => {
 test("pipeline flag matches the intern's guarantee state", () => {
   const now = new Date("2026-11-04T06:00:00Z");
   const dec = (internId: string) => p({ internId, status: "rejected", offerDetails: { declinedBy: "intern" } });
-  const rows = [dec("a"), dec("a"), dec("a"), p({ internId: "a", offerDetails: { startDate: "2026-11-01" } }), dec("b"), dec("b"), dec("b"), dec("c")];
+  const rows = [dec("a"), dec("a"), dec("a"), p({ internId: "a", offerDetails: { startDate: "2026-11-01" } }), dec("b"), dec("b"), dec("c")];
   const flagged = ineligibleInterns(rows, new Map([["c", { guaranteeEndedAt: "2026-11-01T00:00:00Z" }]]), now);
   assert.deepEqual([...flagged.keys()].sort(), ["a", "c"]);
   assert.equal(flagged.get("a"), "4 offers missed (3 turned down, 1 let lapse)");
-  assert.equal(flagged.get("c"), "Turned down or let lapse more than 3 offers");
+  assert.equal(flagged.get("c"), "Turned down or let lapse more than 2 offers");
 });
 
 test("a student who joined with a college code is flagged: no guarantee, however few offers they missed", () => {

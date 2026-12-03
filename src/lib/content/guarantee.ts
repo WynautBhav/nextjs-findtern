@@ -72,8 +72,8 @@ export const CONDITIONS = [
   },
   {
     n: "03",
-    title: "You turn down or let lapse no more than 3 offers",
-    body: "You can turn down or let lapse up to 3 offers in the window. Turning down or letting a 4th lapse ends the obligation. Not getting offers never counts against you.",
+    title: "You turn down or let lapse no more than 2 offers",
+    body: "You can turn down or let lapse up to 2 offers in the window. Turning down or letting a 3rd lapse ends the obligation. Not getting offers never counts against you.",
   },
 ];
 
@@ -139,14 +139,14 @@ export const FAQS = [
     category: "Refund",
     question: "How many offers can I turn down?",
     answer:
-      "Up to 3 during the 6-month window. Turning down or letting a 4th offer lapse ends the guarantee. Only formal offers count - an interview request you pass on is not an offer.",
+      "Up to 2 during the 6-month window. Turning down or letting a 3rd offer lapse ends the guarantee. Only formal offers count - an interview request you pass on is not an offer.",
   },
   {
     id: "g4a",
     category: "Refund",
     question: "Can I hide my profile during the window?",
     answer:
-      "Yes. It stays hidden until you switch it back on. While your profile is hidden employers cannot find you, so the guarantee pauses with it and resumes the day you are visible again.",
+      "Yes. It stays hidden until you switch it back on. While your profile is hidden employers cannot find you, so the guarantee pauses with it and resumes the day you are visible again. Hidden for more than 30 days in total ends the guarantee.",
   },
   {
     id: "g4b",
@@ -178,7 +178,7 @@ export const EXCLUSIONS = [
     body: "The clock starts with your AI interview. A profile that never completed it is not under guarantee.",
   },
   {
-    title: "More than 3 offers turned down or lapsed",
-    body: "Turn down or let more than 3 offers lapse and you are no longer eligible for the refund. Only formal offers count, not interview requests.",
+    title: "3 or more offers turned down or lapsed",
+    body: "Turn down or let 3 or more offers lapse and you are no longer eligible for the refund. Only formal offers count, not interview requests.",
   },
 ];

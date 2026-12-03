@@ -86,7 +86,7 @@ export const INTERN_TAB_LABEL: Record<InternTab, string> = {
   bonus: "Completion bonus",
 };
 /** Intern pages that left the tab bar (owner spec, 3 Dec 2026) but stay one click away from the Dashboard. */
-export const INTERN_EXTRA_PAGES = { guarantee: "Guaranteed internship", reports: "Reports" } as const;
+export const INTERN_EXTRA_PAGES = { reports: "Reports" } as const;
 export type InternPage = InternTab | keyof typeof INTERN_EXTRA_PAGES;
 export const internTabPath = (tab: InternPage) => (tab === "dashboard" ? SECTION_PATH.candidates : `${SECTION_PATH.candidates}/${tab}`);
 /** The tab that lists one kind of payment to candidates (the old Payments to candidates `?type=`). */
@@ -102,7 +102,7 @@ const CANDIDATE_VIEW_TAB: Record<string, { tab: InternPage }> = {
   payouts: { tab: "stipend" },
   bonuses: { tab: "bonus" },
   refunds: { tab: "refund" },
-  guarantee: { tab: "guarantee" },
+  guarantee: { tab: "refund" }, // the Guaranteed internship page was folded into Refunds (owner, 3 Dec 2026)
 };
 
 /** A link into a section, filters included. Unknown keys are dropped; empty values are dropped. */

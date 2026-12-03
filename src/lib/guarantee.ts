@@ -7,7 +7,7 @@ import { isCodeVerifiedMembership } from "./intern-account.ts";
  * admin pipeline flag so they can never disagree.
  *
  * A miss is an offer the intern turned down, or let lapse unanswered past its
- * start day. More than FREE_DECLINES misses (the 4th) end the guarantee.
+ * start day. More than FREE_DECLINES misses (the 3rd, owner 3 Dec 2026) end the guarantee.
  * Only a lapsed `sent` offer counts: an `interview_scheduled` one may be stuck
  * on the employer never holding the interview. A lapse is stamped
  * `offerDetails.lapsedAt` when the row later leaves `sent` (sibling auto-expiry,
@@ -42,19 +42,32 @@ export function guaranteeMisses(proposals: GuaranteeProposal[], now: Date = new 
 }
 
 /**
- * Owner rule (30 Nov 2026): a student who keeps their own "open to work" switch off for this many days loses the
- * guarantee. Counted from `hiddenAt` (lib/open-to-work.ts). A profile staff hid (`hiddenByAdmin`) is not the student's
- * choice and never counts; an old "off" with no `hiddenAt` cannot be dated and does not count. Switching back on after
- * the limit stores the end (`guaranteeEndedAt`, reason `open_to_work_off`), so it stays ended.
+ * Owner rule (30 Nov 2026, made cumulative 3 Dec 2026): a student whose own "open to work" switch is off for more than
+ * this many days IN TOTAL loses the guarantee. The current stretch counts from `hiddenAt` (lib/open-to-work.ts); each
+ * finished stretch is added to `hiddenMsBefore` when they switch back on. Stretches that ended before 3 Dec 2026 were never
+ * recorded and cannot be added (HIDDEN_TRACKED_SINCE). A profile staff hid (`hiddenByAdmin`) is not the student's choice
+ * and never counts; an old "off" with no `hiddenAt` cannot be dated and does not count. Going over the limit stores the
+ * end (`guaranteeEndedAt`, reason `open_to_work_off`), so it stays ended.
  */
 export const HIDDEN_GUARANTEE_DAYS = 30;
+export const HIDDEN_TRACKED_SINCE = "2026-12-03";
 export const OPEN_TO_WORK_OFF = "open_to_work_off";
+const DAY_MS = 86_400_000;
+
+/** Milliseconds the student's own switch has been off, all recorded stretches plus the current one. */
+export function hiddenMs(extraData: unknown, now: Date = new Date()): number {
+  const extra = (extraData ?? {}) as Record<string, unknown>;
+  const before = typeof extra.hiddenMsBefore === "number" && extra.hiddenMsBefore > 0 ? extra.hiddenMsBefore : 0;
+  if (extra.openToWork !== false || extra.hiddenByAdmin === true || typeof extra.hiddenAt !== "string") return before;
+  const since = Date.parse(extra.hiddenAt);
+  return before + (Number.isFinite(since) ? Math.max(0, now.getTime() - since) : 0);
+}
+
+/** Whole days hidden in total, for the admin Refunds tab. */
+export const hiddenDays = (extraData: unknown, now: Date = new Date()) => Math.floor(hiddenMs(extraData, now) / DAY_MS);
 
 export function hiddenTooLong(extraData: unknown, now: Date = new Date()): boolean {
-  const extra = (extraData ?? {}) as Record<string, unknown>;
-  if (extra.openToWork !== false || extra.hiddenByAdmin === true || typeof extra.hiddenAt !== "string") return false;
-  const since = Date.parse(extra.hiddenAt);
-  return Number.isFinite(since) && now.getTime() - since >= HIDDEN_GUARANTEE_DAYS * 86_400_000;
+  return hiddenMs(extraData, now) > HIDDEN_GUARANTEE_DAYS * DAY_MS;
 }
 
 /** True once the guarantee is lost: the stored end, more than FREE_DECLINES misses, or open to work off too long. */
@@ -95,7 +108,7 @@ export function guaranteeReason(
   if (state === "none") return "Joined with a college code";
   if (state === "active") return null;
   const offAt = ((extraData ?? {}) as Record<string, unknown>).guaranteeEndReason === OPEN_TO_WORK_OFF;
-  if (misses.total <= FREE_DECLINES && (offAt || hiddenTooLong(extraData, now))) return `Open to work off for more than ${HIDDEN_GUARANTEE_DAYS} days`;
+  if (misses.total <= FREE_DECLINES && (offAt || hiddenTooLong(extraData, now))) return `Open to work off for more than ${HIDDEN_GUARANTEE_DAYS} days in total`;
   if (misses.total > FREE_DECLINES) {
     const parts = [misses.declined ? `${misses.declined} turned down` : "", misses.lapsed ? `${misses.lapsed} let lapse` : ""].filter(Boolean).join(", ");
     return `${misses.total} offers missed (${parts})`;

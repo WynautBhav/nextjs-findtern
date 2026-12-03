@@ -39,6 +39,7 @@ import { addDays } from "@/lib/offer";
 import { cn } from "@/lib/utils";
 import { NewTabHint } from "@/components/ui/new-tab-link";
 import type { GuaranteeState } from "@/lib/guarantee";
+import { FREE_DECLINES } from "@/lib/offer";
 
 type Outcome = { kind: "accepted" | "declined"; error?: string };
 
@@ -50,7 +51,7 @@ export function OfferDecision({
   joiningDate,
   fullTime = false,
   declinesUsed = 0,
-  freeDeclines = 3,
+  freeDeclines = FREE_DECLINES,
   guarantee = "active",
   bonusLabel = null,
   acceptBlocked = null,

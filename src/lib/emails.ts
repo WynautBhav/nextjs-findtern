@@ -242,7 +242,7 @@ export const emails = {
     bullets: [
       "Read the proposal details carefully",
       "Accept it if it fits your goals",
-      o.noGuarantee ? "You can turn down as many offers as you want" : "You can turn down up to 3 offers; a 4th decline or lapse ends the refund guarantee",
+      o.noGuarantee ? "You can turn down as many offers as you want" : "You can turn down up to 2 offers; a 3rd decline or lapse ends the refund guarantee",
     ],
     status: "Awaiting your response",
     cta: ctaTo("View proposal", `/intern/proposals/${o.proposalId}`),

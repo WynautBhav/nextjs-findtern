@@ -83,6 +83,7 @@ export const AUDIT_ACTIONS = {
   "refund.webhook": "Refund status settled by a Razorpay webhook (automatic)",
   "refund.employer_recorded": "An employer order's refund recorded from Razorpay (automatic)",
   "refund.employer_manual": "Recorded a manual refund on an employer order",
+  "refund.log": "Logged a candidate refund paid by bank or UPI, with its reference ID",
   "credit_note.issued": "Issued a GST credit note against an invoice",
   "credit_note.voided": "Voided a GST credit note",
   "credit.surplus_found": "A paid month was approved with fewer hours than paid for (automatic)",

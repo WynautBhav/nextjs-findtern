@@ -40,3 +40,15 @@ test("switching on after 30+ days off stores the guarantee's end; a shorter brea
   const already = openToWorkPatch(true, { openToWork: false, hiddenAt: "2025-01-01T00:00:00.000Z", guaranteeEndedAt: "2025-06-01T00:00:00.000Z" });
   assert.equal(already.guaranteeEndedAt, undefined);
 });
+
+// Owner, 3 Dec 2026: hidden days add up, so switching back on keeps the stretch that just ended.
+test("switching on adds the finished stretch to hiddenMsBefore; a repeat on keeps it", () => {
+  const day = 86_400_000;
+  const on = openToWorkPatch(true, { openToWork: false, hiddenMsBefore: 3 * day, hiddenAt: new Date(Date.now() - 5 * day).toISOString() });
+  assert.ok(Math.abs((on.hiddenMsBefore as number) - 8 * day) < 5000);
+  assert.equal(on.guaranteeEndedAt, undefined);
+  // 25 days before + 6 now = 31 in total: the end is stored.
+  const over = openToWorkPatch(true, { openToWork: false, hiddenMsBefore: 25 * day, hiddenAt: new Date(Date.now() - 6 * day).toISOString() });
+  assert.equal(over.guaranteeEndReason, "open_to_work_off");
+  assert.equal("hiddenMsBefore" in openToWorkPatch(true, { openToWork: true, hiddenMsBefore: 3 * day }), false);
+});

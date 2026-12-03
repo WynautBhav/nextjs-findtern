@@ -76,14 +76,15 @@ test("nothing paid, nothing to refund: not eligible, whatever the dates say", ()
   assert.equal(r.reason, "No fee paid");
 });
 
-test("refunded: fully refunded wins; a partial refund leaves the rest; a started one blocks a second", () => {
+test("refunded: any settled refund wins, a partial one too (owner, 3 Dec 2026); a started one blocks a second", () => {
   const done = guaranteeRefund({ ...base, refundedMinor: 1_249_900 }, at("2026-12-20"));
   assert.equal(done.status, "refunded");
   assert.equal(done.amountMinor, 0);
   assert.equal(done.text, "Refunded ₹12,499");
   const part = guaranteeRefund({ ...base, refundedMinor: 400_000 }, at("2026-12-20"));
-  assert.equal(part.status, "overdue");
-  assert.equal(part.amountMinor, 849_900);
+  assert.equal(part.status, "refunded");
+  assert.equal(part.amountMinor, 0);
+  assert.equal(part.text, "Refunded ₹4,000");
   const started = guaranteeRefund({ ...base, refundStarted: true }, at("2026-12-05"));
   assert.equal(started.status, "due");
   assert.equal(started.canRefund, false);

@@ -428,8 +428,8 @@ export function offerTimeLeft(startDate: string | null | undefined, now: Date = 
   return `${Math.max(1, Math.ceil(ms / 60_000))} min left`;
 }
 
-/** Formal offers an intern may decline before the guarantee ends. */
-export const FREE_DECLINES = 3;
+/** Formal offers an intern may decline (or let lapse) before the guarantee ends: the 3rd ends it (owner, 3 Dec 2026; was 3 free). */
+export const FREE_DECLINES = 2;
 
 /** Score the offer was priced on, when the row carries one. */
 export function offerScore(raw: unknown): number | null {

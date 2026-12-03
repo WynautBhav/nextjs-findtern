@@ -42,7 +42,7 @@ export function InternHeader({ tab, subtitle, action }: { tab: InternPage; subti
         </ol>
       </nav>
       <AdminPageHeader title={title} subtitle={subtitle} action={action} className="!mb-0" />
-      <AdminTabs label="Intern billing" active={tab === "guarantee" ? "refund" : tab === "reports" ? "" : tab} items={INTERN_TABS.map((t) => ({ key: t, label: INTERN_TAB_LABEL[t], href: internTabPath(t) }))} />
+      <AdminTabs label="Intern billing" active={tab === "reports" ? "" : tab} items={INTERN_TABS.map((t) => ({ key: t, label: INTERN_TAB_LABEL[t], href: internTabPath(t) }))} />
     </div>
   );
 }

@@ -55,7 +55,7 @@ export type GuaranteeRefund = {
 };
 
 /** The same day-of-month `months` later, or the month's last day when it has none (31 Aug + 6 = 28 Feb). */
-function addMonths(day: string, months: number): string {
+export function addMonths(day: string, months: number): string {
   const [y, m, d] = day.split("-").map(Number);
   const total = m - 1 + months;
   const year = y + Math.floor(total / 12);
@@ -88,7 +88,8 @@ export function guaranteeRefund(s: GuaranteeRefundStudent, now: Date = new Date(
   });
   const notEligible = (reason: string) => out("not_eligible", `Not eligible: ${reason}`, { reason });
 
-  if (s.paid.amountMinor > 0 && left === 0) return out("refunded", `Refunded ${money(s.refundedMinor)}`);
+  // Any settled refund closes the guarantee (owner, 3 Dec 2026: Log payment may record a partial refund; one refund per payment).
+  if (s.paid.amountMinor > 0 && (left === 0 || s.refundedMinor > 0)) return out("refunded", `Refunded ${money(s.refundedMinor)}`);
   if (s.paid.amountMinor <= 0) return notEligible("No fee paid");
   if (s.guarantee === "none") return notEligible(s.guaranteeWhy ?? "Joined with a college code");
   if (s.guarantee === "ended") return notEligible(s.guaranteeWhy ?? "Guarantee ended");
