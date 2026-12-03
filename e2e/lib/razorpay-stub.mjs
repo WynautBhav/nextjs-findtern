@@ -80,7 +80,7 @@ export function startStub(port) {
     if (path === "/__stub/capture" && req.method === "POST") {
       const o = orders.get(body.order_id);
       if (!o) return json(res, 404, { error: "unknown order" });
-      const id = `pay_e2e_${STARTED}${++seq}`;
+      const id = `pay_E2e${STARTED}${++seq}`; // letters and digits only, like Razorpay (the app checks the shape)
       const p = { id, entity: "payment", order_id: o.id, amount: o.amount, currency: o.currency, status: "captured", created_at: Math.floor(Date.now() / 1000) };
       payments.set(id, p);
       return json(res, 200, p);
@@ -98,7 +98,7 @@ export function startStub(port) {
     if (auth !== expected) return json(res, 401, { error: { code: "BAD_REQUEST_ERROR", description: "Authentication failed" } });
 
     if (path === "/v1/orders" && req.method === "POST") {
-      const id = `order_e2e_${STARTED}${++seq}`;
+      const id = `order_E2e${STARTED}${++seq}`;
       const o = { id, entity: "order", amount: body.amount, currency: body.currency ?? "INR", receipt: body.receipt ?? null, notes: body.notes ?? {}, status: "created", created_at: Math.floor(Date.now() / 1000) };
       orders.set(id, o);
       return json(res, 200, o);

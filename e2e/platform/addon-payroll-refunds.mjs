@@ -270,7 +270,7 @@ for (const [i, c] of credits.entries()) {
  * the bank, one the bank refused; one stays eligible and any student who already used the drive interview lands in review. */
 const STUB = process.env.QA_RAZORPAY_STUB;
 const paidTwice = (await one(`SELECT count(*)::int n FROM intern_payments WHERE gateway = 'razorpay' AND status = 'paid'`)).n;
-if (STUB) {
+if (STUB && (await one(`SELECT count(*)::int n FROM payment_refunds WHERE status = 'refunded'`)).n === 0) { // once: re-runs leave the refunds as they are
   const { createHmac } = await import("node:crypto");
   const { STUB_KEY_SECRET } = await import("../lib/razorpay-stub.mjs");
   const studs = await q(`SELECT DISTINCT ON (u.id) u.id, u.email, k.id code_id FROM users u
@@ -333,6 +333,16 @@ if (STUB) {
     await setSim(at(12 - i * 2, 12));
     await fetch(`${STUB}/__stub/mode`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: modes[i] }) });
     await (await admin()).call("POST", `/api/admin/refunds/${rf.id}/initiate`, { confirm: true, amountMinor: rf.amount_minor });
+    await stamp();
+  }
+  // A day or two later Razorpay reports each processed refund through its signed webhook; the pending one is still at the bank.
+  const { STUB_WEBHOOK_SECRET } = await import("../lib/razorpay-stub.mjs");
+  const sent = await q(`SELECT r.gateway_refund_id id, r.amount_minor amount, p.payment_id FROM payment_refunds r JOIN intern_payments p ON p.id = r.intern_payment_id
+    WHERE r.status = 'initiated' AND r.raw->>'status' = 'processed' ORDER BY r.updated_at`);
+  for (const [i, rf] of sent.entries()) {
+    await setSim(at(9 - i * 2, 15));
+    const body = JSON.stringify({ event: "refund.processed", payload: { refund: { entity: { id: rf.id, entity: "refund", payment_id: rf.payment_id, amount: rf.amount, currency: "INR", status: "processed" } } } });
+    await fetch(`${BASE}/api/webhooks/razorpay`, { method: "POST", headers: { "content-type": "application/json", "x-razorpay-signature": createHmac("sha256", STUB_WEBHOOK_SECRET).update(body).digest("hex") }, body });
     await stamp();
   }
   await fetch(`${STUB}/__stub/mode`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "processed" }) });
