@@ -1,0 +1,211 @@
+{
+ "settings": [
+  {
+   "key": "per_hire_fee_bands",
+   "value": {
+    "assured": false,
+    "skilled": false,
+    "standard": true
+   }
+  },
+  {
+   "key": "proposal_expiry_sweep",
+   "value": {}
+  }
+ ],
+ "colleges": [
+  {
+   "id": "ddc0bbad-6361-4c9e-a3ff-ebc23f73bae1",
+   "name": "JECRC University",
+   "city": "Jaipur",
+   "state": "Rajasthan",
+   "slug": "jecrc-university-mc6n",
+   "code": "FT8RN44SGD",
+   "email_domains": [],
+   "aishe_code": "U-0741",
+   "show_on_website": true
+  },
+  {
+   "id": "34374e0c-4905-42bc-b466-077d27cdce1c",
+   "name": "Subodh college",
+   "city": "Jaipur",
+   "state": "Rajasthan",
+   "slug": "subodh-college-e6y8",
+   "code": "FTAVBM9K73",
+   "email_domains": [
+    "subodh.com"
+   ],
+   "aishe_code": null,
+   "show_on_website": true
+  },
+  {
+   "id": "bbc83b56-3812-4c89-bf60-7aef00f39043",
+   "name": "Aravali Institute of Technology",
+   "city": "Udaipur",
+   "state": "Rajasthan",
+   "slug": "aravali-institute-of-technology-qa7k",
+   "code": "FTQA7KAR2V",
+   "email_domains": [
+    "aravali-it.example.edu"
+   ],
+   "aishe_code": null,
+   "show_on_website": false
+  },
+  {
+   "id": "c351ebb2-b503-4bd9-ba5a-a02e9901c88a",
+   "name": "Narmada College of Commerce & Science",
+   "city": "Bharuch",
+   "state": "Gujarat",
+   "slug": "narmada-college-of-commerce-science-qa8n",
+   "code": "FTQA8NMD3C",
+   "email_domains": [
+    "narmada-ccs.example.edu"
+   ],
+   "aishe_code": null,
+   "show_on_website": false
+  }
+ ],
+ "plans": [
+  {
+   "id": "a2704508-111e-4b87-a61d-72687403b157",
+   "slug": "espresso",
+   "display_name": "Espresso",
+   "region": "IN",
+   "currency": "INR",
+   "price_hourly_minor": 0,
+   "per_hire_charge_minor": 500000,
+   "internship_duration": "Up to 2 months",
+   "features": [
+    "Budget-friendly hiring",
+    "Under 6/10",
+    "Access to basic talent"
+   ],
+   "gst_applicable": true,
+   "is_active": true,
+   "sort_order": 0,
+   "feature_list": [
+    {
+     "label": "AI-interviewed, verified candidates",
+     "included": true
+    },
+    {
+     "label": "Findtern Score and skill report",
+     "included": true
+    },
+    {
+     "label": "Side-by-side candidate comparison",
+     "included": true
+    },
+    {
+     "label": "Timesheets and intern payments handled for you",
+     "included": true
+    },
+    {
+     "label": "Candidates scoring 6–8/10",
+     "included": false
+    },
+    {
+     "label": "Top-decile candidates, 8+/10",
+     "included": false
+    }
+   ],
+   "compare_at_hourly_minor": 5000,
+   "compare_at_per_hire_minor": null,
+   "is_featured": false
+  },
+  {
+   "id": "3036fcb5-063c-4f72-8799-2aa81921b4d0",
+   "slug": "cappuccino",
+   "display_name": "Cappuccino",
+   "region": "IN",
+   "currency": "INR",
+   "price_hourly_minor": 10000,
+   "per_hire_charge_minor": 500000,
+   "internship_duration": "1-6 months",
+   "features": [
+    "Skilled interns",
+    "6-8/10",
+    "Access to medium skilled talent"
+   ],
+   "gst_applicable": true,
+   "is_active": true,
+   "sort_order": 1,
+   "feature_list": [
+    {
+     "label": "AI-interviewed, verified candidates",
+     "included": true
+    },
+    {
+     "label": "Findtern Score and skill report",
+     "included": true
+    },
+    {
+     "label": "Side-by-side candidate comparison",
+     "included": true
+    },
+    {
+     "label": "Timesheets and intern payments handled for you",
+     "included": true
+    },
+    {
+     "label": "Candidates scoring 6–8/10",
+     "included": true
+    },
+    {
+     "label": "Top-decile candidates, 8+/10",
+     "included": false
+    }
+   ],
+   "compare_at_hourly_minor": null,
+   "compare_at_per_hire_minor": null,
+   "is_featured": true
+  },
+  {
+   "id": "ae09b0e1-0012-4308-bda6-0d90e8dbfc45",
+   "slug": "latte",
+   "display_name": "Latte",
+   "region": "IN",
+   "currency": "INR",
+   "price_hourly_minor": 20000,
+   "per_hire_charge_minor": 500000,
+   "internship_duration": "1-6 months",
+   "features": [
+    "Top-rated talent",
+    "8+/10 (Top Rated)",
+    "Access to top-decile talent"
+   ],
+   "gst_applicable": true,
+   "is_active": true,
+   "sort_order": 2,
+   "feature_list": [
+    {
+     "label": "AI-interviewed, verified candidates",
+     "included": true
+    },
+    {
+     "label": "Findtern Score and skill report",
+     "included": true
+    },
+    {
+     "label": "Side-by-side candidate comparison",
+     "included": true
+    },
+    {
+     "label": "Timesheets and intern payments handled for you",
+     "included": true
+    },
+    {
+     "label": "Candidates scoring 6–8/10",
+     "included": true
+    },
+    {
+     "label": "Top-decile candidates, 8+/10",
+     "included": true
+    }
+   ],
+   "compare_at_hourly_minor": null,
+   "compare_at_per_hire_minor": null,
+   "is_featured": false
+  }
+ ]
+}
