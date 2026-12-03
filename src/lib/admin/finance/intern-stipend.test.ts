@@ -59,3 +59,15 @@ test("breakdownOf reads what a payout stored, and nothing from a payout without 
   assert.equal(breakdownOf({ stipend: { month: 2, deductionMinor: 93_800 } })?.deductionMinor, 93_800);
   assert.equal(breakdownOf({ stipend: { deductionMinor: -5 } })?.deductionMinor, 0);
 });
+
+test("Log a payment spreads the stipend over the hours the employer booked, not a flat 160", async () => {
+  const { stipendHoursOf } = await import("./intern-stipend.ts");
+  // The offer's own monthly hours: 22 days less paid leave, at 8 hours (offer.ts scheduledMonthlyHours).
+  assert.equal(stipendHoursOf({ monthlyHours: 176, weeklySchedule: "mon_fri", paidLeavesPerMonth: 0 }), 176);
+  assert.equal(stipendHoursOf({ monthlyHours: 120, weeklySchedule: "mon_fri", paidLeavesPerMonth: 0 }), 120);
+  // An older offer that stored no hours: the schedule says, not 160.
+  assert.equal(stipendHoursOf({ monthlyHours: 0, weeklySchedule: "mon_sat", paidLeavesPerMonth: 1 }), 200);
+  // ₹12,000 over 120 booked hours is ₹100/hr, so one unpaid day costs ₹800 (it was ₹600 at ÷160).
+  const c = stipendCalc({ monthlyMinor: 1_200_000, workedHours: 112, absentHours: 8, paidLeaveDays: 0, hoursPerMonth: stipendHoursOf({ monthlyHours: 120, weeklySchedule: "mon_fri", paidLeavesPerMonth: 0 }) });
+  assert.deepEqual([c.hourlyMinor, c.deductionMinor, c.netMinor], [10_000, 80_000, 1_120_000]);
+});

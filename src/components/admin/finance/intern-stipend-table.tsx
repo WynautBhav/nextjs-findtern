@@ -13,7 +13,7 @@ import { HeatMark } from "@/components/admin/heat/heat-mark";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { BandTag, SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
 import type { StipendRow } from "@/lib/admin/finance/intern-stipend-load";
-import { HOURS_PER_MONTH, stipendCalc } from "@/lib/admin/finance/intern-stipend";
+import { stipendCalc } from "@/lib/admin/finance/intern-stipend";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -67,7 +67,7 @@ function LogPaymentDialog({ r, onClose, onSaved }: { r: StipendRow; onClose: () 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const absentHours = Number(absent);
-  const calc = useMemo(() => stipendCalc({ monthlyMinor: r.monthlyMinor, workedHours: e.workedHours, absentHours: Number.isFinite(absentHours) ? absentHours : 0, paidLeaveDays: e.paidLeaveDays }), [r.monthlyMinor, e.workedHours, e.paidLeaveDays, absentHours]);
+  const calc = useMemo(() => stipendCalc({ monthlyMinor: r.monthlyMinor, workedHours: e.workedHours, absentHours: Number.isFinite(absentHours) ? absentHours : 0, paidLeaveDays: e.paidLeaveDays, hoursPerMonth: e.hoursPerMonth }), [r.monthlyMinor, e.workedHours, e.paidLeaveDays, e.hoursPerMonth, absentHours]);
   const after = { adjusted: r.liability.adjustedMinor - calc.deductionMinor, remaining: Math.max(0, r.liability.adjustedMinor - calc.deductionMinor - r.liability.paidMinor - calc.netMinor) };
 
   async function save(ev: React.FormEvent) {
@@ -142,7 +142,7 @@ function LogPaymentDialog({ r, onClose, onSaved }: { r: StipendRow; onClose: () 
           </div>
           <dl className="rounded-md border border-[color:var(--admin-rule)] px-3 py-1.5 text-sm">
             {line("Worked hours (approved)", `${calc.workedHours}h`)}
-            {line(`Stipend rate (${inr(r.monthlyMinor)} ÷ ${HOURS_PER_MONTH}h)`, `${inr2(calc.hourlyMinor)}/hr`)}
+            {line(`Stipend rate (${inr(r.monthlyMinor)} ÷ ${e.hoursPerMonth}h booked)`, `${inr2(calc.hourlyMinor)}/hr`)}
             {line("Unpaid hours", `${calc.unpaidHours}h`)}
             {line("Deduction", calc.deductionMinor ? `− ${inr(calc.deductionMinor)}` : inr(0))}
             {line("Payable now", inr(calc.netMinor), true)}

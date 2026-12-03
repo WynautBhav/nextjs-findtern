@@ -10,7 +10,7 @@ import type { Heat } from "@/lib/admin/heat";
 import { isoDay } from "@/lib/timesheet-days";
 import { phoneText } from "@/lib/admin/contacts";
 import { sheetViews, type SheetView } from "./stipend-sheets";
-import { breakdownOf, hoursIn, liabilityOf, monthWindow, purposeOf, stipendCalc, type Liability, type SheetDay, type StipendCalc } from "./intern-stipend";
+import { breakdownOf, HOURS_PER_MONTH, hoursIn, liabilityOf, monthWindow, purposeOf, stipendCalc, stipendHoursOf, type Liability, type SheetDay, type StipendCalc } from "./intern-stipend";
 
 /**
  * Billing & payments › Intern › Stipend (owner spec, 3 Dec 2026): one row per hired internship that carries a stipend,
@@ -44,7 +44,8 @@ export type StipendRow = {
   /** A payout for the next month already waits to be marked paid. */
   pendingPayoutId: string | null;
   /** The next month's payable from its approved timesheet; `approvedDays` 0 when no sheet is approved yet. */
-  estimate: (StipendCalc & { approvedDays: number; paidLeaveDays: number; window: { start: string; end: string } | null }) | null;
+  /** hoursPerMonth: the hours the employer booked a month, which the stipend is spread over. */
+  estimate: (StipendCalc & { approvedDays: number; paidLeaveDays: number; hoursPerMonth: number; window: { start: string; end: string } | null }) | null;
   lastPaid: { amountMinor: number; paidAt: string | null } | null;
   /** Every timesheet of the internship, oldest period first, for the second window beside Log a payment. */
   sheets: SheetView[];
@@ -78,7 +79,9 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
     const s = Number(((o.extraData ?? {}) as Record<string, unknown>).findternScore);
     if (Number.isFinite(s) && !scoreOf.has(o.userId)) scoreOf.set(o.userId, s);
   }
-  const leavesOf = new Map(offers.map((o) => [o.id, parseOffer(o.offerDetails, o.currency).paidLeavesPerMonth]));
+  const parsed = new Map(offers.map((o) => [o.id, parseOffer(o.offerDetails, o.currency)]));
+  const leavesOf = new Map([...parsed].map(([id, o]) => [id, o.paidLeavesPerMonth]));
+  const hoursOf = new Map([...parsed].map(([id, o]) => [id, stipendHoursOf(o)]));
 
   const deductionsOf = new Map<string, number>();
   const lastOf = new Map<string, { amountMinor: number; paidAt: string | null }>();
@@ -109,7 +112,8 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
     const window = nextMonth ? monthWindow(d.startDate, d.months, nextMonth) : null;
     const paidLeaveDays = leavesOf.get(d.proposalId) ?? 0;
     const hours = window ? hoursIn(daysOf.get(d.proposalId) ?? [], window) : { workedHours: 0, absentHours: 0, days: 0 };
-    const estimate = nextMonth ? { ...stipendCalc({ monthlyMinor: d.monthlyShareMinor, workedHours: hours.workedHours, absentHours: hours.absentHours, paidLeaveDays }), approvedDays: hours.days, paidLeaveDays, window } : null;
+    const hoursPerMonth = hoursOf.get(d.proposalId) ?? HOURS_PER_MONTH;
+    const estimate = nextMonth ? { ...stipendCalc({ monthlyMinor: d.monthlyShareMinor, workedHours: hours.workedHours, absentHours: hours.absentHours, paidLeaveDays, hoursPerMonth }), approvedDays: hours.days, paidLeaveDays, hoursPerMonth, window } : null;
     const status: StipendRow["status"] = !nextMonth ? "paid_up" : d.pending ? "queued" : d.nextDate && d.nextDate < today ? "overdue" : d.nextDate && d.nextDate <= today ? "due" : "upcoming";
     return {
       proposalId: d.proposalId,

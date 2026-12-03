@@ -1,4 +1,5 @@
 import { DEFAULT_DAY_HOURS, engagementPeriods, type Period } from "../../employer-timesheets.ts";
+import { scheduledMonthlyHours, type WeeklySchedule } from "../../offer.ts";
 
 /**
  * Billing & payments › Intern › Stipend (owner spec, 3 Dec 2026), pure: no DB, no React.
@@ -10,13 +11,19 @@ import { DEFAULT_DAY_HOURS, engagementPeriods, type Period } from "../../employe
  * the remaining. Worked example (Latte, ₹15,000 × 3): Month 1 paid → 3 months / ₹45,000 / ₹30,000; Month 2 paid
  * ₹14,062 after a ₹938 deduction → 3 months / ₹44,062 / ₹15,000.
  *
- * Log a payment: the month's stipend less unpaid absence at the stipend's own hourly rate (monthly band stipend ÷ 160
- * hours, e.g. ₹15,000 ÷ 160 = ₹93.75/hr; not the employer's billing rate). Unpaid hours are the absent and leave hours
+ * Log a payment: the month's stipend less unpaid absence at the stipend's own hourly rate (monthly stipend ÷ the hours the
+ * employer booked a month, e.g. ₹15,000 ÷ 160 = ₹93.75/hr; not the employer's billing rate). Unpaid hours are the absent and leave hours
  * on the approved timesheet beyond the paid leave the employer allows that month. The deduction rounds to the rupee.
  */
 
-/** Standard monthly hours a stipend is spread over (the 160h/month model). */
+/** Fallback monthly hours when an offer gives none at all (the 160h/month model). */
 export const HOURS_PER_MONTH = 160;
+
+/** The hours a month the stipend is spread over: the offer's own booked hours (its working week less paid leave). */
+export function stipendHoursOf(offer: { monthlyHours: number; weeklySchedule: WeeklySchedule; paidLeavesPerMonth: number }): number {
+  if (offer.monthlyHours > 0) return offer.monthlyHours;
+  return scheduledMonthlyHours(offer.weeklySchedule, offer.paidLeavesPerMonth) || HOURS_PER_MONTH;
+}
 
 export type Liability = { months: number; initialMinor: number; deductionsMinor: number; paidMinor: number; adjustedMinor: number; remainingMinor: number };
 
