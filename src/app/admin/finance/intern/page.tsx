@@ -12,6 +12,8 @@ import type { TreeNodeKey } from "@/lib/admin/finance/intern-tree-breakdown";
 import { loadInternTreeInput } from "@/lib/admin/finance/intern-tree-load";
 import { flattenParams, type RawSearchParams } from "@/lib/admin/params";
 import { getPricingConfig } from "@/lib/platform-settings";
+import { CandidateLedger } from "@/components/admin/finance/candidate-ledger";
+import { loadCandidateLedger } from "@/lib/admin/finance/candidate-ledger-load";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Intern billing · Finance · Admin" };
@@ -184,6 +186,10 @@ export default async function InternDashboardPage({ searchParams }: { searchPara
   } catch (e) {
     console.error("[finance/intern] tree load failed", e);
   }
+  const ledger = await loadCandidateLedger().catch((e) => {
+    console.error("[finance/intern] ledger load failed", e);
+    return null;
+  });
   const t = input ? internTree(input, scope) : null;
   const all = input ? internTree(input, "paid") : null;
   const subtitle = all ? `${n(all.signedUp)} signed up · ${n(all.paid)} paid · ${pct(all.hired, all.paid)} of them hired` : undefined;
@@ -236,6 +242,15 @@ export default async function InternDashboardPage({ searchParams }: { searchPara
             ) : null}
           </section>
           <GroupTable input={input} scope={scope} />
+          <Panel>
+            <PanelHeader
+              title="Candidate success and earnings"
+              description="Everyone hired through Findtern: stipends and bonuses paid, payroll salary paid, and direct placement CTC. Pick a total for its breakdown."
+            />
+            <div className="px-[var(--admin-pad-panel)] pb-[var(--admin-pad-panel)]">
+              {ledger ? <CandidateLedger rows={ledger} /> : <AdminLoadError what="the earnings ledger" retryHref={internTabPath("dashboard")} />}
+            </div>
+          </Panel>
         </>
       ) : (
         <AdminLoadError what="the intern dashboard" retryHref={internTabPath("dashboard")} />
