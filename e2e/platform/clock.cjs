@@ -1,6 +1,7 @@
 // Simulation clock for e2e/platform: shifts Date in this process by the offset (ms) in SIM_CLOCK_FILE.
 // Preloaded into the QA server (NODE_OPTIONS=--require) and the simulator, so app code "lives" on the simulated day.
 // The database side is simclock.now() (see e2e/platform/sim-db.mjs). Local test servers only.
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- a --require preload runs before ESM, so it must be CommonJS
 const fs = require("node:fs");
 const FILE = process.env.SIM_CLOCK_FILE;
 if (FILE) {

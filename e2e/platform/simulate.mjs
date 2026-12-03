@@ -274,7 +274,6 @@ async function completeProfile(s) {
   await q(`INSERT INTO intern_document (user_id, profile_photo_name, profile_photo_type, profile_photo_size, pan_image_name, pan_image_type, pan_image_size)
            VALUES ($1,'seed-photo.png','image/png',1200,'seed-pan.png','image/png',1200) ON CONFLICT DO NOTHING`, [s.id]);
 }
-const PROMOS = {}; // code -> row, made by admin
 async function studentStep(s) {
   const me = () => as("intern", s.email);
   switch (s.state) {
