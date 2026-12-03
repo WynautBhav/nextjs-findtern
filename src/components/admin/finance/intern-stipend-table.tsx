@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, X } from "lucide-react";
 
@@ -127,6 +128,25 @@ function LogPaymentDialog({ r, onClose, onSaved }: { r: StipendRow; onClose: () 
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
+          {/* The terms the intern accepted, pre-filled from their offer, beside what the approved timesheet says. */}
+          <section aria-label="Offer terms the intern accepted" className="rounded-md border border-[color:var(--admin-rule)] px-3 py-2 text-sm">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <p className="text-xs text-text-subtle">From the offer the intern accepted</p>
+              <ViewDocButton view={{ label: "Offer as the intern sees it", href: `/offer-preview/${encodeURIComponent(r.proposalId)}`, title: `Offer as ${r.internName} sees it` }} className="text-xs" />
+            </div>
+            <dl>
+              {line("Monthly stipend", inr(r.monthlyMinor))}
+              {r.terms ? (
+                <>
+                  {line("Working week", r.terms.schedule)}
+                  {line("Hours booked a month", `${r.terms.hoursPerMonth}h`)}
+                  {line("Paid leave a month", `${r.terms.paidLeavesPerMonth} ${r.terms.paidLeavesPerMonth === 1 ? "day" : "days"}`)}
+                  {line("Shift", r.terms.shift)}
+                </>
+              ) : null}
+              {line("This month's timesheet", e.approvedDays ? `Approved · ${e.approvedDays} days · ${calc.workedHours}h worked` : SHEET_WAITING[r.sheets.find((x) => e.window && x.start <= e.window.end && x.end >= e.window.start)?.status ?? ""] ?? "Not sent yet")}
+            </dl>
+          </section>
           {e.approvedDays === 0 ? (
             <p className="rounded-md bg-[color:var(--admin-panel-2)] px-3 py-2 text-sm">No approved timesheet for this month yet. Check the absent hours before paying.</p>
           ) : null}
@@ -185,6 +205,11 @@ function LogPaymentDialog({ r, onClose, onSaved }: { r: StipendRow; onClose: () 
   );
 }
 
+const NAME_LINK = "font-medium underline-offset-2 hover:underline focus-visible:underline";
+
+/** What Log a payment says when the month has no approved sheet yet: the sheet's own state, so it reads like the timesheet screen. */
+const SHEET_WAITING: Record<string, string> = { submitted: "Sent, waiting for the company", draft: "Started, not sent yet", rejected: "Sent back to the intern" };
+
 export function StipendTable({ rows, canWrite, initialQuery }: { rows: StipendRow[]; canWrite: boolean; initialQuery?: string }) {
   const router = useRouter();
   const [logging, setLogging] = useState<StipendRow | null>(null);
@@ -198,22 +223,25 @@ export function StipendTable({ rows, canWrite, initialQuery }: { rows: StipendRo
       header: "Candidate",
       fixed: true,
       sortValue: (r) => r.internName,
+      csv: (r) => r.internName,
       cell: (r) => (
         <div className="min-w-[10rem]">
-          <p className="font-medium">{r.internName}</p>
+          <Link href={`/admin/interns/${encodeURIComponent(r.internId)}`} className={NAME_LINK}>{r.internName}</Link>
           <p className="text-xs text-text-subtle">{r.companyName}</p>
         </div>
       ),
     },
-    { key: "heat", header: "Heat", sortValue: (r) => r.heat?.score ?? -1, cell: (r) => (r.heat ? <HeatMark heat={r.heat} id={r.proposalId} compact /> : NONE) },
+    { key: "phone", header: "Phone", sortValue: (r) => r.phone, csv: (r) => r.phone ?? "", cell: (r) => (r.phone ? <a href={`tel:${r.phone.replace(/\s+/g, "")}`} className="nums whitespace-nowrap hover:underline">{r.phone}</a> : NONE) },
+    { key: "heat", header: "Heat", sortValue: (r) => r.heat?.score ?? -1, csv: (r) => r.heat?.score ?? "", cell: (r) => (r.heat ? <HeatMark heat={r.heat} id={r.proposalId} compact /> : NONE) },
     {
       key: "company",
       header: "Company",
       defaultHidden: true,
       sortValue: (r) => r.companyName,
+      csv: (r) => `${r.companyName} · ${r.projectName}`,
       cell: (r) => (
         <div className="min-w-[8rem]">
-          <p>{r.companyName}</p>
+          {r.employerId ? <Link href={`/admin/companies/${encodeURIComponent(r.employerId)}`} className={NAME_LINK}>{r.companyName}</Link> : <p>{r.companyName}</p>}
           <p className="text-xs text-text-subtle">{r.projectName}</p>
         </div>
       ),
@@ -222,6 +250,7 @@ export function StipendTable({ rows, canWrite, initialQuery }: { rows: StipendRo
       key: "purpose",
       header: "Upcoming payment",
       sortValue: (r) => r.nextDate,
+      csv: (r) => r.purpose ?? "All months paid",
       cell: (r) =>
         r.purpose ? (
           <div className="min-w-[8.5rem]">
@@ -232,12 +261,13 @@ export function StipendTable({ rows, canWrite, initialQuery }: { rows: StipendRo
           <span className="text-text-subtle">All months paid</span>
         ),
     },
-    { key: "date", header: "Pay date", defaultHidden: true, sortValue: (r) => r.nextDate, cell: (r) => (r.nextDate ? <span className="nums whitespace-nowrap">{formatDate(r.nextDate)}</span> : NONE) },
+    { key: "date", header: "Pay date", defaultHidden: true, sortValue: (r) => r.nextDate, csv: (r) => r.nextDate ?? "", cell: (r) => (r.nextDate ? <span className="nums whitespace-nowrap">{formatDate(r.nextDate)}</span> : NONE) },
     {
       key: "amount",
       header: "Amount",
       numeric: true,
       sortValue: (r) => r.estimate?.netMinor ?? null,
+      csv: (r) => (r.estimate ? r.estimate.netMinor / 100 : ""),
       cell: (r) =>
         r.estimate ? (
           <div>
@@ -248,11 +278,12 @@ export function StipendTable({ rows, canWrite, initialQuery }: { rows: StipendRo
           NONE
         ),
     },
-    { key: "email", header: "Email", defaultHidden: true, sortValue: (r) => r.email, cell: (r) => r.email ?? NONE },
-    { key: "liability", header: "Liability", sortValue: (r) => r.liability.remainingMinor, cell: (r) => <LiabilityCell r={r} /> },
-    { key: "status", header: "Status", sortValue: (r) => STATUS_ORDER[r.status], cell: (r) => <StatusBadge tone={STATUS[r.status].tone} label={STATUS[r.status].label} /> },
-    { key: "band", header: "Band", sortValue: (r) => r.score, cell: (r) => <BandTag band={r.band} score={r.score} /> },
-    { key: "last", header: "Last paid", numeric: true, defaultHidden: true, sortValue: (r) => r.lastPaid?.paidAt ?? null, cell: (r) => (r.lastPaid ? <div><p>{inr(r.lastPaid.amountMinor)}</p><p className="text-xs text-text-subtle">{r.lastPaid.paidAt ? formatDate(r.lastPaid.paidAt) : ""}</p></div> : NONE) },
+    { key: "email", header: "Email", defaultHidden: true, sortValue: (r) => r.email, csv: (r) => r.email ?? "", cell: (r) => r.email ?? NONE },
+    { key: "paid", header: "Total paid", numeric: true, sortValue: (r) => r.liability.paidMinor, csv: (r) => r.liability.paidMinor / 100, cell: (r) => <span className="nums">{inr(r.liability.paidMinor)}</span> },
+    { key: "liability", header: "Liability", sortValue: (r) => r.liability.remainingMinor, csv: (r) => `${r.liability.months} months / ${r.liability.adjustedMinor / 100} / ${r.liability.remainingMinor / 100} remaining`, cell: (r) => <LiabilityCell r={r} /> },
+    { key: "status", header: "Status", sortValue: (r) => STATUS_ORDER[r.status], csv: (r) => STATUS[r.status].label, cell: (r) => <StatusBadge tone={STATUS[r.status].tone} label={STATUS[r.status].label} /> },
+    { key: "band", header: "Band", sortValue: (r) => r.score, csv: (r) => r.score ?? "", cell: (r) => <BandTag band={r.band} score={r.score} /> },
+    { key: "last", header: "Last paid", numeric: true, defaultHidden: true, sortValue: (r) => r.lastPaid?.paidAt ?? null, csv: (r) => (r.lastPaid ? `${r.lastPaid.amountMinor / 100} on ${r.lastPaid.paidAt?.slice(0, 10) ?? ""}` : ""), cell: (r) => (r.lastPaid ? <div><p>{inr(r.lastPaid.amountMinor)}</p><p className="text-xs text-text-subtle">{r.lastPaid.paidAt ? formatDate(r.lastPaid.paidAt) : ""}</p></div> : NONE) },
     {
       key: "action",
       header: "Actions",
@@ -266,6 +297,7 @@ export function StipendTable({ rows, canWrite, initialQuery }: { rows: StipendRo
             </button>
           ) : null}
           <ViewDocButton view={{ label: "View offer", href: `/api/admin/proposals/${encodeURIComponent(r.proposalId)}/pdf?inline=1`, title: `Offer · ${r.internName} · ${r.companyName}` }} className="whitespace-nowrap text-xs" />
+          <ViewDocButton view={{ label: "As the intern sees it", href: `/offer-preview/${encodeURIComponent(r.proposalId)}`, title: `Offer as ${r.internName} sees it` }} className="whitespace-nowrap text-xs" />
         </div>
       ),
     },
@@ -279,6 +311,7 @@ export function StipendTable({ rows, canWrite, initialQuery }: { rows: StipendRo
         rows={list}
         rowKey={(r) => r.proposalId}
         caption="Stipend by internship"
+        exportName="Stipend"
         storageKey="intern-stipend"
         initialSort={[{ key: "heat", dir: "desc" }, { key: "purpose", dir: "asc" }]}
         searchText={(r) => `${r.internName} ${r.email ?? ""} ${r.companyName} ${r.projectName}`}

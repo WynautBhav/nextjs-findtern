@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { bandIdForScore, type BandId } from "@/lib/pricing-config";
 import { dayDetails } from "@/lib/employer-timesheets";
-import { parseOffer } from "@/lib/offer";
+import { parseOffer, WEEKLY_SCHEDULES } from "@/lib/offer";
 import { heatDues, loadPlacementDues } from "@/lib/admin/payout-list";
 import { proposalOf } from "@/lib/admin/stipend-dues";
 import type { Heat } from "@/lib/admin/heat";
@@ -27,6 +27,9 @@ export type StipendRow = {
   email: string | null;
   phone: string | null;
   companyName: string;
+  employerId: string | null;
+  /** The offer as the intern accepted it: working week, hours booked, paid leave a month, shift. */
+  terms: { schedule: string; hoursPerMonth: number; paidLeavesPerMonth: number; shift: string } | null;
   projectName: string;
   band: BandId | null;
   score: number | null;
@@ -67,7 +70,7 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
       .select({ id: schema.timesheets.id, proposalId: schema.timesheets.proposalId, status: schema.timesheets.status, entries: schema.timesheets.entries, periodStart: schema.timesheets.periodStart, periodEnd: schema.timesheets.periodEnd })
       .from(schema.timesheets)
       .where(inArray(schema.timesheets.proposalId, proposalIds)),
-    db.select({ id: schema.proposals.id, offerDetails: schema.proposals.offerDetails, currency: schema.proposals.currency }).from(schema.proposals).where(inArray(schema.proposals.id, proposalIds)),
+    db.select({ id: schema.proposals.id, employerId: schema.proposals.employerId, offerDetails: schema.proposals.offerDetails, currency: schema.proposals.currency }).from(schema.proposals).where(inArray(schema.proposals.id, proposalIds)),
     db.select({ id: schema.users.id, email: schema.users.email, cc: schema.users.countryCode, phone: schema.users.phoneNumber }).from(schema.users).where(inArray(schema.users.id, internIds)),
     db.select({ userId: schema.internOnboarding.userId, extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(inArray(schema.internOnboarding.userId, internIds)),
   ]);
@@ -82,6 +85,19 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
   const parsed = new Map(offers.map((o) => [o.id, parseOffer(o.offerDetails, o.currency)]));
   const leavesOf = new Map([...parsed].map(([id, o]) => [id, o.paidLeavesPerMonth]));
   const hoursOf = new Map([...parsed].map(([id, o]) => [id, stipendHoursOf(o)]));
+  const employerOf = new Map(offers.map((o) => [o.id, o.employerId]));
+  // The terms the intern accepted, as their offer page shows them, so Log a payment can be checked against them.
+  const termsOf = new Map(
+    [...parsed].map(([id, o]) => [
+      id,
+      {
+        schedule: WEEKLY_SCHEDULES[o.weeklySchedule].label,
+        hoursPerMonth: stipendHoursOf(o),
+        paidLeavesPerMonth: o.paidLeavesPerMonth,
+        shift: o.shiftFrom === "flexible" || !o.shiftFrom ? "Flexible hours" : `${o.shiftFrom} to ${o.shiftTo}${o.timezone ? ` (${o.timezone})` : ""}`,
+      },
+    ]),
+  );
 
   const deductionsOf = new Map<string, number>();
   const lastOf = new Map<string, { amountMinor: number; paidAt: string | null }>();
@@ -122,6 +138,8 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
       email: emailOf.get(d.internId) ?? null,
       phone: phoneOf.get(d.internId) ?? null,
       companyName: d.companyName,
+      employerId: employerOf.get(d.proposalId) ?? null,
+      terms: termsOf.get(d.proposalId) ?? null,
       projectName: d.projectName,
       band: score !== null ? bandIdForScore(score) : null,
       score,
