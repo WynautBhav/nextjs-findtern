@@ -155,6 +155,10 @@ test("meeting transcripts, real SQL", { skip: !enabled && "set MEETINGS_TEST_DAT
       assert.equal(d.row.employer?.name.includes("Eon"), true);
       const audits = await db.select().from(schema.adminAuditLog).where(and(eq(schema.adminAuditLog.action, "meeting.transcript_view"), eq(schema.adminAuditLog.targetId, tid)));
       assert.equal(audits.length, 1);
+      // The page re-reads itself every 60 s while open: a second load in the window adds no row.
+      await loadReviewDetail(tid, `admin-${tag}`);
+      const again = await db.select().from(schema.adminAuditLog).where(and(eq(schema.adminAuditLog.action, "meeting.transcript_view"), eq(schema.adminAuditLog.targetId, tid)));
+      assert.equal(again.length, 1);
       assert.equal(await loadReviewDetail("not-a-uuid", "a"), null);
     });
 

@@ -8,7 +8,6 @@ import { requirePublicOrigin } from "@/lib/origin";
 import { toStudentRow } from "@/lib/college/serialize";
 import { HIDDEN_REASONS } from "@/lib/college/labels";
 import { readinessForMany } from "@/lib/college/student-readiness-db";
-import { LiveRefresh } from "@/components/app/live-refresh";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +55,6 @@ export default async function StudentsPage({ searchParams }: { searchParams?: Pr
   const offers = interviewed.filter((s) => s.score !== null && s.score >= 6 && s.proposals > 0).length;
   return (
     <div className="space-y-6">
-      <LiveRefresh everyMs={60_000} />
       <CollegeHero
         title="Students"
         lede="Your verified students, as employers in your campus drives can find them. Only you see names and contact details."

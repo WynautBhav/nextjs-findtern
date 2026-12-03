@@ -1,3 +1,4 @@
+import { LiveRefresh } from "@/components/app/live-refresh";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { and, count, eq } from "drizzle-orm";
@@ -214,6 +215,7 @@ export default async function InternLayout({ children }: { children: React.React
       {/* Locked students beat too (navigation stays locked): "Never online" on admin and college screens must mean never. */}
       <PresenceHeartbeat />
       {session.impersonator ? null : <AccountGuard role="intern" />}
+      <LiveRefresh everyMs={60_000} />
       {children}
       {pendingWarning ? <WarningGate /> : null}
       <TermsGate role="intern" initialOpen={termsVersion !== undefined && shouldShowTermsPrompt({ acceptedVersion: termsVersion, impersonating: !!session.impersonator })} />

@@ -27,7 +27,6 @@ import { readinessForMany } from "@/lib/college/student-readiness-db";
 import type { HiddenReason } from "@/lib/college/student-readiness";
 import { overviewModes } from "@/lib/college/overview-modes";
 import { AttentionTiles, type AttentionTile } from "@/components/college/attention-tiles";
-import { LiveRefresh } from "@/components/app/live-refresh";
 
 export const metadata: Metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
@@ -146,7 +145,6 @@ export default async function CollegeOverview({ searchParams }: { searchParams: 
 
   return (
     <div className="space-y-6">
-      <LiveRefresh everyMs={60_000} />
       <HeroPanel className="rise">
         <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-5">
           <div className="flex min-w-0 items-center gap-4">

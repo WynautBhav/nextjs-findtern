@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
@@ -163,13 +163,23 @@ export async function pendingMeetingReviewsCount(): Promise<number> {
   return r?.n ?? 0;
 }
 
-/** One transcript with its full text. Every call writes an audit row (`meeting.transcript_view`): the text is sensitive. */
+/** One view is one audit row: the page re-reads itself every 60 s while open, which must not add a row each time. */
+export const TRANSCRIPT_VIEW_WINDOW_MS = 30 * 60_000;
+
+/** One transcript with its full text. Writes an audit row (`meeting.transcript_view`), the text is sensitive, unless the same admin already has one for it in the last 30 minutes. */
 export async function loadReviewDetail(id: string, adminId: string): Promise<{ row: ReviewRowView; lines: TranscriptLine[] | null } | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const db = getDb();
   const [r] = await db.select({ ...LIST_COLS, transcript: t.transcript }).from(t).leftJoin(iv, eq(iv.id, t.interviewId)).where(eq(t.id, id)).limit(1);
   if (!r) return null;
-  await recordAdminAudit(db, { adminId, action: "meeting.transcript_view", targetType: "meeting_transcript", targetId: r.id, meta: { transcriptId: r.id, interviewId: r.interviewId } });
+  const al = schema.adminAuditLog;
+  const since = new Date(Date.now() - TRANSCRIPT_VIEW_WINDOW_MS);
+  const [recent] = await db
+    .select({ id: al.id })
+    .from(al)
+    .where(and(eq(al.adminId, adminId), eq(al.action, "meeting.transcript_view"), eq(al.targetId, r.id), gt(al.createdAt, since)))
+    .limit(1);
+  if (!recent) await recordAdminAudit(db, { adminId, action: "meeting.transcript_view", targetType: "meeting_transcript", targetId: r.id, meta: { transcriptId: r.id, interviewId: r.interviewId } });
   const [row] = await hydrate(db, [r as TranscriptRow]);
   const lines = r.textPurgedAt || !Array.isArray(r.transcript) ? null : (r.transcript as TranscriptLine[]);
   return { row, lines };

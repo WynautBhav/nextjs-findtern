@@ -6,19 +6,18 @@ import { test } from "node:test";
  * Bug sheet 27 Nov, item 5: screens showing what the OTHER side does (a student's request, an employer joining, an
  * intern's answer, a new alert) only refreshed after your own click, so people reloaded by hand. These screens must
  * keep the shared <LiveRefresh />; removing it brings the manual reload back.
+ *
+ * 2 Dec: the four role layouts carry it (every 60 s), so every signed-in page gets it, admin included. Screens where
+ * the other side acts within seconds keep their own faster copy (30 s); the shared timer stops the two doubling up.
  */
 const LIVE_SCREENS = [
-  "src/app/college/page.tsx",
-  "src/app/college/approvals/page.tsx",
-  "src/app/college/leave-requests/page.tsx",
-  "src/app/college/drives/page.tsx",
+  "src/app/admin/layout.tsx",
+  "src/app/employer/layout.tsx",
+  "src/app/intern/layout.tsx",
+  "src/app/college/layout.tsx",
   "src/app/college/drives/[id]/page.tsx",
-  "src/app/college/students/page.tsx",
-  "src/app/employer/dashboard/page.tsx",
   "src/app/employer/proposals/page.tsx",
   "src/app/employer/schedule/schedule-view.tsx",
-  "src/app/employer/timesheets/page.tsx",
-  "src/app/intern/dashboard/page.tsx",
   "src/app/intern/proposals/page.tsx",
   "src/app/intern/interviews/page.tsx",
   "src/app/intern/notifications/notifications-view.tsx",

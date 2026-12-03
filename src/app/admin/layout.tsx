@@ -1,3 +1,4 @@
+import { LiveRefresh } from "@/components/app/live-refresh";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { count, eq } from "drizzle-orm";
@@ -257,6 +258,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       rootCrumb={{ label: "Workspace", href: "/admin/dashboard" }}
     >
       <SectionToggle sections={toggleSections} />
+      <LiveRefresh everyMs={60_000} />
       {children}
     </AdminShell>
   );

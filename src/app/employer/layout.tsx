@@ -1,3 +1,4 @@
+import { LiveRefresh } from "@/components/app/live-refresh";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -196,6 +197,7 @@ export default async function EmployerLayout({ children }: { children: React.Rea
       {session.impersonator ? null : <AccountGuard role="employer" />}
       {/* In the page flow, above every employer page: the shell's banner slot sits beside the content, not above it. */}
       {liveDrive && ending?.showExpiryWarning ? <DriveEndingBanner driveId={liveDrive.drive.id} collegeName={liveDrive.collegeName} daysRemaining={ending.daysRemaining} /> : null}
+      <LiveRefresh everyMs={60_000} />
       {children}
       {pendingWarning ? <WarningGate /> : null}
       <TermsGate role="employer" initialOpen={termsVersion !== undefined && shouldShowTermsPrompt({ acceptedVersion: termsVersion, impersonating: !!session.impersonator })} />

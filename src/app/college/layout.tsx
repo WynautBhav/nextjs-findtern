@@ -1,3 +1,4 @@
+import { LiveRefresh } from "@/components/app/live-refresh";
 import { AccountGuard } from "@/components/app/account-guard";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
@@ -73,6 +74,7 @@ export default async function CollegeLayout({ children }: { children: React.Reac
       crumbParents={{ "/college/leave-requests": { label: "Approvals", href: "/college/approvals" } }}
       banner={viewingAs ? <ViewAsBanner kind="college" viewing={ctx.college.name} admin={viewingAs.email} /> : null}
     >
+      <LiveRefresh everyMs={60_000} />
       <ReadOnlyProvider readOnly={Boolean(viewingAs)}>{children}</ReadOnlyProvider>
       {viewingAs ? null : <AccountGuard role="college" />}
       {viewingAs ? null : <TermsGate role="college" initialOpen={shouldShowTermsPrompt({ acceptedVersion: ctx.admin.termsAcceptedVersion })} />}
