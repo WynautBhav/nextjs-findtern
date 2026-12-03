@@ -361,14 +361,14 @@ function MoneyTable({
   const shown = rows.slice(0, expanded ? SHOWN : FIRST_ROWS);
   const head = kind === "receivables" ? RECEIVABLE_HEAD : PAYABLE_HEAD;
   const dash = <span className="text-text-subtle">-</span>;
-  const person = (name: string | null) => (name ? <IdentityCell name={name} size="sm" /> : dash);
+  const person = (name: string | null, href?: string) => (name ? <IdentityCell name={name} size="sm" href={href} /> : dash);
   const blank = (r: MoneyRow, h: string) => (h === "Candidate" && !r.candidateName) || (h === "Company" && !r.companyName) || (h === "College" && !r.collegeName) || (h === "Reference" && !r.reference);
   const cells = (r: MoneyRow): Record<string, React.ReactNode> => ({
     Date: formatDate(r.date),
     Source: SOURCE_LABEL[r.source],
     Description: r.description,
-    Candidate: person(r.candidateName),
-    Company: person(r.companyName),
+    Candidate: person(r.candidateName, r.candidateHref),
+    Company: person(r.companyName, r.companyHref),
     Amount: (
       <>
         {formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: false })}

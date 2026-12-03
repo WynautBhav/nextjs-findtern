@@ -1,6 +1,9 @@
 import { toInrMinor } from "../money.ts";
 import type { Money } from "../billing/currency.ts";
 import type { DataColumn, DataRow, DataSet } from "./data-set.ts";
+
+/** The admin profile page of a candidate. */
+export const profileHref = (internId: string) => `/admin/interns/${encodeURIComponent(internId)}`;
 import { BAND_LABEL, BAND_RANGE, FEE_GROUP_LABEL, groupOf, TREE_SCOPE_LABEL, type FeeGroup, type TreeHire, type TreeInput, type TreeScope } from "./intern-tree.ts";
 
 /**
@@ -58,9 +61,10 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
     [...ids].map((id) => {
       const s = person.get(id);
       const g = groupOfStudent.get(id) ?? "unpaid";
-      return { id, name: s?.name ?? "Candidate", email: s?.email ?? null, phone: s?.phone ?? null, group: { label: FEE_GROUP_LABEL[g], tone: GROUP_TONE[g] }, signedUp: s?.signedUpAt ?? null, hires: hiresOf.get(id) ?? 0 };
+      return { id, name: s?.name ?? "Candidate", email: s?.email ?? null, phone: s?.phone ?? null, profile: profileHref(id), group: { label: FEE_GROUP_LABEL[g], tone: GROUP_TONE[g] }, signedUp: s?.signedUpAt ?? null, hires: hiresOf.get(id) ?? 0 };
     });
-  const contact = (h: TreeHire) => ({ email: person.get(h.internId)?.email ?? null, phone: person.get(h.internId)?.phone ?? null });
+  // `profile`: the candidate's admin profile, so every name in a pop-up opens it (owner, 3 Dec 2026). Not a column, so not exported.
+  const contact = (h: TreeHire) => ({ email: person.get(h.internId)?.email ?? null, phone: person.get(h.internId)?.phone ?? null, profile: profileHref(h.internId) });
   const hireRows = (list: readonly TreeHire[]): DataRow[] =>
     list.map((h) => ({
       id: h.proposalId,

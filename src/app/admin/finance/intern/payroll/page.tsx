@@ -44,7 +44,7 @@ export default async function InternPayrollPage({ searchParams }: { searchParams
   const today = todayIst();
 
   const columns: Column<PayrollRow>[] = [
-    { header: "Candidate", cell: (r) => <IdentityCell name={r.internName} id={r.internId} sub={r.internEmail} /> },
+    { header: "Candidate", cell: (r) => <IdentityCell name={r.internName} id={r.internId} sub={r.internEmail} href={`/admin/interns/${encodeURIComponent(r.internId)}`} /> },
     { header: "Employer", cell: (r) => r.company },
     { header: "Monthly salary", numeric: true, cell: (r) => (r.monthlyMinor === null ? NONE : usd(r.monthlyMinor)) },
     { header: "Payroll fee", numeric: true, cell: (r) => usd(r.feeMinor) },

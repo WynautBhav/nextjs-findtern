@@ -65,6 +65,8 @@ test("every pop-up that names a candidate also shows their email and phone, from
       const s = withContact.students.find((x) => r.name === (x.name ?? "Candidate") && r.email === `${x.id}@example.com`);
       assert.ok(s, `${node}: row ${r.id} carries its own person's email`);
       assert.equal(r.phone, s.phone);
+      // and its name opens that same person's profile
+      assert.equal(r.profile, `/admin/interns/${s.id}`, `${node}: row ${r.id} links its own profile`);
     }
   }
 });

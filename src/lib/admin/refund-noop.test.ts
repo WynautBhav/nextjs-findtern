@@ -14,7 +14,8 @@ import { computeReceivables, type ReceivablesInput } from "./receivables.ts";
  * Regenerate only on purpose, from a commit with no refund code: UPDATE_GOLDEN=1 node --test --experimental-strip-types <this file>.
  */
 // totalsByCurrency, lastPayment, amountLeft and refunded are the per-currency twins of the INR figures (1 Dec 2026): added keys, no old value moved.
-const REFUND_KEYS = new Set(["refundedMinor", "refundedInrMinor", "netPaidInrMinor", "refunds", "refundFlags", "refundTotals", "totalsByCurrency", "lastPayment", "amountLeft", "refunded"]);
+// candidateHref and companyHref (3 Dec 2026) are profile links for the names on Money in/out: display only, no figure.
+const REFUND_KEYS = new Set(["refundedMinor", "refundedInrMinor", "netPaidInrMinor", "refunds", "refundFlags", "refundTotals", "totalsByCurrency", "lastPayment", "amountLeft", "refunded", "candidateHref", "companyHref"]);
 const strip = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(strip)
     : v instanceof Map ? [...v].map(([k, x]) => [k, strip(x)])

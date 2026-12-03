@@ -37,6 +37,9 @@ export type MoneyRow = {
   description: string;
   companyName: string | null;
   candidateName: string | null;
+  /** Admin profile links for the names (owner, 3 Dec 2026: every name opens its profile). */
+  candidateHref?: string;
+  companyHref?: string;
   /** The college the row belongs to: the candidate's college (an active membership), or the college itself for a seat sale or withdrawal. Left out when there is none, so a ledger with no college reads exactly as before. */
   collegeName?: string;
   amountMinor: number;
@@ -204,6 +207,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
               : "Employer payment: hiring charge"
             : "Employer payment",
           companyName: input.employerName(p.employerId),
+          companyHref: `/admin/companies/${encodeURIComponent(p.employerId)}`,
           candidateName: null,
           amountMinor: revenueMinorOf(p),
           currency: p.currency,
@@ -222,6 +226,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           status: "received",
           description: `College seat batch${b.invoiceNumber ? ` (invoice ${b.invoiceNumber})` : ""}`,
           companyName: input.collegeName?.(b.collegeId) ?? "College",
+          companyHref: `/admin/colleges/${encodeURIComponent(b.collegeId)}`,
           collegeName: input.collegeName?.(b.collegeId) ?? "College",
           candidateName: null,
           amountMinor: b.amountMinor,
@@ -244,7 +249,9 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           status: "due",
           description: offer.fullTime ? "Full-time hiring fee (offer accepted, unpaid)" : "Offer accepted, awaiting payment",
           companyName: input.employerName(p.employerId),
+          companyHref: `/admin/companies/${encodeURIComponent(p.employerId)}`,
           candidateName: input.internName(p.internId),
+          candidateHref: `/admin/interns/${encodeURIComponent(p.internId)}`,
           collegeName: collegeOf(p.internId),
           amountMinor: acceptedLineCharge(offer, "upfront", { feeSetting: input.feeSetting, bandScore: input.scoreOf?.(p.internId) }).totalMinor,
           currency: offer.currency,
@@ -273,7 +280,9 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
             status: postpaid && date! <= istDayKey(input.now ?? new Date())! ? "due" : "upcoming",
             description: postpaid ? `Month ${i + 1} of ${d.months} stipend (due 2 days before the intern is paid)` : `Monthly instalment ${i + 1} of ${d.months}`,
             companyName: input.employerName(p.employerId),
+          companyHref: `/admin/companies/${encodeURIComponent(p.employerId)}`,
             candidateName: input.internName(p.internId),
+          candidateHref: `/admin/interns/${encodeURIComponent(p.internId)}`,
             collegeName: collegeOf(p.internId),
             amountMinor: instalment,
             currency: offer.currency,
@@ -298,6 +307,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           description: "Activation fee",
           companyName: null,
           candidateName: input.internName(p.internId),
+          candidateHref: `/admin/interns/${encodeURIComponent(p.internId)}`,
           collegeName: collegeOf(p.internId),
           amountMinor: p.amountMinor,
           currency: p.currency,
@@ -317,6 +327,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           description: "Profile created, activation fee not paid",
           companyName: null,
           candidateName: input.internName(o.userId),
+          candidateHref: `/admin/interns/${encodeURIComponent(o.userId)}`,
           collegeName: collegeOf(o.userId),
           amountMinor: input.activationFeeMinor,
           currency: "INR",
@@ -338,6 +349,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           status: "paid",
           description: "College withdrawal paid",
           companyName: input.collegeName?.(p.collegeId) ?? "College",
+          companyHref: `/admin/colleges/${encodeURIComponent(p.collegeId)}`,
           collegeName: input.collegeName?.(p.collegeId) ?? "College",
           candidateName: null,
           amountMinor: p.amountMinor,
@@ -368,6 +380,7 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
           description: p.kind === "completion_bonus" ? "Completion bonus" : p.kind === "payroll" ? "Payroll salary" : "Stipend payout",
           companyName: null,
           candidateName: input.internName(p.internId),
+          candidateHref: `/admin/interns/${encodeURIComponent(p.internId)}`,
           collegeName: collegeOf(p.internId),
           amountMinor: p.amountMinor,
           currency: p.currency,
@@ -394,7 +407,9 @@ export function computeReceivables(input: ReceivablesInput, filter: { receivable
               status: "upcoming",
               description: `Stipend month ${i + 1} of ${d.months}`,
               companyName: input.employerName(d.employerId),
+          companyHref: `/admin/companies/${encodeURIComponent(d.employerId)}`,
               candidateName: input.internName(internId),
+          candidateHref: `/admin/interns/${encodeURIComponent(internId)}`,
               collegeName: collegeOf(internId),
               amountMinor: d.monthlyShareMinor,
               currency: "INR",
