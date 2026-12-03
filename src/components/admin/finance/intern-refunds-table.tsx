@@ -54,7 +54,7 @@ function RefundDateCell({ r, today }: { r: RefundRow; today: string }) {
   );
 }
 
-function ReferenceCell({ reference }: { reference: string }) {
+export function ReferenceCell({ reference }: { reference: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -264,7 +264,7 @@ export function RefundsTable({ rows: initial, canWrite, today }: { rows: RefundR
         searchPlaceholder="Search name, email, phone, reference"
         empty={filter === "all" ? "No candidate has a live AI interview score yet." : `No ${REFUND_STATUS_LABEL[filter as RefundStatus].toLowerCase()} candidates.`}
         toolbar={
-          <div role="group" aria-label="Status" className="inline-flex max-w-full overflow-x-auto rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
+          <div role="group" aria-label="Status" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
             {pill("all", "All")}
             {pill("eligible", "Eligible")}
             {pill("not_eligible", "Not eligible")}
