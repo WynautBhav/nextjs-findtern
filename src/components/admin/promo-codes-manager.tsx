@@ -517,7 +517,7 @@ export function PromoCodesManager({
                   className={buttonClass({ variant: "ghost", size: "md" })}
                 >
                   <Download className="size-4" />
-                  Download CSV
+                  Export
                 </a>
               </div>
               {redeemView.redemptions.length === 0 ? (
@@ -531,7 +531,7 @@ export function PromoCodesManager({
                     <tbody className="divide-y divide-[color:var(--admin-rule)]">
                       {redeemView.redemptions.map((r, i) => (
                         <tr key={`${r.orderId}-${i}`}>
-                          <td className="px-3 py-2"><span className="block font-medium text-ink-900">{r.who ?? "Unknown"}</span><span className="block text-xs text-ink-600">{r.kind === "employer" ? "Company" : "Intern"}{r.email ? ` · ${r.email}` : ""}</span></td>
+                          <td className="px-3 py-2"><span className="block font-medium text-ink-900">{r.who ?? "Unknown"}</span><span className="block text-xs text-ink-600">{r.kind === "employer" ? "Company" : "Intern"}{r.email ? ` · ${r.email}` : ""}{r.phone ? ` · ${r.phone}` : " · No phone"}</span></td>
                           <td className="px-3 py-2 font-mono text-xs text-ink-700">{r.orderId ?? "-"}</td>
                           <td className="nums px-3 py-2 text-right">{formatMoney(r.discountMinor, r.currency, { zeroLabel: false })}</td>
                           <td className="nums px-3 py-2 whitespace-nowrap text-ink-700">{formatIstStamp(r.redeemedAt)}</td>

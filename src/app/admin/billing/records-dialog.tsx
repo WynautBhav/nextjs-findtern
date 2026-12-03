@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, Loader2, Pencil, Search } from "lucide-react";
 
+import { DialogExport } from "@/components/admin/dialog-export";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -10,6 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatMoneyTotal, type CurrencyView } from "@/lib/admin/billing/currency";
 import type { BillingRecord, BillingTab, InvoiceLink, ManualStipend, RecordsPage } from "@/lib/admin/billing/types";
 import { csrfFetch } from "@/lib/client-fetch";
+import type { CsvColumn } from "@/lib/admin/csv";
 import { formatDate } from "@/lib/format";
 
 const PER = 10;
@@ -81,6 +83,19 @@ export function RecordsDialog({
   const rows = data?.rows ?? [];
   // A list whose rows carry extra columns (College: seats and codes) shows them, and its amount is what the college paid.
   const cellLabels = rows[0]?.cells?.map((c) => c.label) ?? [];
+  // The rows on screen (this page of the search), with the same columns the table shows.
+  const csvColumns: CsvColumn<BillingRecord>[] = [
+    { header: "Who", value: (r) => r.title },
+    { header: "Email / detail", value: (r) => r.subtitle },
+    { header: "Phone", value: (r) => (r.phone === undefined ? "" : (r.phone ?? "No phone")) },
+    { header: "Type", value: (r) => r.tag },
+    { header: "Date", value: (r) => formatDate(r.at) },
+    { header: "Status", value: (r) => r.status },
+    ...cellLabels.map((label) => ({ header: label, value: (r: BillingRecord) => r.cells?.find((c) => c.label === label)?.value ?? "" })),
+    { header: cellLabels.length ? "Paid to Findtern" : "Amount", value: (r) => (r.money ? formatMoneyTotal(r.money, inr) : "") },
+    { header: "Reference", value: (r) => r.note },
+    { header: "Audit", value: (r) => r.audit ?? "" },
+  ];
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -90,11 +105,14 @@ export function RecordsDialog({
             <DialogTitle className="text-xl">{title}</DialogTitle>
             <DialogDescription className="mt-1.5">{data ? `${data.total.toLocaleString("en-IN")} ${data.total === 1 ? "record" : "records"}${query ? " match your search" : ""}` : "Loading"}</DialogDescription>
           </div>
-          {onLog ? (
-            <button type="button" onClick={onLog} className={buttonClass({ variant: "outline", size: "md" })}>
-              Log a stipend payment
-            </button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <DialogExport name={title} rows={rows} columns={csvColumns} />
+            {onLog ? (
+              <button type="button" onClick={onLog} className={buttonClass({ variant: "outline", size: "md" })}>
+                Log a stipend payment
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <label className="relative block">
@@ -175,6 +193,7 @@ function Row({ r, inr, mayEdit, onInvoice, onEdit }: { r: BillingRecord; inr: Cu
       <TableCell className="min-w-0 max-w-[16rem] whitespace-normal">
         <p className="break-words font-medium text-foreground">{r.title}</p>
         <p className="break-all text-xs text-text-subtle">{r.subtitle}</p>
+        {r.phone !== undefined ? <p className="text-xs text-text-subtle">{r.phone ?? "No phone"}</p> : null}
         <p className="mt-0.5 text-xs text-text-subtle md:hidden">
           {r.tag}
           {r.at ? ` · ${formatDate(r.at)}` : ""}

@@ -100,6 +100,7 @@ export async function loadPayouts(
         internId: schema.internPayouts.internId,
         internName: sql<string>`trim(coalesce(${schema.users.firstName}, '') || ' ' || coalesce(${schema.users.lastName}, ''))`,
         internEmail: schema.users.email,
+        internPhone: sql<string | null>`nullif(trim(coalesce(${schema.users.countryCode}, '') || ' ' || coalesce(${schema.users.phoneNumber}, '')), '')`,
         amountMinor: schema.internPayouts.amountMinor,
         currency: schema.internPayouts.currency,
         inrMinor: inrMinorSql(schema.internPayouts.amountMinor, schema.internPayouts.currency),

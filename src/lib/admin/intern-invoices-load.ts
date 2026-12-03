@@ -26,6 +26,8 @@ export async function loadInternInvoices(): Promise<AdminInvoiceRow[]> {
       firstName: schema.users.firstName,
       lastName: schema.users.lastName,
       email: schema.users.email,
+      countryCode: schema.users.countryCode,
+      phoneNumber: schema.users.phoneNumber,
       pinCode: schema.internOnboarding.pinCode,
       state: schema.internOnboarding.state,
       raw: schema.internPayments.raw,
@@ -49,6 +51,8 @@ export async function loadInternInvoices(): Promise<AdminInvoiceRow[]> {
       firstName: schema.users.firstName,
       lastName: schema.users.lastName,
       email: schema.users.email,
+      countryCode: schema.users.countryCode,
+      phoneNumber: schema.users.phoneNumber,
       pinCode: schema.internOnboarding.pinCode,
       state: schema.internOnboarding.state,
     })
@@ -69,6 +73,7 @@ export async function loadInternInvoices(): Promise<AdminInvoiceRow[]> {
         partyId: f.internId,
         partyName: name,
         partyEmail: f.email || "-",
+        partyPhone: f.phoneNumber ? `${f.countryCode ?? ""} ${f.phoneNumber}`.trim() : null,
         orderId: String(p.orderId ?? p.razorpayOrderId ?? "Marked paid"),
         paymentId: typeof p.paymentId === "string" ? p.paymentId : null,
         gateway: typeof p.gateway === "string" ? p.gateway : null,
@@ -85,7 +90,7 @@ export async function loadInternInvoices(): Promise<AdminInvoiceRow[]> {
       };
     });
 
-  const rows: AdminInvoiceRow[] = rawInvoices.map(internInvoiceRow);
+  const rows: AdminInvoiceRow[] = rawInvoices.map((r) => ({ ...internInvoiceRow(r), partyPhone: r.phoneNumber ? `${r.countryCode ?? ""} ${r.phoneNumber}`.trim() : null }));
   // Each code's own row: its percent, and whether it is a college's.
   const terms = await loadPromoTerms([...rows, ...flagRows].map((r) => r.promoCode));
   return [...rows, ...flagRows].map((r) => ({ ...r, promoTerms: r.promoCode ? (terms.get(r.promoCode.toLowerCase()) ?? null) : null }));

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { hiredWhere } from "@/lib/admin/scope";
+import { phoneText } from "@/lib/admin/contacts";
 import { payrollHireProblem } from "@/lib/admin/billing/stipend";
 import { parseOffer } from "@/lib/offer";
 
@@ -49,9 +50,9 @@ export async function GET(req: Request) {
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   const u = schema.users;
   const rows = await getDb()
-    .select({ id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email })
+    .select({ id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email, countryCode: u.countryCode, phoneNumber: u.phoneNumber })
     .from(u)
     .where(and(eq(u.role, "intern"), or(ilike(u.email, like), ilike(sql`${u.firstName} || ' ' || ${u.lastName}`, like), eq(u.id, q))))
     .limit(12);
-  return NextResponse.json({ candidates: rows.map((r) => ({ id: r.id, name: `${r.firstName} ${r.lastName}`.trim(), email: r.email })) });
+  return NextResponse.json({ candidates: rows.map((r) => ({ id: r.id, name: `${r.firstName} ${r.lastName}`.trim(), email: r.email, phone: phoneText(r.countryCode, r.phoneNumber) })) });
 }

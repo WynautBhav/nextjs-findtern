@@ -3,8 +3,8 @@ import { FileDown } from "lucide-react";
 import { DetailRow } from "@/components/app/primitives";
 import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { ButtonAnchor } from "@/components/ui/button";
-import { formatDate, formatMoney } from "@/lib/format";
-import { parseOffer, WEEKLY_SCHEDULES } from "@/lib/offer";
+import { offerRows } from "@/lib/admin/offer-rows";
+import { parseOffer } from "@/lib/offer";
 import { sanitizeRichText } from "@/lib/richtext";
 
 /**
@@ -26,26 +26,20 @@ export function ProposalOfferSummary({
   currency: string | null;
 }) {
   const offer = parseOffer(offerDetails, currency);
-  const raw = (offerDetails && typeof offerDetails === "object" ? offerDetails : {}) as Record<string, unknown>;
-  const money = (minor: number | null) => (minor == null ? "-" : formatMoney(minor, offer.currency, { zeroLabel: false }));
-  const office = Number(raw.wfoDays);
-  const home = Number(raw.wfhDays);
   const jd = offer.jd ? sanitizeRichText(offer.jd) : "";
+  const ft = offer.fullTime;
+  const rows = (
+    <dl className="divide-y divide-[color:var(--admin-rule)]">
+      {offerRows(offerDetails, currency).map((r) => (
+        <DetailRow key={r.label} label={r.label} value={r.capitalize ? <span className="capitalize">{r.text}</span> : r.text} mono={r.mono} />
+      ))}
+    </dl>
+  );
 
-  if (offer.fullTime) {
-    const ft = offer.fullTime;
+  if (ft) {
     return (
       <div className="space-y-5">
-        <dl className="divide-y divide-[color:var(--admin-rule)]">
-          <DetailRow label="Offer" value="Full-time" />
-          <DetailRow label="Role" value={offer.roleTitle || "-"} />
-          <DetailRow label="Annual CTC" value={money(ft.annualCtcMinor)} mono />
-          <DetailRow label="Work mode" value={<span className="capitalize">{ft.jobMode || offer.mode || "-"}</span>} />
-          <DetailRow label="Location" value={ft.location || offer.location || "-"} />
-          <DetailRow label="Joining" value={formatDate(ft.startDate || offer.startDate)} />
-          <DetailRow label="Hours" value={ft.shiftFrom && ft.shiftTo ? `${ft.shiftFrom} to ${ft.shiftTo}` : "-"} />
-          <DetailRow label="Timezone" value={ft.timezone || offer.timezone || "-"} />
-        </dl>
+        {rows}
         {ft.offerLetterKey || ft.offerLetterUrl ? (
           <ButtonAnchor href={`/api/proposals/${proposalId}/offer-letter`} target="_blank" rel="noopener noreferrer" variant="outline" size="sm" className={ADMIN_PILL_SECONDARY}>
             <FileDown className="size-4" aria-hidden />
@@ -62,31 +56,7 @@ export function ProposalOfferSummary({
 
   return (
     <div className="space-y-5">
-      <dl className="divide-y divide-[color:var(--admin-rule)]">
-        <DetailRow label="Offer" value={`Internship · ${offer.months} month${offer.months === 1 ? "" : "s"}`} />
-        <DetailRow label="Role" value={offer.roleTitle || "-"} />
-        <DetailRow
-          label="Work mode"
-          value={
-            <span className="capitalize">
-              {offer.mode || "-"}
-              {offer.mode === "hybrid" && Number.isFinite(office) && Number.isFinite(home) ? ` · ${office} office / ${home} home days` : ""}
-            </span>
-          }
-        />
-        <DetailRow label="Location" value={offer.location || "-"} />
-        <DetailRow label="Start date" value={formatDate(offer.startDate)} />
-        <DetailRow label="Monthly" value={money(offer.monthlyMinor)} mono />
-        <DetailRow label="Total (as quoted)" value={money(offer.totalMinor)} mono />
-        <DetailRow label="Hourly rate" value={money(offer.hourlyRateMinor)} mono />
-        <DetailRow label="Hiring fee (as quoted)" value={money(offer.perHireMinor)} mono />
-        <DetailRow label="Hours a month" value={offer.monthlyHours || "-"} mono />
-        <DetailRow label="Working week" value={WEEKLY_SCHEDULES[offer.weeklySchedule].label} />
-        <DetailRow label="Shift" value={offer.shiftFrom && offer.shiftTo ? `${offer.shiftFrom} to ${offer.shiftTo}` : offer.shiftFrom || "-"} />
-        <DetailRow label="Timezone" value={offer.timezone || "-"} />
-        <DetailRow label="Laptop" value={<span className="capitalize">{offer.laptop || "-"}</span>} />
-        <DetailRow label="Paid leave a month" value={offer.paidLeavesPerMonth} mono />
-      </dl>
+      {rows}
       {jd ? <JobDescription html={jd} /> : null}
       {offer.additionalInfo ? <AdditionalInfo text={offer.additionalInfo} /> : null}
     </div>

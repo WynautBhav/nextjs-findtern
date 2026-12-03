@@ -56,7 +56,7 @@ export type TreeHire = {
 };
 
 export type TreeInput = {
-  students: readonly { id: string; cohort: StudentCohort; name?: string; email?: string | null; signedUpAt?: string | null }[];
+  students: readonly { id: string; cohort: StudentCohort; name?: string; email?: string | null; phone?: string | null; signedUpAt?: string | null }[];
   hires: readonly TreeHire[];
   /** Stipend paid out to each intern (₹ paise), completed payouts only. */
   stipendPaidInr: ReadonlyMap<string, number>;

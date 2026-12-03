@@ -45,6 +45,8 @@ export type AdminInvoiceRow = {
   partyId: string;
   partyName: string;
   partyEmail: string;
+  /** The party's phone for the details window (admin only; the employer, the intern or the college's TPO). */
+  partyPhone?: string | null;
   buyer: InvoiceBuyerProfile;
   /** Interns this order paid for (employer orders). */
   interns?: string;

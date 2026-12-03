@@ -22,6 +22,9 @@ export async function loadPayrollPlacements(seller: InvoiceSeller & { wire?: Inv
       proposal: pr,
       first: schema.users.firstName,
       last: schema.users.lastName,
+      internEmail: schema.users.email,
+      internCc: schema.users.countryCode,
+      internPhone: schema.users.phoneNumber,
       employer: schema.employers,
       projectName: schema.projects.projectName,
     })
@@ -71,6 +74,8 @@ export async function loadPayrollPlacements(seller: InvoiceSeller & { wire?: Inv
       employerId: r.proposal.employerId,
       company: r.employer.companyName || "Company",
       intern,
+      internEmail: r.internEmail,
+      internPhone: r.internPhone ? `${r.internCc ?? ""} ${r.internPhone}`.trim() : null,
       role,
       joining: realJoiningDay(offer),
       annualCtcMinor: offer.fullTime?.annualCtcMinor ?? null,

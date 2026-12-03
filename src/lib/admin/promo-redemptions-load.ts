@@ -3,6 +3,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { INR_PER_USD } from "@/lib/currency";
 
+import { phoneText } from "./contacts";
 import type { Redemption } from "./promo-redemptions";
 
 type Db = ReturnType<typeof getDb>;
@@ -21,6 +22,10 @@ export async function loadRedemptions(db: Db, promoId: string): Promise<Redempti
       firstName: schema.users.firstName,
       lastName: schema.users.lastName,
       internEmail: schema.users.email,
+      companyCc: schema.employers.countryCode,
+      companyPhone: schema.employers.phoneNumber,
+      internCc: schema.users.countryCode,
+      internPhone: schema.users.phoneNumber,
       employerCurrency: schema.employerPayments.currency,
       employerAmount: schema.employerPayments.amountMinor,
       internAmount: schema.internPayments.amountMinor,
@@ -38,6 +43,7 @@ export async function loadRedemptions(db: Db, promoId: string): Promise<Redempti
     return {
       who: isEmployer ? r.companyName : [r.firstName, r.lastName].filter(Boolean).join(" ") || null,
       email: isEmployer ? r.companyEmail : r.internEmail,
+      phone: isEmployer ? phoneText(r.companyCc, r.companyPhone) : phoneText(r.internCc, r.internPhone),
       kind: isEmployer ? "employer" : "intern",
       orderId: r.orderId,
       currency: r.employerCurrency === "USD" ? "USD" : "INR",

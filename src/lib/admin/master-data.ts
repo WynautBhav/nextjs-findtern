@@ -217,6 +217,7 @@ export async function loadCollegeRows(now: Date): Promise<CollegeRow[]> {
              -- The officer's login wins; a college added with only a TPO contact (colleges.tpo_*, no login yet) still shows it.
              coalesce((SELECT a.name FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1), c.tpo_name) AS tpo_name,
              coalesce((SELECT a.email FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id AND a.is_active ORDER BY a.last_login_at DESC NULLS LAST, a.created_at LIMIT 1), c.tpo_email) AS tpo_email,
+             c.tpo_phone AS tpo_phone,
              (greatest(
                (SELECT max(a.last_login_at) FROM ${schema.collegeAdmins} a WHERE a.college_id = c.id),
                (SELECT max(n.created_at) FROM ${schema.collegeNudges} n WHERE n.college_id = c.id),
@@ -244,7 +245,7 @@ export async function loadCollegeRows(now: Date): Promise<CollegeRow[]> {
     const p = placement.get(id);
     return {
       id, name: String(c.name), city: str(c.city), partner: Boolean(c.is_partner),
-      tpoName: str(c.tpo_name), tpoEmail: str(c.tpo_email), tpoCount: Number(c.tpo_count),
+      tpoName: str(c.tpo_name), tpoEmail: str(c.tpo_email), tpoPhone: str(c.tpo_phone), tpoCount: Number(c.tpo_count),
       students: Number(c.students), seatsBought: Number(c.seats_bought), seatsUsed: Number(c.seats_used),
       activeDrives: Number(c.active_drives), pastDrives: Number(c.past_drives),
       offers: p?.offers ?? 0, internshipOffers: p?.internshipOffers ?? 0, fullTimeOffers: p?.fullTimeOffers ?? 0,

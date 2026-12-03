@@ -114,6 +114,12 @@ export type MeetingRow = {
   proposalId: string | null;
   createdAt: string | null;
   updatedAt: string | null;
+  /** Contact details for the admin window (loadMeetings fills them; admin-only, never sent to employer screens). */
+  candidateEmail?: string | null;
+  candidatePhone?: string | null;
+  employerName?: string | null;
+  employerEmail?: string | null;
+  employerPhone?: string | null;
 };
 
 /* ── The list: filters, sort, and the columns the table and its CSV share ─────────────────────────────── */

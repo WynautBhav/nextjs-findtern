@@ -157,7 +157,7 @@ function PeriodRow({ placement: p, row, canWrite, today }: { placement: PayrollP
           <PayrollInvoiceActions invoice={row.invoice} canWrite={canWrite} today={today} />
         ) : row.draft && canWrite ? (
           <div className="flex lg:justify-end">
-            <PrepareInvoiceDialog proposalId={p.proposalId} company={p.company} intern={p.intern} period={{ start: row.start, end: row.end }} draft={row.draft} today={today} />
+            <PrepareInvoiceDialog proposalId={p.proposalId} company={p.company} intern={p.intern} contact={{ email: p.internEmail ?? null, phone: p.internPhone ?? null }} period={{ start: row.start, end: row.end }} draft={row.draft} today={today} />
           </div>
         ) : null}
       </TableCell>

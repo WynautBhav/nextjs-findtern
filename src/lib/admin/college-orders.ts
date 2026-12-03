@@ -16,7 +16,7 @@ export type CollegeOrderInput = {
     gatewayRef: string | null;
     createdAt: Date;
   };
-  college: { name: string; gstin: string | null; city: string | null; state: string | null; tpoEmail: string | null };
+  college: { name: string; gstin: string | null; city: string | null; state: string | null; tpoEmail: string | null; tpoPhone?: string | null };
   batch: { id: string; status: string; amountMinor: number; invoiceNumber: string | null; method: string | null } | null;
 };
 
@@ -43,6 +43,7 @@ export function collegeOrderRow({ order, college, batch }: CollegeOrderInput): A
     partyId: order.collegeId,
     partyName: college.name,
     partyEmail: college.tpoEmail || "-",
+    partyPhone: college.tpoPhone ?? null,
     invoiceNumber: serial ? batch.invoiceNumber : null,
     invoiceBatchId: serial ? batch.id : null,
     seats: order.slots,
@@ -100,6 +101,7 @@ export function collegeLedgerRows({ batches, orders, college }: {
       partyId: b.collegeId,
       partyName: c.name,
       partyEmail: c.tpoEmail || "-",
+      partyPhone: c.tpoPhone ?? null,
       invoiceNumber: serial ? b.invoiceNumber : null,
       invoiceBatchId: serial ? b.id : null,
       seats: b.seats,

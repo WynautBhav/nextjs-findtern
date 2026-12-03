@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { Check, ExternalLink, Upload, X } from "lucide-react";
 
+import { DialogExport } from "@/components/admin/dialog-export";
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { buttonClass } from "@/components/ui/button";
@@ -328,6 +329,32 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
   const pickedRows = publishable.filter((r) => picked.has(r.key));
   const allPicked =
     publishable.length > 0 && pickedRows.length === publishable.length;
+  // What the approval pop-up prints for one report, shared by its rows and its Export.
+  const reviewOf = (r: Row) => {
+    const cand = r.candidates.find((c) => c.id === r.internId);
+    const t = ticksOf(r);
+    const ok = canApprove(r);
+    const reason = r.step === "reading"
+      ? "Reading…"
+      : r.step === "working"
+        ? (r.note ?? "Working…")
+        : r.step === "done"
+          ? "Published"
+          : !r.internId
+            ? "No candidate matched"
+            : dupes.has(r.key)
+              ? "Same candidate as another file"
+              : r.leaks?.length && !r.allowLeaks
+                ? "Needs a look below"
+                : !t.approvable
+                  ? !t.phone && !t.email
+                    ? "Phone and email don't match"
+                    : !t.phone
+                      ? "Phone doesn't match"
+                      : "Email doesn't match"
+                  : null;
+    return { cand, t, ok, reason };
+  };
 
   async function approve(keys: string[]) {
     setBusy(true);
@@ -711,11 +738,25 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
 
       <Dialog open={reviewOpen && rows.length > 0} onOpenChange={setReviewOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
-          <DialogHeader>
+          <DialogHeader className="pr-10">
             <DialogTitle>Approve reports</DialogTitle>
             <DialogDescription>
               Phone and email from each PDF are checked against the candidate on Findtern. Only rows with both ticks can be approved.
             </DialogDescription>
+            <DialogExport
+              name="approve-reports"
+              rows={rows.map((r) => ({ r, ...reviewOf(r) }))}
+              columns={[
+                { header: "Candidate", value: (x) => x.cand?.name ?? x.r.header?.name ?? "Unknown" },
+                { header: "File", value: (x) => x.r.file.name },
+                { header: "Note", value: (x) => x.reason ?? "" },
+                { header: "Phone", value: (x) => x.cand?.phone ?? (x.r.header?.phone ? `+${x.r.header.phone}` : "") },
+                { header: "Phone matches", value: (x) => (x.t.phone ? "Yes" : "No") },
+                { header: "Email", value: (x) => x.cand?.email ?? x.r.header?.email ?? "" },
+                { header: "Email matches", value: (x) => (x.t.email ? "Yes" : "No") },
+              ]}
+              className="mt-2 w-fit"
+            />
           </DialogHeader>
           {!driveReady ? (
             <p role="status" className="text-sm text-danger">Connect Google Drive in Settings to approve.</p>
@@ -744,28 +785,7 @@ export function AiReportBatch({ drive }: { drive: DriveState }) {
           </div>
           <ul className="divide-y divide-border">
             {rows.map((r) => {
-              const cand = r.candidates.find((c) => c.id === r.internId);
-              const t = ticksOf(r);
-              const ok = canApprove(r);
-              const reason = r.step === "reading"
-                ? "Reading…"
-                : r.step === "working"
-                  ? (r.note ?? "Working…")
-                  : r.step === "done"
-                    ? "Published"
-                    : !r.internId
-                      ? "No candidate matched"
-                      : dupes.has(r.key)
-                        ? "Same candidate as another file"
-                        : r.leaks?.length && !r.allowLeaks
-                          ? "Needs a look below"
-                          : !t.approvable
-                            ? !t.phone && !t.email
-                              ? "Phone and email don't match"
-                              : !t.phone
-                                ? "Phone doesn't match"
-                                : "Email doesn't match"
-                            : null;
+              const { cand, t, ok, reason } = reviewOf(r);
               return (
                 <li key={r.key} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 py-3 md:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_6.5rem] md:items-center">
                   <input

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarX2, Download, X } from "lucide-react";
 
 import { csvText } from "@/components/admin/dashboard/board/table-csv";
+import { DialogExport } from "@/components/admin/dialog-export";
 import { ProposalOfferSummary } from "@/components/admin/proposal-offer-summary";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { DetailRow } from "@/components/app/primitives";
@@ -12,6 +13,7 @@ import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { DrawerProposal } from "@/lib/admin/proposal-drawer-data";
+import { proposalDetailRows, type DetailExportRow } from "@/lib/admin/proposal-detail-rows";
 import { cn } from "@/lib/utils";
 
 /**
@@ -39,6 +41,12 @@ export function PipelineCsvButton({ table, filename }: { table: string[][]; file
 }
 
 export type { DrawerProposal };
+
+export const DETAIL_COLUMNS = [
+  { header: "Section", value: (r: DetailExportRow) => r.section },
+  { header: "Field", value: (r: DetailExportRow) => r.field },
+  { header: "Value", value: (r: DetailExportRow) => r.value },
+];
 
 export function ProposalViewButton({ proposal: p }: { proposal: DrawerProposal }) {
   const [open, setOpen] = useState(false);
@@ -68,6 +76,10 @@ export function ProposalViewButton({ proposal: p }: { proposal: DrawerProposal }
                 {p.project} · {p.typeLabel}
                 {p.ppo ? " · PPO" : ""}
               </DialogDescription>
+              {/* The candidate's contact, always on the head (mandatory in admin windows). */}
+              <p className="mt-1 break-all text-sm text-[#a9cbbd]">
+                {p.email || "No email"} · <span className="whitespace-nowrap">{p.phone || "No phone"}</span>
+              </p>
             </div>
             <DialogClose className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:size-11">
               <X className="size-4" aria-hidden />
@@ -88,6 +100,7 @@ export function ProposalViewButton({ proposal: p }: { proposal: DrawerProposal }
           <DialogClose className="inline-flex h-9 items-center rounded-full px-3 text-sm text-foreground transition-colors hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:h-11">
             Close
           </DialogClose>
+          <DialogExport name={`proposal-${p.candidate}-${p.company}`} rows={proposalDetailRows(p)} columns={DETAIL_COLUMNS} className="ml-auto" />
           <Link
             href={`/admin/proposal-tracker/${encodeURIComponent(p.id)}`}
             className="inline-flex h-10 items-center rounded-full bg-brand-700 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring touch:h-11"

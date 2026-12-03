@@ -7,6 +7,9 @@
 /** The always-shown first column: "Name" for people, "Company" for companies. */
 export const PINNED = ["Name", "Company"] as const;
 
+/** Contact columns are mandatory next to a name: the column picker cannot switch them off. */
+export const ALWAYS = new Set(["Email", "Phone"]);
+
 export function pinnedOf(columns: string[]): string | null {
   return columns.find((c) => (PINNED as readonly string[]).includes(c)) ?? null;
 }
@@ -14,7 +17,7 @@ export function pinnedOf(columns: string[]): string | null {
 /** The columns after the pinned one that are switched on, in the table's order. */
 export function shownColumns(columns: string[], on: Set<string>): string[] {
   const pin = pinnedOf(columns);
-  return columns.filter((c) => c !== pin && on.has(c));
+  return columns.filter((c) => c !== pin && (on.has(c) || ALWAYS.has(c)));
 }
 
 /** One cell, safe for a spreadsheet: a leading = + - @ would run as a formula; a phone number is left as it is. */

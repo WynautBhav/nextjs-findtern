@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, Loader2, Plus, Trash2 } from "lucide-react";
 
+import { DialogExport } from "@/components/admin/dialog-export";
 import { PILL_TONAL } from "@/components/admin/invoice-actions";
+import { PersonLine } from "@/components/admin/person-line";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { addDays, formProblem, formTotalMinor, issueBody, minorToDollars, type FormLine } from "@/lib/admin/payroll-form";
@@ -28,6 +30,7 @@ export function PrepareInvoiceDialog({
   proposalId,
   company,
   intern,
+  contact,
   period,
   draft,
   today,
@@ -35,6 +38,8 @@ export function PrepareInvoiceDialog({
   proposalId: string;
   company: string;
   intern: string;
+  /** The intern's email and phone, shown under the name (admin only). */
+  contact: { email: string | null; phone: string | null };
   period: { start: string; end: string };
   draft: DraftLineDto[];
   /** The India day, from the server, so the due date does not depend on the browser's clock. */
@@ -51,6 +56,11 @@ export function PrepareInvoiceDialog({
   const [issued, setIssued] = useState<{ number: string; totalMinor: number } | null>(null);
   const total = formTotalMinor(lines);
   const periodText = formatPeriod(period.start, period.end);
+  // The lines as typed on screen, then the total, for the Export button.
+  const exportRows = [
+    ...lines.map((l) => ({ label: l.label, detail: l.detail, amount: l.amount })),
+    { label: "Total (USD)", detail: "", amount: minorToDollars(total) },
+  ];
 
   function reset() {
     setLines(fresh());
@@ -102,11 +112,27 @@ export function PrepareInvoiceDialog({
       </button>
       <Dialog open={open} onOpenChange={(o) => (o ? setOpen(true) : close())}>
         <DialogContent className="apple-admin max-h-[90dvh] max-w-[calc(100%-2rem)] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-semibold tracking-[-0.02em]">{issued ? "Invoice issued" : `Invoice for ${intern}`}</DialogTitle>
-            <DialogDescription className="text-sm">
-              {issued ? `${issued.number} is numbered and final.` : `${company} · ${periodText} · billed in US dollars.`}
-            </DialogDescription>
+          <DialogHeader className="pr-10">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <DialogTitle className="text-lg font-semibold tracking-[-0.02em]">{issued ? "Invoice issued" : `Invoice for ${intern}`}</DialogTitle>
+                <DialogDescription className="mt-1.5 text-sm">
+                  {issued ? `${issued.number} is numbered and final.` : `${company} · ${periodText} · billed in US dollars.`}
+                </DialogDescription>
+              </div>
+              {issued ? null : (
+                <DialogExport
+                  name={`payroll-invoice-draft-${intern}`}
+                  rows={exportRows}
+                  columns={[
+                    { header: "Label", value: (r) => r.label },
+                    { header: "Detail", value: (r) => r.detail },
+                    { header: "Amount (USD)", value: (r) => r.amount },
+                  ]}
+                />
+              )}
+            </div>
+            <PersonLine name={intern} email={contact.email} phone={contact.phone} className="text-sm" />
           </DialogHeader>
 
           {issued ? (

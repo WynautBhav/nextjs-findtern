@@ -53,6 +53,8 @@ export type PipelineCard = {
     currency: string | null;
     offerDetails: unknown;
     candidate: string;
+    email: string | null;
+    phone: string | null;
     companyName: string;
     projectName: string;
     flow: string;

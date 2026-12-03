@@ -1,6 +1,7 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
+import { phoneText } from "@/lib/admin/contacts";
 import { getDb, schema } from "@/lib/db";
 import { NO_RECORDING_AFTER_HOURS, isFlagCode, type Flag, type ReviewFilter, type ReviewKind, type ReviewParty, type ReviewRowView, type ReviewState, type TranscriptLine } from "./review-types";
 import { MEETING_MS } from "./slots";
@@ -22,8 +23,8 @@ type PartyMaps = { employers: Map<string, ReviewParty>; interns: Map<string, Rev
 async function loadParties(db: Db, employerIds: string[], internIds: string[]): Promise<PartyMaps> {
   const out: PartyMaps = { employers: new Map(), interns: new Map() };
   const [emps, users] = await Promise.all([
-    employerIds.length ? db.select({ id: schema.employers.id, name: schema.employers.name, company: schema.employers.companyName, frozenAt: schema.employers.frozenAt }).from(schema.employers).where(inArray(schema.employers.id, employerIds)) : [],
-    internIds.length ? db.select({ id: schema.users.id, first: schema.users.firstName, last: schema.users.lastName, frozenAt: schema.users.frozenAt }).from(schema.users).where(inArray(schema.users.id, internIds)) : [],
+    employerIds.length ? db.select({ id: schema.employers.id, name: schema.employers.name, company: schema.employers.companyName, email: schema.employers.companyEmail, cc: schema.employers.countryCode, phone: schema.employers.phoneNumber, frozenAt: schema.employers.frozenAt }).from(schema.employers).where(inArray(schema.employers.id, employerIds)) : [],
+    internIds.length ? db.select({ id: schema.users.id, first: schema.users.firstName, last: schema.users.lastName, email: schema.users.email, cc: schema.users.countryCode, phone: schema.users.phoneNumber, frozenAt: schema.users.frozenAt }).from(schema.users).where(inArray(schema.users.id, internIds)) : [],
   ]);
   const ids = [...employerIds, ...internIds];
   const strikes = ids.length
@@ -34,8 +35,8 @@ async function loadParties(db: Db, employerIds: string[], internIds: string[]): 
         .groupBy(schema.accountStrikes.userType, schema.accountStrikes.userId)
     : [];
   const count = (type: string, id: string) => strikes.find((s) => s.type === type && s.id === id)?.n ?? 0;
-  for (const e of emps) out.employers.set(e.id, { type: "employer", id: e.id, name: [e.company, e.name].filter(Boolean).join(" / ") || "Employer", violations: count("employer", e.id), frozen: Boolean(e.frozenAt) });
-  for (const u of users) out.interns.set(u.id, { type: "intern", id: u.id, name: [u.first, u.last].filter(Boolean).join(" ") || "Candidate", violations: count("intern", u.id), frozen: Boolean(u.frozenAt) });
+  for (const e of emps) out.employers.set(e.id, { type: "employer", id: e.id, name: [e.company, e.name].filter(Boolean).join(" / ") || "Employer", email: e.email, phone: phoneText(e.cc, e.phone), violations: count("employer", e.id), frozen: Boolean(e.frozenAt) });
+  for (const u of users) out.interns.set(u.id, { type: "intern", id: u.id, name: [u.first, u.last].filter(Boolean).join(" ") || "Candidate", email: u.email, phone: phoneText(u.cc, u.phone), violations: count("intern", u.id), frozen: Boolean(u.frozenAt) });
   return out;
 }
 

@@ -64,6 +64,10 @@ const PRESETS: View[] = [
   { id: "no-laptop", name: "No laptop", columns: ["name", "degree", "branch", "phone", "workMode", "laptop"], filters: { ...NO_FILTERS, laptop: "no" }, sort: { key: "name", dir: "asc" } },
 ];
 
+/** In the Overview pop-up a student's name always comes with their email and phone: the column picker cannot hide them. */
+const CONTACT_COLS: Key[] = ["name", "email", "phone"];
+const withContact = (cols: Key[]): Key[] => [...CONTACT_COLS, ...cols.filter((c) => !CONTACT_COLS.includes(c))];
+
 const GROUPS: ColumnGroup[] = ["Student", "Course", "Preferences", "Scores", "Placement"];
 /** The filter's options, worded as the rule: each takes in the modes before it. */
 const MODES = [["remote", "Remote only"], ["hybrid", "Remote + Hybrid"], ["onsite", "Remote + Hybrid + Onsite"]] as const;
@@ -215,9 +219,10 @@ export function MasterDataTable({ rows, collegeId, now, initial, downloadName, e
   const start = PRESETS.find((p) => p.id === initial.view) ?? PRESETS[0];
   const [viewId, setViewId] = useState(start.id);
   // A meetings drill-down from the Overview shows the meeting counts, so each row says why it is in the list.
-  const [columns, setColumns] = useState<Key[]>(() =>
-    /^(met|meet-|not-accepted|call-)/.test(initial.outcome ?? "") ? ["name", "degree", "branch", "year", "meetingsDone", "meetingsNotAccepted", "meetingsExpired", "driveCalls", "score", "offers", "hired", "lastSeenAt"] : start.columns,
-  );
+  const [columns, setColumns] = useState<Key[]>(() => {
+    const first: Key[] = /^(met|meet-|not-accepted|call-)/.test(initial.outcome ?? "") ? ["name", "degree", "branch", "year", "meetingsDone", "meetingsNotAccepted", "meetingsExpired", "driveCalls", "score", "offers", "hired", "lastSeenAt"] : start.columns;
+    return embedded ? withContact(first) : first;
+  });
   // Filters can arrive in the link (from the Dashboard pop-up and its tiles): only known values are taken.
   const [filters, setFilters] = useState<Filters>(() => {
     const f: Filters = { ...start.filters };
@@ -277,7 +282,8 @@ export function MasterDataTable({ rows, collegeId, now, initial, downloadName, e
   const apply = (v: View) => {
     setViewId(v.id);
     // Views saved before 27 Nov name "meetingsMissed": it became Meetings expired.
-    setColumns(v.columns.map((k) => ((k as string) === "meetingsMissed" ? "meetingsExpired" : k)).filter((k) => MASTER_COLUMNS.some((c) => c.key === k)));
+    const cols = v.columns.map((k) => ((k as string) === "meetingsMissed" ? "meetingsExpired" : k)).filter((k) => MASTER_COLUMNS.some((c) => c.key === k));
+    setColumns(embedded ? withContact(cols) : cols);
     setFilters({ ...NO_FILTERS, ...v.filters });
     setSort(v.sort);
     setLimit(PAGE);
@@ -287,7 +293,7 @@ export function MasterDataTable({ rows, collegeId, now, initial, downloadName, e
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => { setFilters((f) => ({ ...f, [k]: v })); setLimit(PAGE); };
   const activeFilters = (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => filters[k] !== NO_FILTERS[k]).length;
   const toggleSort = (k: Key) => setSort((s) => (s.key === k ? { key: k, dir: s.dir === "asc" ? "desc" : "asc" } : { key: k, dir: numeric(k) ? "desc" : "asc" }));
-  const toggleCol = (k: Key) => setColumns((cs) => (cs.includes(k) ? (cs.length > 1 ? cs.filter((c) => c !== k) : cs) : MASTER_COLUMNS.map((c) => c.key).filter((c) => cs.includes(c) || c === k)));
+  const toggleCol = (k: Key) => embedded && CONTACT_COLS.includes(k) ? undefined : setColumns((cs) => (cs.includes(k) ? (cs.length > 1 ? cs.filter((c) => c !== k) : cs) : MASTER_COLUMNS.map((c) => c.key).filter((c) => cs.includes(c) || c === k)));
 
   async function download() {
     setBusy(true);
@@ -399,7 +405,7 @@ export function MasterDataTable({ rows, collegeId, now, initial, downloadName, e
                       <div className="mt-2 grid grid-cols-1 gap-0.5">
                         {MASTER_COLUMNS.filter((c) => c.group === g).map((c) => (
                           <label key={c.key} className="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-ink-700 hover:bg-ink-50">
-                            <input type="checkbox" checked={columns.includes(c.key)} onChange={() => toggleCol(c.key)} className="size-4 accent-[var(--color-brand-700)]" />
+                            <input type="checkbox" checked={columns.includes(c.key)} disabled={embedded && CONTACT_COLS.includes(c.key)} onChange={() => toggleCol(c.key)} className="size-4 accent-[var(--color-brand-700)]" />
                             {c.label}
                           </label>
                         ))}
@@ -420,7 +426,7 @@ export function MasterDataTable({ rows, collegeId, now, initial, downloadName, e
             )}
             <button type="button" className={buttonClass({ size: "sm" }) + " disabled:opacity-50"} onClick={download} disabled={busy || !visible.length || readOnly} title={readOnly ? READ_ONLY_REASON : undefined}>
               <Download className="size-4" aria-hidden />
-              {busy ? "Preparing…" : "Download CSV"}
+              {busy ? "Preparing…" : embedded ? "Export" : "Download CSV"}
             </button>
           </div>
         </div>

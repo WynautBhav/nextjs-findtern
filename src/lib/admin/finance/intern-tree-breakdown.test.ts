@@ -54,3 +54,17 @@ test("hiring fee and stipend are two columns with their total; consulting shows 
   const ft = treeBreakdown(input, "paid", "m-ft");
   assert.deepEqual(ft.rows.map((r) => [r.id, (r.channel as { label: string }).label, r.rate]), [["p4", "Standard", 8.33], ["p5", "College virtual drive", 1]]);
 });
+
+test("every pop-up that names a candidate also shows their email and phone, from the same person", () => {
+  const withContact = { ...input, students: students.map((s) => ({ ...s, email: `${s.id}@example.com`, phone: `+91 90000 0000${s.id.length}` })) };
+  for (const node of ["signed", "g-full", "paid", "hired", "t-intern", "t-ft", "t-none", "b-assured", "m-hire", "m-ft"] as const) {
+    const set = treeBreakdown(withContact, "paid", node);
+    const keys = set.columns.map((c) => c.key);
+    assert.ok(keys.includes("email") && keys.includes("phone"), `${node} has email and phone columns`);
+    for (const r of set.rows) {
+      const s = withContact.students.find((x) => r.name === (x.name ?? "Candidate") && r.email === `${x.id}@example.com`);
+      assert.ok(s, `${node}: row ${r.id} carries its own person's email`);
+      assert.equal(r.phone, s.phone);
+    }
+  }
+});

@@ -16,20 +16,20 @@ const FIELD = "mt-1.5 w-full rounded-xl border border-ink-300 bg-[color:var(--ad
  * date) and "Undo Call N". The order rules (Call 2 after Call 1, no undoing Call 1 under Call 2) are enforced by the route;
  * the buttons only mirror them.
  */
-export function CallDialog({ target, id, name, f, call, onClose, onSaved }: {
-  target: FollowUpTarget; id: string; name: string; f: FollowUp; call: CallNo | null;
+export function CallDialog({ target, id, name, contact, f, call, onClose, onSaved }: {
+  target: FollowUpTarget; id: string; name: string; /** Email and phone line under the name. */ contact?: string | null; f: FollowUp; call: CallNo | null;
   onClose: () => void; onSaved: (text: string) => void;
 }) {
   return (
     <Dialog open={call !== null} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent>
-        {call ? <Body key={`${id}-${call}`} target={target} id={id} name={name} f={f} call={call} onClose={onClose} onSaved={onSaved} /> : null}
+        {call ? <Body key={`${id}-${call}`} target={target} id={id} name={name} contact={contact} f={f} call={call} onClose={onClose} onSaved={onSaved} /> : null}
       </DialogContent>
     </Dialog>
   );
 }
 
-function Body({ target, id, name, f, call, onClose, onSaved }: { target: FollowUpTarget; id: string; name: string; f: FollowUp; call: CallNo; onClose: () => void; onSaved: (text: string) => void }) {
+function Body({ target, id, name, contact, f, call, onClose, onSaved }: { target: FollowUpTarget; id: string; name: string; contact?: string | null; f: FollowUp; call: CallNo; onClose: () => void; onSaved: (text: string) => void }) {
   const uid = useId();
   const mark = call === 1 ? f.call1 : f.call2;
   const today = istDay(new Date());
@@ -63,6 +63,7 @@ function Body({ target, id, name, f, call, onClose, onSaved }: { target: FollowU
     <form onSubmit={(e) => { e.preventDefault(); void send(true); }}>
       <DialogHeader>
         <DialogTitle>Call {call} · {name}</DialogTitle>
+        {contact ? <p className="break-words text-sm text-text-subtle">{contact}</p> : null}
         <DialogDescription>{mark ? "Change the date or the note. The history keeps every save." : "When the call happened and what was said."}</DialogDescription>
       </DialogHeader>
       <div className="mt-4 space-y-4">

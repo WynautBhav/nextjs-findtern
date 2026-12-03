@@ -3,13 +3,15 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, ExternalLink, Search } from "lucide-react";
 
+import { DialogExport } from "@/components/admin/dialog-export";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { buttonClass } from "@/components/ui/button";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { FILTER_CONTROL } from "@/components/admin/filter-controls";
 import { nextSorts, sortRows, type SortDir, type SortKey, type SortValue } from "@/lib/admin/finance/multi-sort";
-import type { CellBand, CellView, DataCell, DataColumn, DataKind, DataRow, DataSet } from "@/lib/admin/finance/data-set";
+import { BAND_NAME, type CellBand, type CellView, type DataCell, type DataColumn, type DataKind, type DataRow, type DataSet } from "@/lib/admin/finance/data-set";
+import { dataCsvColumn } from "@/lib/admin/finance/data-set-csv";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +36,8 @@ export type SmartColumn<T> = {
   defaultHidden?: boolean;
   /** Always shown, never in Columns (the name column, an action column). */
   fixed?: boolean;
+  /** The cell as plain text for the CSV; a column without it is left out of the file. */
+  csv?: (row: T) => unknown;
   className?: string;
 };
 
@@ -58,6 +62,8 @@ export type SmartTableProps<T> = {
   className?: string;
   /** Search text to start with (a link that names one candidate). */
   initialQuery?: string;
+  /** Adds an Export button (CSV named after this) for exactly the rows matched and the columns shown. */
+  exportName?: string;
 };
 
 const COLS_EVENT = "ib-cols-change";
@@ -100,7 +106,7 @@ function parseHidden(raw: string | null): string[] | null {
   }
 }
 
-export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, initialSort = [], searchText, searchPlaceholder = "Search", empty = "Nothing here yet.", pageSize = 25, toolbar, rowClassName, footer, className, initialQuery = "" }: SmartTableProps<T>) {
+export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, initialSort = [], searchText, searchPlaceholder = "Search", empty = "Nothing here yet.", pageSize = 25, toolbar, rowClassName, footer, className, initialQuery = "", exportName }: SmartTableProps<T>) {
   const [sorts, setSorts] = useState<SortKey[]>(initialSort);
   // Hidden columns: what this browser saved for the list, else the columns' defaults. Read through
   // useSyncExternalStore so the server render (no storage) and the first client render agree.
@@ -158,6 +164,7 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
           {shown.length.toLocaleString("en-IN")} {shown.length === 1 ? "row" : "rows"}
           {sorts.length > 1 ? ` · sorted by ${sorts.length} columns` : ""}
         </span>
+        {exportName ? <DialogExport name={exportName} rows={shown} columns={visible.filter((c) => c.csv).map((c) => ({ header: c.header, value: c.csv! }))} /> : null}
         {choosable.length ? (
           <DropdownMenu>
             <DropdownMenuTrigger className={cn(buttonClass({ variant: "outline", size: "sm" }), "gap-1.5")}>
@@ -252,7 +259,7 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
 /* ── data-driven columns: a server page or an API hands plain JSON, the client renders it ─────────────────────────── */
 
 export type { CellBadge, CellBand, CellView, DataCell, DataColumn, DataKind, DataRow, DataSet } from "@/lib/admin/finance/data-set";
-export const BAND_NAME = { standard: "Espresso", skilled: "Cappuccino", assured: "Latte" } as const;
+export { BAND_NAME };
 const BAND_RANGE = { standard: "0–6", skilled: "6–8", assured: "8+" } as const;
 const BAND_DOT = { standard: "bg-[#6b4a33]", skilled: "bg-[#b9895b]", assured: "bg-[#e7d3b5] ring-1 ring-[#b9895b]/50" } as const;
 
@@ -337,6 +344,7 @@ export function dataColumns(cols: DataColumn[]): SmartColumn<DataRow>[] {
       defaultHidden: c.defaultHidden,
       fixed: c.fixed,
       cell: (r) => renderCell(kind, r[c.key] ?? null),
+      csv: dataCsvColumn(c)?.value,
       sortValue: kind === "view" ? undefined : (r) => sortOf(kind, r[c.key] ?? null),
     };
   });
@@ -348,9 +356,9 @@ const textOf = (r: DataRow) =>
     .join(" ");
 
 /** A JSON data set as a sortable list with column toggles. */
-export function DataSetTable({ set, storageKey, pageSize }: { set: Pick<DataSet, "columns" | "rows" | "title" | "initialSort">; storageKey?: string; pageSize?: number }) {
+export function DataSetTable({ set, storageKey, pageSize, exportName }: { set: Pick<DataSet, "columns" | "rows" | "title" | "initialSort">; storageKey?: string; pageSize?: number; exportName?: string }) {
   const columns = useMemo(() => dataColumns(set.columns), [set.columns]);
-  return <SmartTable columns={columns} rows={set.rows} rowKey={(r) => r.id} caption={set.title} storageKey={storageKey} initialSort={set.initialSort} searchText={set.rows.length > 8 ? textOf : undefined} searchPlaceholder="Search this list" pageSize={pageSize ?? 15} />;
+  return <SmartTable columns={columns} rows={set.rows} rowKey={(r) => r.id} caption={set.title} storageKey={storageKey} initialSort={set.initialSort} searchText={set.rows.length > 8 ? textOf : undefined} searchPlaceholder="Search this list" pageSize={pageSize ?? 15} exportName={exportName} />;
 }
 
 /** The floating pop-up every KPI, count and row action opens (owner spec: never a redirect). */
@@ -374,7 +382,7 @@ export function DataModal({ open, onOpenChange, set, loading, error, storageKey 
           </div>
         ) : (
           <>
-            <DataSetTable set={set} storageKey={storageKey} />
+            <DataSetTable set={set} storageKey={storageKey} exportName={set.title} />
             {set.note ? <p className="text-xs text-text-subtle">{set.note}</p> : null}
           </>
         )}

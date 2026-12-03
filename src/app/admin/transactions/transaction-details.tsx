@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Eye } from "lucide-react";
 
+import { DialogExport } from "@/components/admin/dialog-export";
+import { PersonLine } from "@/components/admin/person-line";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -23,6 +25,8 @@ export type TxDetail = {
   description: string;
   company: string;
   intern: string | null;
+  internEmail: string | null;
+  internPhone: string | null;
   method: string;
   /** Employer payments: what it is and how its hires came; null otherwise. */
   kind: string | null;
@@ -45,6 +49,38 @@ function Field({ label, children, wide }: { label: string; children: React.React
   );
 }
 
+/** The dialog's fields, in the order it prints them: what the Export button writes. */
+function fieldRows(tx: TxDetail): { field: string; value: string }[] {
+  const rows: { field: string; value: string | null | undefined }[] = [
+    { field: "Amount", value: tx.amount },
+    { field: "Refunded", value: tx.refunded },
+    { field: "Status", value: tx.statusLabel },
+    { field: "Needs review", value: tx.needsReview ? "Yes" : null },
+    { field: "Transaction ID", value: tx.txId },
+    { field: "Reference ID", value: tx.reference || "-" },
+    { field: "Date", value: tx.date },
+    { field: "Time", value: tx.time },
+    { field: "Type", value: tx.type },
+    { field: "Source", value: tx.source },
+    { field: "Description", value: tx.description },
+    { field: "Company", value: tx.company },
+    { field: "Intern", value: tx.intern },
+    { field: "Intern email", value: tx.intern ? tx.internEmail || "No email" : null },
+    { field: "Intern phone", value: tx.intern ? tx.internPhone || "No phone" : null },
+    { field: "Payment method", value: tx.method },
+    { field: "Type", value: tx.kind },
+    { field: "Channel", value: tx.channel },
+    ...(tx.audit ?? []).map((e) => ({ field: e.label, value: e.value })),
+    { field: "Invoice", value: tx.invoice ? (tx.invoice.href ? "Available" : tx.invoice.reason) : null },
+  ];
+  return rows.filter((r): r is { field: string; value: string } => Boolean(r.value));
+}
+
+const FIELD_COLUMNS = [
+  { header: "Field", value: (r: { field: string; value: string }) => r.field },
+  { header: "Value", value: (r: { field: string; value: string }) => r.value },
+];
+
 /** The row's "View details": one transaction in full, the old dialog's fields in the old order. */
 export function TransactionDetails({ tx }: { tx: TxDetail }) {
   const [open, setOpen] = useState(false);
@@ -57,9 +93,14 @@ export function TransactionDetails({ tx }: { tx: TxDetail }) {
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Transaction details</DialogTitle>
-            <DialogDescription>Everything recorded for this transaction.</DialogDescription>
+          <DialogHeader className="pr-10">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <DialogTitle>Transaction details</DialogTitle>
+                <DialogDescription className="mt-1.5">Everything recorded for this transaction.</DialogDescription>
+              </div>
+              <DialogExport name={`transaction-${tx.txId}`} rows={fieldRows(tx)} columns={FIELD_COLUMNS} />
+            </div>
           </DialogHeader>
 
           <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
@@ -89,7 +130,7 @@ export function TransactionDetails({ tx }: { tx: TxDetail }) {
               {tx.description}
             </Field>
             <Field label="Company">{tx.company}</Field>
-            {tx.intern ? <Field label="Intern">{tx.intern}</Field> : null}
+            {tx.intern ? <Field label="Intern"><PersonLine name={tx.intern} email={tx.internEmail} phone={tx.internPhone} /></Field> : null}
             <Field label="Payment method" wide>
               {tx.method}
             </Field>

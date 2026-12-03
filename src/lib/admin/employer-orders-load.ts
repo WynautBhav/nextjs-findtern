@@ -58,6 +58,8 @@ export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted
       employerId: schema.employerPayments.employerId,
       companyName: schema.employers.companyName,
       companyEmail: schema.employers.companyEmail,
+      countryCode: schema.employers.countryCode,
+      phoneNumber: schema.employers.phoneNumber,
       gstNumber: schema.employers.gstNumber,
       country: schema.employers.country,
       city: schema.employers.city,
@@ -125,6 +127,7 @@ export async function loadOrders(): Promise<{ rows: AdminInvoiceRow[]; uncounted
       reviewReasons: orderReview(o.raw).reasons.map((r) => r.label),
       partyName: o.companyName || "Unknown employer",
       partyEmail: o.companyEmail || "-",
+      partyPhone: o.phoneNumber ? `${o.countryCode ?? ""} ${o.phoneNumber}`.trim() : null,
       // The issued invoice's own buyer block (snapshot at settle), else the live profile.
       buyer: invoiceBuyerOf(o.raw, {
         companyName: o.companyName || "Unknown employer",

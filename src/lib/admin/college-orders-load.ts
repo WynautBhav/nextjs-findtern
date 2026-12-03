@@ -11,7 +11,7 @@ export async function loadCollegeOrders(): Promise<AdminInvoiceRow[]> {
   const [batches, orders, colleges] = await Promise.all([
     db.select().from(schema.collegeSeatBatches),
     db.select().from(schema.collegeDriveOrders),
-    db.select({ id: schema.colleges.id, name: schema.colleges.name, gstin: schema.colleges.gstin, city: schema.colleges.city, state: schema.colleges.state, tpoEmail: schema.colleges.tpoEmail }).from(schema.colleges),
+    db.select({ id: schema.colleges.id, name: schema.colleges.name, gstin: schema.colleges.gstin, city: schema.colleges.city, state: schema.colleges.state, tpoEmail: schema.colleges.tpoEmail, tpoPhone: schema.colleges.tpoPhone }).from(schema.colleges),
   ]);
   const byId = new Map(colleges.map((c) => [c.id, c]));
   return collegeLedgerRows({ batches, orders, college: (id) => byId.get(id) });

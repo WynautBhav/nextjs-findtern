@@ -147,7 +147,8 @@ function PopTable<R, K extends string>({
             className={cn(buttonClass({ variant: "outline", size: "sm" }), "outline-none focus-visible:ring-2 focus-visible:ring-brand-500")}
           >
             <Download className="size-4" aria-hidden />
-            Download CSV
+            Export
+            <span className="sr-only"> as CSV</span>
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">

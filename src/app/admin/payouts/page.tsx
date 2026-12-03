@@ -321,7 +321,8 @@ async function PayoutsView({ params }: { params: Record<string, string> }) {
               status={r.status}
               initialReference={r.referenceId}
               initialNote={r.opsNote}
-              summary={`${formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: "₹0" })} ${payoutKindLabel(r.kind).toLowerCase()} to ${r.internName || "the candidate"}`}
+              summary={`${formatMoney(r.amountMinor, r.currency === "USD" ? "USD" : "INR", { zeroLabel: "₹0" })} ${payoutKindLabel(r.kind).toLowerCase()}`}
+              person={{ name: r.internName || "Candidate", email: r.internEmail, phone: r.internPhone }}
             />
           ) : r.status === "paid" ? null : (
             dash
@@ -501,7 +502,8 @@ async function BonusesView({ params }: { params: Record<string, string> }) {
               payoutId={r.payoutId}
               status="pending"
               initialReference={r.referenceId}
-              summary={`${formatMoney(r.amountMinor ?? 0, "INR", { zeroLabel: "₹0" })} completion bonus to ${r.internName}`}
+              summary={`${formatMoney(r.amountMinor ?? 0, "INR", { zeroLabel: "₹0" })} completion bonus`}
+              person={{ name: r.internName, email: r.internEmail, phone: r.internPhone ?? null }}
             />
           );
         }

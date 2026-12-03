@@ -231,6 +231,8 @@ function detailOf(r: Shown): TxDetail {
     description: r.description,
     company: r.company || "-",
     intern: r.source === "intern" || r.source === "payout" ? r.person : null,
+    internEmail: r.source === "intern" || r.source === "payout" ? r.email : null,
+    internPhone: r.source === "intern" || r.source === "payout" ? (r.phone ?? null) : null,
     kind: r.meta?.kind ?? null,
     channel: r.meta?.channel ?? null,
     audit: audit && gst ? auditEntries(audit, gst, (m) => money(m, r.currency)) : null,

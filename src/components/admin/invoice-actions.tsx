@@ -4,6 +4,8 @@ import { FILTER_BUTTON, FilterField } from "@/components/admin/filter-controls";
 import { useState } from "react";
 import { Download, Eye, FileText, Loader2, Mail } from "lucide-react";
 
+import { DialogExport } from "@/components/admin/dialog-export";
+import { PersonLine } from "@/components/admin/person-line";
 import { InvoicePreviewDialog, type InvoiceDoc } from "@/components/admin/invoice-preview";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { cn } from "@/lib/utils";
@@ -118,6 +120,32 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
     </button>
   );
 
+  // The details window's lines, one list for the screen and its CSV.
+  const status = displayStatus(row);
+  const detailRows: DetailRow[] = [
+    { label: "Order ID", text: row.orderId, node: <span className="nums text-xs break-all">{row.orderId}</span> },
+    { label: "Status", text: status, node: <StatusBadge value={status} /> },
+    { label: k.party === "Company" ? "Employer" : k.party, text: [row.partyName, row.partyEmail || "No email", row.partyPhone || "No phone"].join(" · "), node: <PersonLine name={row.partyName} email={row.partyEmail === "-" ? null : row.partyEmail} phone={row.partyPhone} className="text-right" /> },
+    ...(row.interns ? [{ label: "Interns", text: row.interns.split("; ").join(", ") }] : []),
+    ...(row.seats !== undefined ? [{ label: "Seats", text: `${row.seats} bought · ${row.seatsUsed ?? 0} redeemed` }] : []),
+    ...(row.collegeName ? [{ label: "College", text: row.collegeName }] : []),
+    ...(row.paidBy ? [{ label: "Paid by", text: PAID_BY_LABEL[row.paidBy] }] : []),
+    { label: "Amount", text: money(row.amountMinor, row.currency), node: <span className="nums font-semibold">{money(row.amountMinor, row.currency)}</span> },
+    { label: "Payment method", text: gatewayLabel(row.gateway) },
+    { label: "Created", text: formatDate(row.createdAt) },
+    { label: "Paid at", text: row.paidAt ? formatDate(row.paidAt) : "-" },
+    { label: "Invoice no.", text: number ?? (row.flagOnly ? "No invoice (marked paid by an admin)" : row.status === "paid" ? "No invoice (nothing was charged)" : "No invoice (not paid)") },
+    { label: "Payment ID", text: row.paymentId || "Not captured", node: <span className="nums text-xs break-all">{row.paymentId || "Not captured"}</span> },
+    // Promo audit and the GST on the discounted net, the same rows every payment view shows (lib/admin/payment-audit).
+    ...auditEntries(promoAuditOfRow(row), gstOfRow(row), (m) => money(m, row.currency)).map((e) => ({ label: e.label, text: e.value, node: <span className="nums">{e.value}</span> })),
+    ...(row.kind ? [{ label: "Type", text: row.kind }] : []),
+    ...(row.channel ? [{ label: "Channel", text: row.channel }] : []),
+    ...((row.creditMinor ?? 0) > 0 ? [{ label: "Credit from bonus", text: `−${money(row.creditMinor ?? 0, row.currency)}` }] : []),
+    ...(row.timesheetCredits ?? []).map((c) => ({ label: c.label, text: `− ${money(c.minor, row.currency)}` })),
+    ...((row.refundedMinor ?? 0) > 0 ? [{ label: "Refunded", text: `${money(row.refundedMinor ?? 0, row.currency)} · net ${money(Math.max(0, row.amountMinor - (row.refundedMinor ?? 0)), row.currency)}` }] : []),
+    ...(row.reviewReasons?.length ? [{ label: "Needs review", text: row.reviewReasons.join(". "), node: <span className="text-danger">{row.reviewReasons.join(". ")}</span> }] : []),
+  ];
+
   return (
     <div className="flex flex-col items-end gap-0.5">
       {orders ? detailsButton : invoiceButton}
@@ -139,62 +167,21 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
 
       <Dialog open={details} onOpenChange={setDetails}>
         <DialogContent className="max-w-md max-h-[90dvh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-semibold text-ink-900">{orders ? "Order details" : "Payment details"}</DialogTitle>
-            <DialogDescription className="text-sm text-ink-600">{k.description}</DialogDescription>
+          <DialogHeader className="pr-10">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <DialogTitle className="text-lg font-semibold text-ink-900">{orders ? "Order details" : "Payment details"}</DialogTitle>
+                <DialogDescription className="mt-1.5 text-sm text-ink-600">{k.description}</DialogDescription>
+              </div>
+              <DialogExport name={`${orders ? "order" : "payment"}-${row.orderId}`} rows={detailRows} columns={DETAIL_COLUMNS} />
+            </div>
           </DialogHeader>
           <dl className="divide-y divide-ink-100 text-sm">
-            <Detail label="Order ID">
-              <span className="nums text-xs break-all">{row.orderId}</span>
-            </Detail>
-            <Detail label="Status">
-              <StatusBadge value={displayStatus(row)} />
-            </Detail>
-            <Detail label={k.party === "Company" ? "Employer" : k.party}>{row.partyName}</Detail>
-            {row.interns ? <Detail label="Interns">{row.interns.split("; ").join(", ")}</Detail> : null}
-            {row.seats !== undefined ? <Detail label="Seats">{row.seats} bought · {row.seatsUsed ?? 0} redeemed</Detail> : null}
-            {row.collegeName ? <Detail label="College">{row.collegeName}</Detail> : null}
-            {row.paidBy ? <Detail label="Paid by">{PAID_BY_LABEL[row.paidBy]}</Detail> : null}
-            <Detail label="Amount">
-              <span className="nums font-semibold">{money(row.amountMinor, row.currency)}</span>
-            </Detail>
-            <Detail label="Payment method">{gatewayLabel(row.gateway)}</Detail>
-            <Detail label="Created">{formatDate(row.createdAt)}</Detail>
-            <Detail label="Paid at">{row.paidAt ? formatDate(row.paidAt) : "-"}</Detail>
-            <Detail label="Invoice no.">{number ?? (row.flagOnly ? "No invoice (marked paid by an admin)" : row.status === "paid" ? "No invoice (nothing was charged)" : "No invoice (not paid)")}</Detail>
-            <Detail label="Payment ID">
-              <span className="nums text-xs break-all">{row.paymentId || "Not captured"}</span>
-            </Detail>
-            {/* Promo audit and the GST on the discounted net, the same rows every payment view shows (lib/admin/payment-audit). */}
-            {auditEntries(promoAuditOfRow(row), gstOfRow(row), (m) => money(m, row.currency)).map((e) => (
-              <Detail key={e.label} label={e.label}>
-                <span className="nums">{e.value}</span>
+            {detailRows.map((d) => (
+              <Detail key={`${d.label}-${d.text}`} label={d.label}>
+                {d.node ?? d.text}
               </Detail>
             ))}
-            {row.kind ? <Detail label="Type">{row.kind}</Detail> : null}
-            {row.channel ? <Detail label="Channel">{row.channel}</Detail> : null}
-            {(row.creditMinor ?? 0) > 0 ? (
-              <Detail label="Credit from bonus">
-                <span className="nums">−{money(row.creditMinor ?? 0, row.currency)}</span>
-              </Detail>
-            ) : null}
-            {(row.timesheetCredits ?? []).map((c, n) => (
-              <Detail key={n} label={c.label}>
-                <span className="nums">− {money(c.minor, row.currency)}</span>
-              </Detail>
-            ))}
-            {(row.refundedMinor ?? 0) > 0 ? (
-              <Detail label="Refunded">
-                <span className="nums">
-                  {money(row.refundedMinor ?? 0, row.currency)} · net {money(Math.max(0, row.amountMinor - (row.refundedMinor ?? 0)), row.currency)}
-                </span>
-              </Detail>
-            ) : null}
-            {row.reviewReasons?.length ? (
-              <Detail label="Needs review">
-                <span className="text-danger">{row.reviewReasons.join(". ")}</span>
-              </Detail>
-            ) : null}
           </dl>
           {kind === "employer" ? <GatewayPayload orderId={row.orderId} /> : null}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
@@ -222,6 +209,12 @@ export function InvoiceRowActions({ row, kind, layout, seller }: { row: AdminInv
     </div>
   );
 }
+
+type DetailRow = { label: string; text: string; node?: React.ReactNode };
+const DETAIL_COLUMNS = [
+  { header: "Field", value: (r: DetailRow) => r.label },
+  { header: "Value", value: (r: DetailRow) => r.text },
+];
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (

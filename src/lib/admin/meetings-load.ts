@@ -43,6 +43,11 @@ const utc = (col: string) => sql.raw(`(${col} AT TIME ZONE 'UTC')`);
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const date = (v: unknown) => (v ? new Date(v as string) : null);
 const str = (v: unknown) => (v == null || v === "" ? null : String(v));
+/** The admin window's contact lines: the student's and the employer's email and phone. */
+const contactsOf = (r: Record<string, unknown>) => ({
+  candidateEmail: str(r.u_email), candidatePhone: r.u_phone ? `${r.u_cc ?? ""} ${r.u_phone}`.trim() : null,
+  employerName: str(r.emp_name), employerEmail: str(r.emp_email), employerPhone: r.emp_phone ? `${r.emp_cc ?? ""} ${r.emp_phone}`.trim() : null,
+});
 const nameOf = (r: Record<string, unknown>) => `${r.first_name ?? ""} ${r.last_name ?? ""}`.trim() || "Unnamed student";
 
 export async function loadMeetings(now: Date = new Date()): Promise<{ rows: MeetingRow[] }> {
@@ -56,7 +61,8 @@ export async function loadMeetings(now: Date = new Date()): Promise<{ rows: Meet
              i.proposed_by, i.round, i.cancelled_by, i.cancel_reason,
              ${utc("i.slot1")} AS slot1, ${utc("i.slot2")} AS slot2, ${utc("i.slot3")} AS slot3, ${utc("i.respond_by")} AS respond_by,
              ${utc("i.employer_joined_at")} AS employer_joined_at, ${utc("i.created_at")} AS created_at, ${utc("i.updated_at")} AS updated_at,
-             u.first_name, u.last_name, ${schema.employers.companyName} AS company_name,
+             u.first_name, u.last_name, u.email AS u_email, u.country_code AS u_cc, u.phone_number AS u_phone,
+             ${schema.employers.companyName} AS company_name, ${schema.employers.name} AS emp_name, ${schema.employers.companyEmail} AS emp_email, ${schema.employers.countryCode} AS emp_cc, ${schema.employers.phoneNumber} AS emp_phone,
              pj.project_name, pj.full_time_offer,
              pr.id AS proposal_id, pr.offer_details, pr.currency,
              coalesce(pd.title, cd.title) AS drive_title, cd.kind AS cd_kind, (pr.drive_id IS NOT NULL OR cd.id IS NOT NULL) AS campus
@@ -77,7 +83,8 @@ export async function loadMeetings(now: Date = new Date()): Promise<{ rows: Meet
     ex(sql`
       SELECT c.id, c.user_id, c.employer_id, c.status, c.meeting_link,
              ${utc("c.starts_at")} AS starts_at, ${utc("c.created_at")} AS created_at, ${utc("c.responded_at")} AS responded_at,
-             u.first_name, u.last_name, ${schema.employers.companyName} AS company_name, d.title AS drive_title, d.kind AS drive_kind
+             u.first_name, u.last_name, u.email AS u_email, u.country_code AS u_cc, u.phone_number AS u_phone,
+             ${schema.employers.companyName} AS company_name, ${schema.employers.name} AS emp_name, ${schema.employers.companyEmail} AS emp_email, ${schema.employers.countryCode} AS emp_cc, ${schema.employers.phoneNumber} AS emp_phone, d.title AS drive_title, d.kind AS drive_kind
         FROM college_drive_meetings c
         JOIN ${schema.employers} ON ${schema.employers.id} = c.employer_id
         LEFT JOIN users u ON u.id = c.user_id
@@ -104,7 +111,7 @@ export async function loadMeetings(now: Date = new Date()): Promise<{ rows: Meet
       timezone: str(r.timezone), proposedBy: str(r.proposed_by), respondBy: iso(r.respond_by), meetingLink: str(r.meeting_link),
       employerJoinedAt: iso(r.employer_joined_at), cancelledBy: m.cancelledBy, cancelReason: str(r.cancel_reason), notes: str(r.notes),
       ...meetingDetail({ stage, cancelledBy: m.cancelledBy, cancelReason: str(r.cancel_reason), notes: str(r.notes) }),
-      proposalId: str(r.proposal_id), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+      proposalId: str(r.proposal_id), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), ...contactsOf(r),
     });
   }
   for (const r of calls) {
@@ -118,7 +125,7 @@ export async function loadMeetings(now: Date = new Date()): Promise<{ rows: Meet
       campus: true, driveTitle: str(r.drive_title), round: null, status, slots: r.starts_at ? [iso(r.starts_at)!] : [], startsAt: iso(r.starts_at),
       timezone: null, proposedBy: "employer", respondBy: null, meetingLink: str(r.meeting_link), employerJoinedAt: null, cancelledBy: null,
       cancelReason: null, notes: null, ...meetingDetail({ stage, cancelledBy: null, cancelReason: null, notes: null }),
-      proposalId: null, createdAt: iso(r.created_at), updatedAt: iso(r.responded_at),
+      proposalId: null, createdAt: iso(r.created_at), updatedAt: iso(r.responded_at), ...contactsOf(r),
     });
   }
   rows.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));

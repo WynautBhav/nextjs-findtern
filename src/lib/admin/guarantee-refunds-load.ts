@@ -56,7 +56,7 @@ export async function loadGuaranteeRefunds(opts: { internId?: string; now?: Date
   const ids = [...new Set([...payOf.keys(), ...flagged.map((o) => o.user_id as string)])];
   if (ids.length === 0) return { rows: [], notStarted: 0 };
 
-  const users = await pool.query(`SELECT id, first_name, last_name, email FROM users WHERE id = ANY($1::text[])`, [ids]);
+  const users = await pool.query(`SELECT id, first_name, last_name, email, country_code, phone_number FROM users WHERE id = ANY($1::text[])`, [ids]);
   const userOf = new Map(users.rows.map((u) => [u.id as string, u]));
   const memOf = new Map(memberships.rows.filter((m) => !m.left_at).map((m) => [m.user_id as string, { status: m.status as string, verifiedBy: (m.verified_by as string | null) ?? null, leftAt: null }]));
   const propsOf = Map.groupBy(proposals.rows, (p) => p.intern_id as string);
@@ -106,6 +106,7 @@ export async function loadGuaranteeRefunds(opts: { internId?: string; now?: Date
       internId: id,
       name: `${user?.first_name ?? ""} ${user?.last_name ?? ""}`.trim() || "Unnamed student",
       email: (user?.email as string | undefined) ?? "-",
+      phone: user?.phone_number ? `${(user.country_code as string | null) ?? ""} ${user.phone_number as string}`.trim() : null,
       paid,
       target: gateway ? { paymentRowId: gateway.id as string, gateway: "razorpay", paymentId: gateway.payment_id as string, paymentAmountMinor: candidateInrMinor(Number(gateway.amount_minor), gateway.currency as string | null), currency: gateway.currency as string | null } : null,
       result,

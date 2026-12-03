@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { AnimatePresence } from "motion/react";
 
 import { Count, FlipGroup, FlipItem, useExitFocus } from "@/components/admin/motion";
+import { DialogExport } from "@/components/admin/dialog-export";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import type { QueueGroup, QueueKey, QueueRecord } from "@/lib/admin/dashboard-queues.types";
 import { cn } from "@/lib/utils";
@@ -422,6 +423,15 @@ export function TriageDesk({
           >
             <SheetTitle className="sr-only">{selectedItem?.record.title ?? "Record"}</SheetTitle>
             <SheetDescription className="sr-only">{selectedItem?.group.label}</SheetDescription>
+            {selectedItem ? (
+              <div className="mb-3 flex justify-end pr-10">
+                <DialogExport
+                  name={`${selectedItem.group.label}-${selectedItem.record.title}`}
+                  rows={[{ field: "Record", value: selectedItem.record.title }, { field: "Queue", value: selectedItem.group.label }, ...selectedItem.record.props.map((p) => ({ field: p.label, value: p.value }))]}
+                  columns={[{ header: "Field", value: (r) => r.field }, { header: "Value", value: (r) => r.value }]}
+                />
+              </div>
+            ) : null}
             <div className="pr-10">{peek}</div>
           </SheetContent>
         </Sheet>

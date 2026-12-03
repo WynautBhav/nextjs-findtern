@@ -4,13 +4,13 @@ import { test } from "node:test";
 import { redemptionsDataSet, type PromoRedemption } from "./intern-promo-redemptions.ts";
 
 const row = (o: Partial<PromoRedemption> & { id: string }): PromoRedemption => ({
-  who: "Asha Rao", email: "asha@example.com", college: "JKLU", redeemedAt: "2026-11-20T06:00:00.000Z", paymentStatus: "paid", discountMinor: 62_500, currency: "INR", ...o,
+  who: "Asha Rao", email: "asha@example.com", phone: "+91 98765 43210", college: "JKLU", redeemedAt: "2026-11-20T06:00:00.000Z", paymentStatus: "paid", discountMinor: 62_500, currency: "INR", ...o,
 });
 
-test("the pop-up lists name, email, college, date, payment status and discount, nothing else", () => {
+test("the pop-up lists name, email, phone, college, date, payment status and discount, nothing else", () => {
   const set = redemptionsDataSet("NEW25", [row({ id: "u1" })]);
-  assert.deepEqual(set.columns.map((c) => c.key), ["who", "email", "college", "redeemedAt", "payment", "discount"]);
-  assert.deepEqual(set.rows[0], { id: "u1", who: "Asha Rao", email: "asha@example.com", college: "JKLU", redeemedAt: "2026-11-20T06:00:00.000Z", payment: { label: "Paid", tone: "success" }, discount: 62_500 });
+  assert.deepEqual(set.columns.map((c) => c.key), ["who", "email", "phone", "college", "redeemedAt", "payment", "discount"]);
+  assert.deepEqual(set.rows[0], { id: "u1", who: "Asha Rao", email: "asha@example.com", phone: "+91 98765 43210", college: "JKLU", redeemedAt: "2026-11-20T06:00:00.000Z", payment: { label: "Paid", tone: "success" }, discount: 62_500 });
   assert.match(set.title, /NEW25/);
 });
 

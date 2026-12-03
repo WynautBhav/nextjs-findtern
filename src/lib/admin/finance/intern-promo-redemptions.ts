@@ -11,6 +11,7 @@ export type PromoRedemption = {
   id: string;
   who: string | null;
   email: string | null;
+  phone?: string | null;
   college: string | null;
   redeemedAt: Date | string | null;
   /** The payment row's status; null when the order left no payment row (a free order). */
@@ -30,6 +31,7 @@ export function redemptionsDataSet(code: string, rows: readonly PromoRedemption[
     columns: [
       { key: "who", header: "Name", fixed: true },
       { key: "email", header: "Email" },
+      { key: "phone", header: "Phone" },
       { key: "college", header: "College" },
       { key: "redeemedAt", header: "Redeemed", kind: "date" },
       { key: "payment", header: "Payment", kind: "badge" },
@@ -39,6 +41,7 @@ export function redemptionsDataSet(code: string, rows: readonly PromoRedemption[
       id: r.id,
       who: r.who || r.email,
       email: r.email,
+      phone: r.phone ?? null,
       college: r.college,
       redeemedAt: r.redeemedAt ? new Date(r.redeemedAt).toISOString() : null,
       payment: r.paymentStatus ? { label: label(r.paymentStatus), tone: toneForStatus(r.paymentStatus) } : null,

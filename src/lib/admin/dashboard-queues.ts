@@ -147,6 +147,12 @@ const payoutEmployer = alias(schema.employers, "dq_payout_employer");
 const scheduledRaw = sql`coalesce(nullif(${schema.internPayouts.raw}->>'scheduledFor', ''), '0000-01-01')`;
 const scheduledShown = sql<string | null>`nullif(coalesce(${schema.internPayouts.raw}->>'scheduledFor', ${schema.internPayouts.raw}->>'scheduled_for'), '')`;
 
+/** Email and phone as the peek shows them under a person's name (admin dashboard only; "Not given" when missing). */
+const contactProps = (email: string | null | undefined, countryCode: string | null | undefined, phone: string | null | undefined) => [
+  { label: "Email", value: (email ?? "").trim() || "Not given" },
+  { label: "Phone", value: phone ? `${countryCode ?? ""} ${phone}`.trim() : "Not given" },
+];
+
 type PayoutsResult = Result & { dueToInterns: Money };
 
 async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
@@ -172,6 +178,8 @@ async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
         first: schema.users.firstName,
         last: schema.users.lastName,
         email: schema.users.email,
+        cc: schema.users.countryCode,
+        phone: schema.users.phoneNumber,
         amountMinor: p.amountMinor,
         currency: p.currency,
         inrMinor: inrMinorSql(p.amountMinor, p.currency),
@@ -213,6 +221,7 @@ async function loadPayouts(now: Date, weekAgo: Date): Promise<PayoutsResult> {
           { label: "Amount", value: formatMoney(r.amountMinor, r.currency, { zeroLabel: false }) },
           { label: "Status", value: "Pending" },
           { label: "Candidate", value: name },
+          ...contactProps(r.email, r.cc, r.phone),
           { label: "Company", value: company || "Not recorded" },
         ],
         payout: { id: r.id, internId: r.internId, status: r.status, reference: r.referenceId, note },
@@ -250,6 +259,9 @@ async function loadAccepted(now: Date): Promise<Result & Pick<MoneyStuck, "owedB
       internId: pr.internId,
       first: schema.users.firstName,
       last: schema.users.lastName,
+      email: schema.users.email,
+      cc: schema.users.countryCode,
+      phone: schema.users.phoneNumber,
       company: schema.employers.companyName,
       currency: pr.currency,
       offer: sql<Record<string, unknown>>`${OFFER_SLIM}`,
@@ -284,6 +296,7 @@ async function loadAccepted(now: Date): Promise<Result & Pick<MoneyStuck, "owedB
         { label: "Offer value", value: amount == null ? "Not priced" : formatMoney(amount.minor, amount.currency, { zeroLabel: false }) },
         { label: "Accepted", value: r.acceptedAt ? shortDate(r.acceptedAt, { day: "numeric", month: "short", year: "numeric" }) : "Not recorded" },
         { label: "Candidate", value: name },
+        ...contactProps(r.email, r.cc, r.phone),
         { label: "Company", value: company || "Not recorded" },
         { label: "Role", value: role || "Not recorded" },
       ],
@@ -312,6 +325,9 @@ async function loadNoLink(weekAgo: Date): Promise<Result> {
         id: iv.id,
         first: schema.users.firstName,
         last: schema.users.lastName,
+        email: schema.users.email,
+        cc: schema.users.countryCode,
+        phone: schema.users.phoneNumber,
         company: schema.employers.companyName,
         slot: sql<Date | null>`${SELECTED_SLOT}`,
         timezone: iv.timezone,
@@ -342,6 +358,7 @@ async function loadNoLink(weekAgo: Date): Promise<Result> {
         { label: "Slot", value: slotText },
         { label: "Company", value: company || "Not recorded" },
         { label: "Candidate", value: name },
+        ...contactProps(r.email, r.cc, r.phone),
         { label: "Meeting link", value: "None yet" },
       ],
     };
@@ -356,6 +373,8 @@ type UnscoredRow = {
   first: string | null;
   last: string | null;
   email: string | null;
+  cc: string | null;
+  phone: string | null;
   city: string | null;
   state: string | null;
   institution: string | null;
@@ -379,7 +398,7 @@ async function loadUnscored(now: Date, weekAgo: Date): Promise<Result> {
     db.execute<{ value: number; fresh: number }>(sql`
       SELECT count(*)::int AS value, count(*) FILTER (WHERE latest.created_at >= ${weekAgo})::int AS fresh ${from}`),
     db.execute<UnscoredRow>(sql`
-      SELECT u.id, u.first_name AS first, u.last_name AS last, u.email, o.city, o.state,
+      SELECT u.id, u.first_name AS first, u.last_name AS last, u.email, u.country_code AS cc, u.phone_number AS phone, o.city, o.state,
              o.extra_data->'academics'->>'institution' AS institution,
              coalesce(latest.updated_at, latest.created_at) AS finished_at
         ${from}
@@ -405,7 +424,7 @@ async function loadUnscored(now: Date, weekAgo: Date): Promise<Result> {
         { label: "AI interview finished", value: finished ? shortDate(finished, { day: "numeric", month: "short", year: "numeric" }) : "Not recorded" },
         { label: "College", value: college || "Not given" },
         { label: "City", value: city || "Not given" },
-        { label: "Email", value: (r.email ?? "").trim() || "Not given" },
+        ...contactProps(r.email, r.cc, r.phone),
       ],
     };
   });
@@ -426,6 +445,8 @@ async function loadMessages(now: Date, weekAgo: Date): Promise<Result> {
         first: m.firstName,
         last: m.lastName,
         email: m.email,
+        cc: m.countryCode,
+        phone: m.phone,
         subject: m.subject,
         // Only the start of the body: it is the fallback line, never shown whole.
         message: sql<string>`left(${m.message}, 200)`,
@@ -451,7 +472,8 @@ async function loadMessages(now: Date, weekAgo: Date): Promise<Result> {
       when: isoOrNull(r.createdAt),
       href: "/admin/messages",
       props: [
-        { label: "From", value: (r.email ?? "").trim() || "Not given" },
+        { label: "From", value: sender },
+        ...contactProps(r.email, r.cc, r.phone),
         { label: "Type", value: (r.queryType ?? "").trim() || "General" },
         { label: "Received", value: r.createdAt ? shortDate(r.createdAt, { day: "numeric", month: "short", year: "numeric" }) : "Not recorded" },
         { label: "Subject", value: subject },
@@ -475,6 +497,9 @@ async function loadSheets(now: Date, weekAgo: Date): Promise<Result> {
         id: t.id,
         first: schema.users.firstName,
         last: schema.users.lastName,
+        email: schema.users.email,
+        cc: schema.users.countryCode,
+        phone: schema.users.phoneNumber,
         company: schema.employers.companyName,
         periodStart: t.periodStart,
         periodEnd: t.periodEnd,
@@ -507,6 +532,7 @@ async function loadSheets(now: Date, weekAgo: Date): Promise<Result> {
         { label: "Period", value: period },
         { label: "Company", value: company || "Not recorded" },
         { label: "Candidate", value: name },
+        ...contactProps(r.email, r.cc, r.phone),
         { label: "Submitted", value: since ? shortDate(since, { day: "numeric", month: "short", year: "numeric" }) : "Not recorded" },
       ],
     };
@@ -532,7 +558,7 @@ async function loadSurplus(now: Date, weekAgo: Date): Promise<Result> {
   const [[agg], rows] = await Promise.all([
     db.select({ value: count(), fresh: sql<number>`count(*) filter (where ${c.createdAt} >= ${weekAgo})` }).from(c).where(where),
     db
-      .select({ id: c.id, company: schema.employers.companyName, monthIndex: c.monthIndex, monthStart: c.monthStart, hoursPaid: c.hoursPaid, hoursWorked: c.hoursWorked, amountMinor: c.amountMinor, currency: c.currency, createdAt: c.createdAt })
+      .select({ id: c.id, company: schema.employers.companyName, contact: schema.employers.name, email: schema.employers.companyEmail, cc: schema.employers.countryCode, phone: schema.employers.phoneNumber, monthIndex: c.monthIndex, monthStart: c.monthStart, hoursPaid: c.hoursPaid, hoursWorked: c.hoursWorked, amountMinor: c.amountMinor, currency: c.currency, createdAt: c.createdAt })
       .from(c)
       .leftJoin(schema.employers, eq(schema.employers.id, c.employerId))
       .where(where)
@@ -554,6 +580,8 @@ async function loadSurplus(now: Date, weekAgo: Date): Promise<Result> {
       href: financeHref("employers", { view: "surplus" }),
       props: [
         { label: "Company", value: company },
+        ...(r.contact ? [{ label: "Contact", value: r.contact }] : []),
+        ...contactProps(r.email, r.cc, r.phone),
         { label: "Month", value: `Month ${r.monthIndex}${r.monthStart ? ` (from ${r.monthStart})` : ""}` },
         { label: "Hours paid / approved", value: `${Number(r.hoursPaid)} / ${Number(r.hoursWorked)}` },
         { label: "Surplus", value: amount },

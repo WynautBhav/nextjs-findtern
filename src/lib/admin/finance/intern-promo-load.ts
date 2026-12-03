@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
+import { phoneText } from "@/lib/admin/contacts";
 import type { PromoCode } from "@/lib/db/schema";
 import { buildPromoRows, type InternPromoRow, type PromoUsage } from "./intern-promo";
 import type { PromoRedemption } from "./intern-promo-redemptions";
@@ -48,8 +49,12 @@ export async function loadPromoRedemptions(promoId: string): Promise<PromoRedemp
       firstName: schema.users.firstName,
       lastName: schema.users.lastName,
       email: schema.users.email,
+      cc: schema.users.countryCode,
+      phone: schema.users.phoneNumber,
       companyName: schema.employers.companyName,
       companyEmail: schema.employers.companyEmail,
+      companyCc: schema.employers.countryCode,
+      companyPhone: schema.employers.phoneNumber,
       college: schema.colleges.name,
       redeemedAt: u.createdAt,
       internStatus: schema.internPayments.status,
@@ -71,6 +76,7 @@ export async function loadPromoRedemptions(promoId: string): Promise<PromoRedemp
     id: r.id,
     who: r.companyName ?? ([r.firstName, r.lastName].filter(Boolean).join(" ") || null),
     email: r.companyName ? r.companyEmail : r.email,
+    phone: r.companyName ? phoneText(r.companyCc, r.companyPhone) : phoneText(r.cc, r.phone),
     college: r.college,
     redeemedAt: r.redeemedAt,
     paymentStatus: r.internStatus ?? r.employerStatus,

@@ -55,7 +55,7 @@ export function GuaranteeTab({ rows, notStarted, params, mayRefund, now }: { row
       className: "text-right",
       cell: (r) => {
         if (r.result.canRefund && mayRefund && r.target) {
-          return <GuaranteeRefundButton internId={r.internId} name={r.name} amountMinor={r.result.amountMinor} currency="INR" />;
+          return <GuaranteeRefundButton internId={r.internId} name={r.name} email={r.email} phone={r.phone} amountMinor={r.result.amountMinor} currency="INR" />;
         }
         if (r.result.canRefund && mayRefund) return <span className="text-xs text-text-subtle">Not paid through Razorpay</span>;
         if ((r.result.status === "due" || r.result.status === "overdue") && !r.result.canRefund) {

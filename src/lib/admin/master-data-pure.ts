@@ -156,7 +156,7 @@ export type EmployerRow = {
  * (driveWindow): active = live or upcoming, past = ended or turned off. */
 export type CollegeRow = {
   id: string; name: string; city: string | null; partner: boolean;
-  tpoName: string | null; tpoEmail: string | null; tpoCount: number;
+  tpoName: string | null; tpoEmail: string | null; tpoPhone: string | null; tpoCount: number;
   students: number; seatsBought: number; seatsUsed: number; activeDrives: number; pastDrives: number;
   notInterviewed: number; lastTpoAt: string | null;
   nudgesSent: number; lastNudgeAt: string | null; createdAt: string | null;
@@ -390,6 +390,7 @@ export const COLLEGE_COLUMNS: ColumnDef<CollegeRow>[] = [
   txt("partner", "Partner", "College", (r) => yes(r.partner)),
   txt("tpoName", "TPO name", "TPO", (r) => r.tpoName),
   txt("tpoEmail", "TPO email", "TPO", (r) => r.tpoEmail),
+  txt("tpoPhone", "TPO phone", "TPO", (r) => r.tpoPhone),
   num("tpoCount", "TPO logins", "TPO", (r) => r.tpoCount),
   num("students", "Students joined", "Placement", (r) => r.students),
   { key: "seats", label: "Seats used", group: "Placement", kind: "text", text: (r) => (r.seatsBought ? `${r.seatsUsed} of ${r.seatsBought}` : ""), sort: (r) => (r.seatsBought ? r.seatsUsed / r.seatsBought : null) },

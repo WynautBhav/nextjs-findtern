@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
 import { sendInline } from "@/components/admin/inline-control";
+import { PersonLine } from "@/components/admin/person-line";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DateInput } from "@/components/admin/date-input";
@@ -36,6 +37,7 @@ export function PayoutEditor({
   initialNote,
   status,
   summary,
+  person,
   onSaved,
 }: {
   payoutId: string;
@@ -45,6 +47,8 @@ export function PayoutEditor({
   status?: string;
   /** One line saying which payout this is, e.g. "₹2,000 completion bonus to Sana Kapoor". */
   summary?: string;
+  /** Who is being paid: shown with email and phone under the summary (admin only). */
+  person?: { name: string; email: string | null; phone: string | null };
   /** Called once after the ledger accepted the change, before the page refreshes (the dashboard peek uses it to clear the row). */
   onSaved?: () => void;
 }) {
@@ -106,6 +110,7 @@ export function PayoutEditor({
             <DialogTitle>Mark payout paid</DialogTitle>
             <DialogDescription>{summary ?? "Record the bank transfer you made."}</DialogDescription>
           </DialogHeader>
+          {person ? <PersonLine name={person.name} email={person.email} phone={person.phone} className="rounded-md border border-ink-200 px-3 py-2 text-sm" /> : null}
           <form
             onSubmit={(e) => {
               e.preventDefault();

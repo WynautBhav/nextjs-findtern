@@ -38,6 +38,8 @@ import type { ActivityEntry } from "@/lib/admin/record-activity.types";
 import { ADMIN_PILL_SECONDARY, ADMIN_SURFACE } from "@/components/admin/surface";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DialogExport } from "@/components/admin/dialog-export";
+import { offerExportRows } from "@/lib/admin/offer-rows";
 import { cn } from "@/lib/utils";
 import { StatCard } from "@/components/admin/stat-card";
 
@@ -865,11 +867,29 @@ function InterviewDialog({
   return (
     <Dialog open={interview !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-lg">
-        <DialogHeader>
+        <DialogHeader className="pr-10">
           <DialogTitle className="text-lg font-semibold text-ink-900">{company ?? "AI interview"}</DialogTitle>
           <DialogDescription className="text-sm text-ink-600">
             {interview ? <>Status: {humanizeStatus(interview.status)}</> : null}
           </DialogDescription>
+          {interview ? (
+            <DialogExport
+              name={`interview-${company ?? "ai"}`}
+              rows={[
+                { field: "Interview", value: company ?? "AI interview" },
+                { field: "Status", value: humanizeStatus(interview.status) },
+                { field: "Meeting link", value: meeting },
+                { field: "Report (PDF URL)", value: feedback },
+                { field: "Recording URL", value: recording },
+                ...(interview.notes ? [{ field: "Notes", value: interview.notes }] : []),
+              ]}
+              columns={[
+                { header: "Field", value: (r) => r.field },
+                { header: "Value", value: (r) => r.value },
+              ]}
+              className="mt-2 w-fit"
+            />
+          ) : null}
         </DialogHeader>
         {interview ? (
           <div className="space-y-4">
@@ -943,7 +963,7 @@ function ProposalDialog({
   return (
     <Dialog open={proposal !== null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        <DialogHeader>
+        <DialogHeader className="pr-10">
           <DialogTitle className="flex items-center gap-2 text-lg font-semibold text-ink-900">
             <FileText className="size-5 text-brand-700" aria-hidden />
             {offer?.roleTitle || project || "Offer"}
@@ -952,6 +972,26 @@ function ProposalDialog({
             {company ?? "Company"}
             {project && offer?.roleTitle ? ` · ${project}` : ""} · {offer?.fullTime ? "Full-time offer" : "Internship offer"}
           </DialogDescription>
+          {proposal ? (
+            <DialogExport
+              name={`offer-${company ?? "company"}`}
+              rows={[
+                { field: "Company", value: company ?? "Company" },
+                ...(project ? [{ field: "Project", value: project }] : []),
+                { field: "Status", value: humanizeStatus(statusShown) },
+                { field: "Flow", value: proposal.flowType === "direct" ? "Direct offer" : "Interview first" },
+                { field: "Sent", value: formatDate(proposal.createdAt) },
+                ...(proposal.hiredAt ? [{ field: "Hired", value: formatDate(proposal.hiredAt) }] : []),
+                ...(score ? [{ field: "Priced on score", value: score.toFixed(1) }] : []),
+                ...offerExportRows(proposal.offerDetails, proposal.currency),
+              ]}
+              columns={[
+                { header: "Field", value: (r) => r.field },
+                { header: "Value", value: (r) => r.value },
+              ]}
+              className="mt-2 w-fit"
+            />
+          ) : null}
         </DialogHeader>
         {proposal ? (
           <div className="space-y-4">

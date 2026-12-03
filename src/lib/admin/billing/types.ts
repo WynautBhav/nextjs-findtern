@@ -18,6 +18,8 @@ export type BillingRecord = {
   id: string;
   title: string;
   subtitle: string;
+  /** People and companies: their phone, "+91 98765 43210" (null when none). Added by the admin-only records route; absent on seat batches and payouts. */
+  phone?: string | null;
   /** The cohort, source or kind, as a short label. */
   tag: string;
   status: string;

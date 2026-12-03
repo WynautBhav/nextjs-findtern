@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { csrfFetch } from "@/lib/client-fetch";
 import { cn } from "@/lib/utils";
 
-import { csvText, pinnedOf, shownColumns, tableCsv } from "./table-csv";
+import { ALWAYS, csvText, pinnedOf, shownColumns, tableCsv } from "./table-csv";
 import { CountUp, FacePile, initials, tintOf } from "./visuals";
 
 /**
@@ -302,14 +302,15 @@ function DrawerBody({ spec: full, canNudge, onToast: pageToast }: { spec: Drawer
           className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand-700 px-4 text-sm font-medium text-white transition-colors hover:bg-brand-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-disabled:pointer-events-none aria-disabled:opacity-45 touch:h-11"
         >
           <Download className="size-4" aria-hidden />
-          CSV
+          Export
+          <span className="sr-only"> as CSV</span>
         </button>
         {colOpen ? (
           <fieldset className="w-full rounded-2xl bg-ink-50 p-3">
             <legend className="sr-only">Columns</legend>
             <p className="mb-2 text-xs text-text-subtle">Columns shown here and in the CSV</p>
             <div className="flex flex-wrap gap-1.5">
-              {columns.filter((c) => c !== pinned).map((c) => {
+              {columns.filter((c) => c !== pinned && !ALWAYS.has(c)).map((c) => {
                 const on = cols.has(c);
                 return (
                   <label key={c} className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", on ? "border-brand-700 bg-brand-700 text-white" : "border-ink-200 bg-background text-text-subtle hover:border-ink-300")}>

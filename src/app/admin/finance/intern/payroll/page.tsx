@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/admin/status-badge";
 import { internTabPath } from "@/lib/admin/finance/contract";
 import { INVOICE_STATUS_LABEL, payrollRows, payrollStrip, type PayrollRow } from "@/lib/admin/finance/intern-payroll";
 import { loadPayrollHires } from "@/lib/admin/finance/intern-payroll-load";
+import { loadContacts } from "@/lib/admin/contacts";
 import { allows } from "@/lib/admin/permissions";
 import { flattenParams, parsePageRequest, type RawSearchParams } from "@/lib/admin/params";
 import { getSession } from "@/lib/auth";
@@ -35,6 +36,7 @@ export default async function InternPayrollPage({ searchParams }: { searchParams
   const hires = await loadPayrollHires().catch((e) => (console.error("[finance/intern/payroll] load", e), null));
 
   const rows = hires ? payrollRows(hires, req.search) : [];
+  const contacts = await loadContacts({ users: rows.map((r) => r.internId) });
   const strip = hires ? payrollStrip(hires, new Date(), req.search) : null;
   const toInvoice = rows.filter((r) => r.draft).length;
   const subtitle = hires ? (hires.length === 0 ? "No full-time hire is on payroll yet." : `${hires.length} on payroll. ${toInvoice} ${toInvoice === 1 ? "has" : "have"} an approved month to invoice.`) : undefined;
@@ -68,8 +70,8 @@ export default async function InternPayrollPage({ searchParams }: { searchParams
             label: "Actions",
             cell: (r: PayrollRow) => (
               <div className="flex flex-wrap items-center gap-2">
-                {r.draft ? <PrepareInvoiceDialog proposalId={r.proposalId} company={r.company} intern={r.internName} period={{ start: r.draft.start, end: r.draft.end }} draft={r.draft.lines} today={today} /> : null}
-                <EnterPaymentButton variant="outline" label="Record salary paid" preset={{ candidate: { id: r.internId, name: r.internName, email: r.internEmail ?? "" }, kind: "payroll", proposalId: r.proposalId }} />
+                {r.draft ? <PrepareInvoiceDialog proposalId={r.proposalId} company={r.company} intern={r.internName} contact={{ email: r.internEmail, phone: contacts.get(r.internId)?.phone ?? null }} period={{ start: r.draft.start, end: r.draft.end }} draft={r.draft.lines} today={today} /> : null}
+                <EnterPaymentButton variant="outline" label="Record salary paid" preset={{ candidate: { id: r.internId, name: r.internName, email: r.internEmail ?? "", phone: contacts.get(r.internId)?.phone ?? null }, kind: "payroll", proposalId: r.proposalId }} />
               </div>
             ),
           } satisfies Column<PayrollRow>,

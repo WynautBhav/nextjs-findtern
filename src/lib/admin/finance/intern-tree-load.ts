@@ -14,6 +14,7 @@ import { orderRecordedFee } from "@/lib/billing-plan";
 import { isPayrollFullTime, offerScore, parseOffer } from "@/lib/offer";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
 import { employerSide } from "@/lib/admin/stipend-dues";
+import { phoneText } from "@/lib/admin/contacts";
 import { settledOrders } from "@/lib/refund-accounting";
 import type { TreeHire, TreeInput } from "./intern-tree.ts";
 
@@ -28,7 +29,7 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
   const db = getDb();
   const P = schema.employerPayments;
   const [users, onboarding, payments, memberships, feeSetting, hireRows, orders, links, stipends] = await Promise.all([
-    db.select({ id: schema.users.id, firstName: schema.users.firstName, lastName: schema.users.lastName, email: schema.users.email, createdAt: schema.users.createdAt }).from(schema.users).where(eq(schema.users.role, "intern")),
+    db.select({ id: schema.users.id, firstName: schema.users.firstName, lastName: schema.users.lastName, email: schema.users.email, countryCode: schema.users.countryCode, phoneNumber: schema.users.phoneNumber, createdAt: schema.users.createdAt }).from(schema.users).where(eq(schema.users.role, "intern")),
     db
       .select({ userId: schema.internOnboarding.userId, payment: sql<Record<string, unknown> | null>`${schema.internOnboarding.extraData}->'payment'`, score: sql<unknown>`${schema.internOnboarding.extraData}->'findternScore'` })
       .from(schema.internOnboarding)
@@ -73,6 +74,7 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
       id: u.id,
       name: `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || "Candidate",
       email: u.email,
+      phone: phoneText(u.countryCode, u.phoneNumber),
       signedUpAt: u.createdAt ? new Date(u.createdAt).toISOString() : null,
       cohort: classifyStudent({
         payments: (payOf.get(u.id) ?? []).map((p) => ({ status: p.status, gateway: p.gateway, amountMinor: p.amountMinor, currency: p.currency, raw: p.raw })),

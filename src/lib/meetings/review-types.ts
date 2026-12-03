@@ -68,6 +68,9 @@ export type ReviewParty = {
   type: ReviewPartyType;
   id: string;
   name: string;
+  /** Admin-only contact, shown under the name in the Freeze window. */
+  email: string | null;
+  phone: string | null;
   /** Confirmed violations on record (warnings + freezes): the value the strike service wants back as `expectedViolations`. */
   violations: number;
   frozen: boolean;

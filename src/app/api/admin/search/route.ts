@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
+import { phoneText } from "@/lib/admin/contacts";
 import { realEmployers } from "@/lib/admin/scope";
 import { allowedGroups, cleanQuery, likePattern, SEARCH_LIMIT, type SearchResponse } from "@/lib/admin/palette-search";
 
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
     await Promise.all([
       groups.has("candidates")
         ? db
-            .select({ id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email })
+            .select({ id: u.id, firstName: u.firstName, lastName: u.lastName, email: u.email, cc: u.countryCode, phone: u.phoneNumber })
             .from(u)
             .where(
               sql`${eq(u.role, "intern")} AND ${anyLike(
@@ -58,19 +59,19 @@ export async function GET(req: Request) {
               out.candidates = rows.map((r) => ({
                 id: r.id,
                 label: `${r.firstName ?? ""} ${r.lastName ?? ""}`.trim() || "Candidate",
-                sublabel: r.email ?? "",
+                sublabel: [r.email, phoneText(r.cc, r.phone)].filter(Boolean).join(" · "),
               }));
             })
         : null,
       groups.has("companies")
         ? db
-            .select({ id: e.id, companyName: e.companyName, companyEmail: e.companyEmail })
+            .select({ id: e.id, companyName: e.companyName, companyEmail: e.companyEmail, cc: e.countryCode, phone: e.phoneNumber })
             .from(e)
             .where(sql`${realEmployers()} AND ${anyLike([sql`${e.companyName}`, sql`${e.companyEmail}`, sql`${e.phoneNumber}`], pattern)}`)
             .orderBy(desc(e.createdAt))
             .limit(SEARCH_LIMIT)
             .then((rows) => {
-              out.companies = rows.map((r) => ({ id: r.id, label: r.companyName || "Company", sublabel: r.companyEmail ?? "" }));
+              out.companies = rows.map((r) => ({ id: r.id, label: r.companyName || "Company", sublabel: [r.companyEmail, phoneText(r.cc, r.phone)].filter(Boolean).join(" · ") }));
             })
         : null,
       groups.has("invoices") ? searchInvoices(pattern).then((rows) => (out.invoices = rows)) : null,

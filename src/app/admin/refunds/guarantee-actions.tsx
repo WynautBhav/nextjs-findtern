@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Download, Loader2 } from "lucide-react";
 
 import { FILTER_BUTTON, FilterField } from "@/components/admin/filter-controls";
+import { PersonLine } from "@/components/admin/person-line";
 import { useProgressRouter } from "@/components/layout/navigation-progress";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -28,7 +29,7 @@ export function GuaranteeCsvButton({ rows }: { rows: GuaranteeRefundRow[] }) {
  * Starts a guarantee refund: asks the server to create the refund row (it recomputes what is owed and refuses anything else),
  * then sends it through the same initiate step as every other refund. A second click or a second admin cannot send it twice.
  */
-export function GuaranteeRefundButton({ internId, name, amountMinor, currency }: { internId: string; name: string; amountMinor: number; currency: string }) {
+export function GuaranteeRefundButton({ internId, name, email, phone, amountMinor, currency }: { internId: string; name: string; email?: string | null; phone?: string | null; amountMinor: number; currency: string }) {
   const router = useProgressRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -75,9 +76,10 @@ export function GuaranteeRefundButton({ internId, name, amountMinor, currency }:
           <DialogHeader>
             <DialogTitle>Refund {money}?</DialogTitle>
             <DialogDescription>
-              The 6-month guarantee window for {name} has closed with no placement. {money} goes back to the original payment method. This cannot be undone.
+              The 6-month guarantee window for this student has closed with no placement. {money} goes back to the original payment method. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          <PersonLine name={name} email={email} phone={phone} className="rounded-md border border-ink-200 px-3 py-2 text-sm" />
           <p role="alert" className={error ? "text-sm font-medium text-danger" : "sr-only"}>{error}</p>
           <DialogFooter>
             <button type="button" disabled={busy} className={buttonClass({ variant: "outline" })} onClick={() => setOpen(false)}>Cancel</button>

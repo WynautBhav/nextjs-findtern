@@ -6,6 +6,7 @@ import { toCsv } from "./csv.ts";
 export type Redemption = {
   who: string | null;
   email: string | null;
+  phone?: string | null;
   kind: "employer" | "intern";
   orderId: string | null;
   currency: "INR" | "USD";
@@ -29,6 +30,7 @@ export function promoRedemptionsCsv(code: string, rows: Redemption[]): string {
     { header: "Redeemed at (IST)", value: (r) => formatIstStamp(r.redeemedAt) },
     { header: "Who", value: (r) => r.who ?? "" },
     { header: "Email", value: (r) => r.email ?? "" },
+    { header: "Phone", value: (r) => r.phone ?? "" },
     { header: "Type", value: (r) => (r.kind === "employer" ? "Company" : "Intern") },
     { header: "Order id", value: (r) => r.orderId ?? "" },
     { header: "Currency", value: (r) => r.currency },

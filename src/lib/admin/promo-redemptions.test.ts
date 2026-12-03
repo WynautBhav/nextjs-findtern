@@ -16,12 +16,12 @@ test("total discount sums INR paise and converts USD cents at 100 INR per dollar
 test("csv: header, IST time, major units with 2 decimals, quoting, and no spreadsheet formulas", () => {
   const csv = promoRedemptionsCsv("PCT20", [
     r(),
-    r({ who: '=HYPERLINK("http://x","y")', email: null, kind: "intern", currency: "USD", orderAmountMinor: 12_345, discountMinor: 2_469, orderId: "o,2" }),
+    r({ who: '=HYPERLINK("http://x","y")', email: null, phone: "+91 98765 43210", kind: "intern", currency: "USD", orderAmountMinor: 12_345, discountMinor: 2_469, orderId: "o,2" }),
   ]);
   const lines = csv.replace(/^\uFEFF/, "").trim().split("\r\n");
-  assert.equal(lines[0], "Code,Redeemed at (IST),Who,Email,Type,Order id,Currency,Order amount,Discount");
-  assert.equal(lines[1], "PCT20,2026-11-17 15:30:00,Acme Pvt Ltd,hr@acme.test,Company,order_1,INR,84480.00,21120.00");
-  assert.ok(lines[2].startsWith(`PCT20,2026-11-17 15:30:00,"'=HYPERLINK(""http://x"",""y"")",,Intern,"o,2",USD,123.45,24.69`));
+  assert.equal(lines[0], "Code,Redeemed at (IST),Who,Email,Phone,Type,Order id,Currency,Order amount,Discount");
+  assert.equal(lines[1], "PCT20,2026-11-17 15:30:00,Acme Pvt Ltd,hr@acme.test,,Company,order_1,INR,84480.00,21120.00");
+  assert.ok(lines[2].startsWith(`PCT20,2026-11-17 15:30:00,"'=HYPERLINK(""http://x"",""y"")",,+91 98765 43210,Intern,"o,2",USD,123.45,24.69`));
 });
 
 test("csv of nothing is just the header", () => {

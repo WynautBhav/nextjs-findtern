@@ -4,12 +4,14 @@ import Link from "next/link";
 import { useState } from "react";
 import { X } from "lucide-react";
 
+import { DialogExport } from "@/components/admin/dialog-export";
 import { InterviewNotesButton, MeetingLinkCell } from "@/components/admin/proposal-tracker-dialogs";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { buttonClass } from "@/components/ui/button";
 import { formatIst } from "@/lib/format";
 import { feedbackOrReason, sourceLabel, statusText, TRACK_LABEL, zoneNote, type MeetingRow } from "@/lib/admin/meeting-stage";
+import { contactLine, meetingWindowRows, WINDOW_COLUMNS } from "@/lib/admin/meeting-window-export";
 import { cn } from "@/lib/utils";
 
 import { Slots } from "./slots";
@@ -50,15 +52,22 @@ export function MeetingView({ row, canEditLink }: { row: MeetingRow; canEditLink
               <DialogTitle className="text-balance text-xl font-medium leading-snug tracking-[-0.01em] text-[#f2faf6]">
                 {row.candidate} with {row.company}
               </DialogTitle>
-              <DialogClose className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:size-11">
-                <X className="size-4" aria-hidden />
-                <span className="sr-only">Close</span>
-              </DialogClose>
+              <div className="flex shrink-0 items-center gap-2">
+                <DialogExport name={`meeting-${row.candidate}-${row.company}`} rows={meetingWindowRows(row)} columns={WINDOW_COLUMNS} className="rounded-full border-0 bg-white/10 text-[#f2faf6] hover:bg-white/20 hover:text-[#f2faf6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:h-11" />
+                <DialogClose className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:size-11">
+                  <X className="size-4" aria-hidden />
+                  <span className="sr-only">Close</span>
+                </DialogClose>
+              </div>
             </div>
             <DialogDescription className="mt-1.5 text-sm text-[#a9cbbd]">
               {isCall ? "Campus drive call" : `Interview${row.round ? `, round ${row.round}` : ""}`}
               {row.project ? ` · ${row.project}` : ""}
             </DialogDescription>
+            <dl className="mt-3 space-y-1 text-sm text-[#a9cbbd]">
+              <div><dt className="sr-only">Candidate</dt><dd><span className="font-medium text-[#f2faf6]">{row.candidate}</span> · <span className="break-all">{contactLine(row.candidateEmail, row.candidatePhone)}</span></dd></div>
+              <div><dt className="sr-only">Employer</dt><dd><span className="font-medium text-[#f2faf6]">{row.employerName || row.company}</span> · <span className="break-all">{contactLine(row.employerEmail, row.employerPhone)}</span></dd></div>
+            </dl>
             <div className="mt-4 flex flex-wrap gap-2">
               <StatusBadge {...STAGE_TONE[row.stage]} label={statusText(row)} className="bg-white text-[#0a3a2c]" />
               <span className="inline-flex h-6 items-center rounded-full bg-white/10 px-2.5 text-xs font-medium">{TRACK_LABEL[row.track]}</span>
@@ -103,7 +112,7 @@ export function MeetingView({ row, canEditLink }: { row: MeetingRow; canEditLink
               ) : null}
               {row.notes?.trim() ? (
                 <Field label="All notes">
-                  <InterviewNotesButton title={`${row.candidate} · ${row.company}`} notes={row.notes} />
+                  <InterviewNotesButton title={`${row.candidate} · ${row.company}`} notes={row.notes} person={{ name: row.candidate, email: row.candidateEmail ?? null, phone: row.candidatePhone ?? null }} />
                 </Field>
               ) : null}
             </Section>

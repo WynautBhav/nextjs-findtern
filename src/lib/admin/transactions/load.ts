@@ -18,7 +18,7 @@ import { STATUS_GROUPS, txBuyer, viewSources, type TxFilters, type TxRow, type T
  */
 
 /** The row shape, by position: every branch of the UNION lists these columns in this order. */
-const COLUMNS = sql.raw("source, id, tx_id, reference, at, amount_minor, currency, status, method, description, company, company_id, person, email, invoice_number, detail, raw, buyer_gstin, buyer_state, buyer_pin, buyer_country, fallback");
+const COLUMNS = sql.raw("source, id, tx_id, reference, at, amount_minor, currency, status, method, description, company, company_id, person, email, phone, invoice_number, detail, raw, buyer_gstin, buyer_state, buyer_pin, buyer_country, fallback");
 
 function branches(sources: readonly TxSource[]): SQL {
   const ep = schema.employerPayments;
@@ -34,7 +34,7 @@ function branches(sources: readonly TxSource[]): SQL {
   if (sources.includes("employer")) {
     parts.push(sql`SELECT 'employer'::text, ${ep.id}, ${ep.orderId}, coalesce(${ep.paymentId}, ${ep.orderId}),
       coalesce(${ep.paidAt}, ${ep.createdAt}), ${ep.amountMinor}, ${ep.currency}, ${ep.status}, ${ep.gateway},
-      'Employer payment'::text, ${e.companyName}, ${e.id}::text, NULL::text, ${e.companyEmail},
+      'Employer payment'::text, ${e.companyName}, ${e.id}::text, NULL::text, ${e.companyEmail}, nullif(trim(coalesce(${e.countryCode}, '') || ' ' || coalesce(${e.phoneNumber}, '')), ''),
       ${ep.invoiceNumber}, NULL::text, ${ep.raw},
       ${e.gstNumber}::text, ${e.state}::text, ${e.billingPincode}::text, ${e.country}::text, NULL::jsonb
       FROM ${ep} JOIN ${e} ON ${e.id} = ${ep.employerId}`);
@@ -42,7 +42,7 @@ function branches(sources: readonly TxSource[]): SQL {
   if (sources.includes("intern")) {
     parts.push(sql`SELECT 'intern'::text, ${ip.id}, ${ip.orderId}, coalesce(${ip.paymentId}, ${ip.orderId}),
       coalesce(${ip.paidAt}, ${ip.createdAt}), ${ip.amountMinor}, ${ip.currency}, ${ip.status}, ${ip.gateway},
-      'Intern payment'::text, NULL::text, NULL::text, ${internName(u.firstName, u.lastName)}, ${u.email},
+      'Intern payment'::text, NULL::text, NULL::text, ${internName(u.firstName, u.lastName)}, ${u.email}, nullif(trim(coalesce(${u.countryCode}, '') || ' ' || coalesce(${u.phoneNumber}, '')), ''),
       ${ip.invoiceNumber}, NULL::text, ${ip.raw},
       NULL::text, ${io.state}::text, ${io.pinCode}::text, NULL::text, ${io.extraData}->'payment'
       FROM ${ip} JOIN ${u} ON ${u.id} = ${ip.internId} LEFT JOIN ${io} ON ${io.userId} = ${ip.internId}`);
@@ -50,7 +50,7 @@ function branches(sources: readonly TxSource[]): SQL {
   if (sources.includes("college")) {
     parts.push(sql`SELECT 'college'::text, ${b.id}, ${b.id}, coalesce(${b.referenceId}, ''),
       coalesce(${b.paidAt}, ${b.createdAt}), ${b.amountMinor}, 'INR'::text, ${b.status}, ${b.method},
-      'College seats (' || ${b.seats} || ')', ${c.name}, ${c.id}::text, NULL::text, NULL::text,
+      'College seats (' || ${b.seats} || ')', ${c.name}, ${c.id}::text, NULL::text, NULL::text, NULL::text,
       ${b.invoiceNumber}, NULL::text, NULL::jsonb,
       ${c.gstin}::text, ${c.state}::text, NULL::text, NULL::text, NULL::jsonb
       FROM ${b} JOIN ${c} ON ${c.id} = ${b.collegeId}`);
@@ -59,7 +59,7 @@ function branches(sources: readonly TxSource[]): SQL {
     const employerId = sql`${po.raw}->>'employerId'`;
     parts.push(sql`SELECT 'payout'::text, ${po.id}, ${po.id}, coalesce(${po.referenceId}, ''),
       coalesce(${po.paidAt}, ${po.createdAt}), ${po.amountMinor}, ${po.currency}, ${po.status}, ${po.method},
-      'Intern payout'::text, (SELECT ${e.companyName} FROM ${e} WHERE ${e.id}::text = ${employerId}), ${employerId}, ${internName(u.firstName, u.lastName)}, ${u.email},
+      'Intern payout'::text, (SELECT ${e.companyName} FROM ${e} WHERE ${e.id}::text = ${employerId}), ${employerId}, ${internName(u.firstName, u.lastName)}, ${u.email}, nullif(trim(coalesce(${u.countryCode}, '') || ' ' || coalesce(${u.phoneNumber}, '')), ''),
       NULL::text, ${po.kind}, NULL::jsonb,
       NULL::text, NULL::text, NULL::text, NULL::text, NULL::jsonb
       FROM ${po} JOIN ${u} ON ${u.id} = ${po.internId}`);
@@ -121,6 +121,7 @@ type Raw = {
   company_id: string | null;
   person: string | null;
   email: string | null;
+  phone: string | null;
   invoice_number: string | null;
   detail: string | null;
   raw: Record<string, unknown> | null;
@@ -158,6 +159,7 @@ export async function loadTransactions(view: TxView, f: TxFilters, page: { limit
       companyId: r.company_id,
       person: r.person,
       email: r.email,
+      phone: r.phone,
       invoiceNumber: r.invoice_number,
       detail: r.detail,
       raw: r.raw,

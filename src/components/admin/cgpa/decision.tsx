@@ -6,6 +6,7 @@ import { CheckCircle2, Loader2, TriangleAlert } from "lucide-react";
 
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PersonLine } from "@/components/admin/person-line";
 import { NOTE_REQUIRED, decisionProblem } from "@/lib/cgpa-verification-flow";
 import { csrfFetch } from "@/lib/client-fetch";
 import { cn } from "@/lib/utils";
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
 const fieldClass =
   "mt-1.5 w-full rounded-apple-sm border border-ink-200 bg-surface px-3 text-base text-ink-900 outline-none placeholder:text-text-subtle focus:border-brand-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-sm";
 
-type Target = { internId: string; name: string; semester: number | null; claimedScore: string; scoreType: "cgpa" | "percentage" | "" };
+type Target = { internId: string; name: string; email: string; phone: string; semester: number | null; claimedScore: string; scoreType: "cgpa" | "percentage" | "" };
 
 async function send(internId: string, payload: Record<string, unknown>): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
@@ -97,6 +98,7 @@ export function CgpaDecision({ target }: { target: Target }) {
               {unit}
               {target.semester ? ` for semester ${target.semester}` : target.semester === 0 ? " (semester not applicable)" : ""}. {target.name.split(" ")[0]} and the companies waiting on this offer are told it is verified.
             </DialogDescription>
+          <PersonLine name={target.name} email={target.email} phone={target.phone} className="text-sm" />
           </DialogHeader>
           {error ? (
             <p role="alert" className="rounded-apple-sm bg-danger-soft px-3 py-2 text-sm text-danger">
@@ -131,6 +133,7 @@ export function CgpaDecision({ target }: { target: Target }) {
                 They entered {target.claimedScore}
                 {unit}. The corrected score replaces it on their profile, and each company with an unpaid accepted offer has to confirm it before paying.
               </DialogDescription>
+            <PersonLine name={target.name} email={target.email} phone={target.phone} className="text-sm" />
             </DialogHeader>
             <div>
               <label htmlFor={`${id}-score`} className="text-sm font-medium text-foreground">

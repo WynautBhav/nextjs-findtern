@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils";
 
 import { CallDialog } from "./call-dialog";
 import { FollowUpMarks } from "./follow-up-marks";
-import { RecordDrawer, type DrawerRecord } from "./record-drawer";
+import { RecordDrawer, contactOf, type DrawerRecord } from "./record-drawer";
 
 /**
  * Master data: one tab of records as a table the admin shapes (preset views, column picker, filters, sort, search) and
@@ -171,6 +171,7 @@ export function MasterDataView({
           target={target}
           id={calling.row.id}
           name={titleOf(tab, calling.row).title}
+          contact={contactOf(calling.row)}
           f={calling.row.followUp}
           call={calling.call}
           onClose={() => setCalling(null)}

@@ -197,7 +197,7 @@ export default async function DrivePage({ params, searchParams }: { params: Prom
           initialShow={sp.show}
           timeline={timeline}
           spread={spread.degrees.length ? <DriveSpread degrees={spread.degrees} years={spread.years} /> : null}
-          activity={<DriveActivityList rows={activity} className="px-5 py-2 sm:px-6" />}
+          activity={<DriveActivityList rows={activity} className="px-5 py-2 sm:px-6" exportable />}
           activityCount={activity.length}
         />
       </div>

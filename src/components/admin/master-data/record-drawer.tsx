@@ -6,9 +6,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { useConfirm } from "@/components/app/use-confirm";
+import { DialogExport } from "@/components/admin/dialog-export";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { csrfFetch } from "@/lib/client-fetch";
-import { historyText, type CallNo, type FollowUpTarget } from "@/lib/admin/follow-ups";
+import { historyText, shortDay, type CallNo, type FollowUpTarget } from "@/lib/admin/follow-ups";
 import { TAB_TARGET, nudgeOutcome, nudgeTotal, type AnyRow, type ColumnDef, type TabKey } from "@/lib/admin/master-data-pure";
 import { istStamp } from "@/lib/college/master-row";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,22 @@ type History = { status: string; note: string | null; at: string; calledAt: stri
 const FIELD = "w-full rounded-xl border border-ink-200 bg-background px-3 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring";
 const BTN = "inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 touch:h-11";
 const HIDE = new Set(["name", "company", "followUp", "followUpNote", "followUpAt", "nudges", "lastNudgedAt"]);
+
+/** One line of the window as the CSV holds it: the section it sits in, the field and its value as shown. */
+type ExportRow = { section: string; field: string; value: string };
+const EXPORT_COLUMNS = [
+  { header: "Section", value: (r: ExportRow) => r.section },
+  { header: "Field", value: (r: ExportRow) => r.field },
+  { header: "Value", value: (r: ExportRow) => r.value },
+];
+const groupsOf = (columns: ColumnDef<AnyRow>[]) => [...Map.groupBy(columns.filter((c) => !HIDE.has(c.key)), (c) => c.group)];
+
+/** Email and phone for the person the window names (mandatory in the admin views); a college shows its TPO's. */
+export function contactOf(row: AnyRow): string | null {
+  const pair = (email: string | null, phone: string | null) => `${email || "No email"} · ${phone || "No phone"}`;
+  if ("tpoEmail" in row) return row.tpoName || row.tpoEmail || row.tpoPhone ? `TPO ${[row.tpoName, pair(row.tpoEmail, row.tpoPhone)].filter(Boolean).join(" · ")}` : "No TPO contact";
+  return [("contact" in row ? row.contact : null), pair(row.email, row.phone)].filter(Boolean).join(" · ");
+}
 
 export type DrawerRecord = { row: AnyRow; title: string; sub: string; href: string | null };
 
@@ -103,10 +120,16 @@ function PersonBody({ target, record, columns, canWrite, canNudge }: { target: F
   }
 
   const nudges = "nudges" in row ? row.nudges : null;
+  const extra: ExportRow[] = [
+    { section: "Follow-up", field: "Call 1", value: fu.call1 ? `done ${shortDay(fu.call1.at)}` : "not yet" },
+    { section: "Follow-up", field: "Call 2", value: fu.call2 ? `done ${shortDay(fu.call2.at)}` : "not yet" },
+    ...(nudges ? [{ section: "Nudges", field: "Nudge number", value: String(nudgeTotal(nudges)) }, { section: "Nudges", field: "Last nudge", value: nudges.last ? istStamp(nudges.last) : "-" }] : []),
+    ...(history ?? []).map((h) => ({ section: "History", field: historyText(h), value: h.note ?? "" })),
+  ];
   return (
-    <Shell record={record} columns={columns} aside={<>
+    <Shell record={record} columns={columns} extra={extra} aside={<>
       {dialog}
-      <CallDialog target={target} id={row.id} name={record.title} f={fu} call={calling} onClose={() => setCalling(null)} onSaved={(text) => { setMsg({ text, bad: false }); setReload((n) => n + 1); router.refresh(); }} />
+      <CallDialog target={target} id={row.id} name={record.title} contact={contactOf(row)} f={fu} call={calling} onClose={() => setCalling(null)} onSaved={(text) => { setMsg({ text, bad: false }); setReload((n) => n + 1); router.refresh(); }} />
       {msg ? <p role={msg.bad ? "alert" : "status"} className={cn("rounded-xl px-3 py-2 text-sm", msg.bad ? "bg-[color:var(--color-danger)]/10 text-[color:var(--color-danger)]" : "bg-brand-50 text-brand-800")}>{msg.text}</p> : null}
 
       <section aria-labelledby="fu-head">
@@ -176,10 +199,9 @@ function PersonBody({ target, record, columns, canWrite, canNudge }: { target: F
 
 /** The fields in their column groups, each group one grid of label over value (three across on wider screens). */
 function Details({ row, columns }: { row: AnyRow; columns: ColumnDef<AnyRow>[] }) {
-  const groups = [...Map.groupBy(columns.filter((c) => !HIDE.has(c.key)), (c) => c.group)];
   return (
     <div className="space-y-7">
-      {groups.map(([group, cols]) => {
+      {groupsOf(columns).map(([group, cols]) => {
         const id = `facts-${group.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
         return (
           <section key={group} aria-labelledby={id}>
@@ -204,19 +226,30 @@ function Details({ row, columns }: { row: AnyRow; columns: ColumnDef<AnyRow>[] }
 }
 
 /** The head (name, sub line, link to the full record) and the scrolling body: the fields, and the side column when given. */
-function Shell({ record, columns, aside }: { record: DrawerRecord; columns: ColumnDef<AnyRow>[]; aside?: React.ReactNode }) {
+function Shell({ record, columns, aside, extra = [] }: { record: DrawerRecord; columns: ColumnDef<AnyRow>[]; aside?: React.ReactNode; extra?: ExportRow[] }) {
+  const contact = contactOf(record.row);
+  const college = "tpoEmail" in record.row;
+  const rows: ExportRow[] = [
+    { section: "Record", field: "Name", value: record.title },
+    ...groupsOf(columns).flatMap(([group, cols]) => cols.map((c) => ({ section: group, field: c.label, value: c.text(record.row) || "-" }))),
+    ...extra,
+  ];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="bg-[#0a3a2c] px-5 pb-5 pt-5 text-[#f2faf6] sm:px-6">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <DialogTitle className="text-balance text-xl font-medium leading-snug tracking-[-0.01em] text-[#f2faf6]">{record.title}</DialogTitle>
-            <DialogDescription className="mt-0.5 truncate text-sm text-[#a9cbbd]">{record.sub}</DialogDescription>
+            <DialogDescription className="mt-0.5 break-words text-sm text-[#a9cbbd]">{college ? record.sub : contact}</DialogDescription>
+            {college && contact ? <p className="break-words text-sm text-[#a9cbbd]">{contact}</p> : null}
           </div>
+          <div className="flex shrink-0 items-center gap-2">
+          <DialogExport name={record.title} rows={rows} columns={EXPORT_COLUMNS} className="rounded-full border-0 bg-white/10 text-[#f2faf6] hover:bg-white/20 hover:text-[#f2faf6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:h-11" />
           <DialogClose className="grid size-9 shrink-0 place-items-center rounded-full bg-white/10 text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:size-11">
             <X className="size-4" aria-hidden />
             <span className="sr-only">Close</span>
           </DialogClose>
+          </div>
         </div>
         {record.href ? (
           <Link href={record.href} className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-full bg-white/10 px-3.5 text-sm font-medium text-[#f2faf6] transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white touch:h-11">

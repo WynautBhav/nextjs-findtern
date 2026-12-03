@@ -4,7 +4,10 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { ArrowLeft, CalendarX2, Download } from "lucide-react";
 
-import { ProposalDetailBody } from "@/components/admin/proposal-pipeline-drawer";
+import { DETAIL_COLUMNS, ProposalDetailBody } from "@/components/admin/proposal-pipeline-drawer";
+import { DialogExport } from "@/components/admin/dialog-export";
+import { PersonLine } from "@/components/admin/person-line";
+import { proposalDetailRows } from "@/lib/admin/proposal-detail-rows";
 import { ADMIN_PILL_SECONDARY } from "@/components/admin/surface";
 import { toQueryString } from "@/lib/admin/params";
 import { StatusBadge, TONE_CLASS } from "@/components/admin/status-badge";
@@ -195,6 +198,7 @@ function OffersList({
       <header className="border-b border-[color:var(--admin-rule)] px-5 pb-4 pt-5 pr-14 sm:px-6">
         <DialogTitle className="text-lg font-semibold leading-snug text-foreground">{mode.kind === "project" ? `Offers on ${mode.projectName}` : `Proposals for ${mode.candidateName}`}</DialogTitle>
         <DialogDescription className="mt-1 text-sm text-text-subtle">{mode.kind === "project" ? mode.company : "Every proposal sent to them, any date or company"}</DialogDescription>
+        {mode.kind === "candidate" && rows.length ? <PersonLine name={mode.candidateName} email={rows[0].email} phone={rows[0].phone} className="mt-1 text-sm" /> : null}
         {state.kind === "ready" && rows.length ? (
           <div role="group" aria-label="Filter by outcome" className="mt-3 flex flex-wrap gap-1.5">
             {chips.map((c) => (
@@ -277,7 +281,7 @@ function OfferRow({ row: r, onView, canPdf, candidate }: { row: ProjectOfferRow;
               {r.candidate}
             </Link>
             <p className="truncate text-[0.8125rem] text-text-subtle" title={r.email ?? ""}>{r.email ?? "No email"}</p>
-            {r.phone ? <p className="nums text-[0.8125rem] text-text-subtle">{r.phone}</p> : null}
+            <p className="nums text-[0.8125rem] text-text-subtle">{r.phone ?? "No phone"}</p>
           </>
         )}
       </div>
@@ -333,6 +337,7 @@ function ProposalView({ row: r, onBack, canPdf, mode }: { row: ProjectOfferRow; 
         <DialogDescription className="mt-1 text-sm text-text-subtle">
           {p.project} · {r.kind}
         </DialogDescription>
+        <PersonLine name={p.candidate} email={p.email} phone={p.phone} className="mt-1 text-sm" />
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
           <StatusBadge tone={p.outcome.tone} label={p.outcome.label} icon={p.outcome.expired ? <CalendarX2 /> : undefined} />
           {p.expiryLabel ? <span className="text-sm text-text-subtle">{p.expiryLabel}</span> : null}
@@ -345,9 +350,12 @@ function ProposalView({ row: r, onBack, canPdf, mode }: { row: ProjectOfferRow; 
         <div className="flex flex-wrap items-center gap-x-4">
           <PdfLinks row={r} canPdf={canPdf} />
         </div>
-        <Link href={`/admin/proposal-tracker/${encodeURIComponent(r.id)}`} className={buttonClass({ size: "sm" })}>
-          Open full page
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <DialogExport name={`proposal-${p.candidate}-${p.company}`} rows={proposalDetailRows(p)} columns={DETAIL_COLUMNS} />
+          <Link href={`/admin/proposal-tracker/${encodeURIComponent(r.id)}`} className={buttonClass({ size: "sm" })}>
+            Open full page
+          </Link>
+        </div>
       </footer>
     </>
   );

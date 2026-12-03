@@ -206,6 +206,9 @@ export function MeetingReviewActions({
                                 <span className="block break-words font-medium text-foreground">
                                   {p.name} <span className="font-normal text-text-subtle">({p.type === "employer" ? "employer" : "intern"})</span>
                                 </span>
+                                <span className="block break-all text-xs text-text-subtle">
+                                  {p.email || "No email"} · <span className="whitespace-nowrap">{p.phone || "No phone"}</span>
+                                </span>
                                 <span className="block text-text-subtle">
                                   {blocked ? "Already frozen" : "Not frozen"}
                                 </span>

@@ -14,3 +14,6 @@ export type DataKind = "text" | "number" | "money" | "date" | "badge" | "view" |
 export type DataColumn = { key: string; header: string; kind?: DataKind; defaultHidden?: boolean; fixed?: boolean };
 export type DataRow = { id: string } & Record<string, DataCell>;
 export type DataSet = { title: string; description?: string; columns: DataColumn[]; rows: DataRow[]; note?: string; initialSort?: SortKey[] };
+
+/** The coffee names the Intern billing lists use for the three score bands (one place, so the screen and its CSV agree). */
+export const BAND_NAME = { standard: "Espresso", skilled: "Cappuccino", assured: "Latte" } as const;

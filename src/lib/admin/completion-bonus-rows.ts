@@ -13,6 +13,7 @@ export type BonusRow = {
   internId: string;
   internName: string;
   internEmail: string | null;
+  internPhone?: string | null;
   employerId: string | null;
   companyName: string | null;
   projectName: string | null;

@@ -5,6 +5,7 @@ import { useProgressRouter } from "@/components/layout/navigation-progress";
 import { Loader2 } from "lucide-react";
 
 import { AdminEmpty } from "@/components/admin/panel";
+import { PersonLine } from "@/components/admin/person-line";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { buttonClass } from "@/components/ui/button";
 import { FILTER_BUTTON, FILTER_SELECT, FilterBar, FilterField } from "@/components/admin/filter-controls";
@@ -134,9 +135,10 @@ export function RefundsTable(props: { rows: RefundListRow[]; total: number; page
             <DialogTitle>Refund {target ? formatMoney(target.amountMinor, "INR") : ""}?</DialogTitle>
             <DialogDescription>
               {target?.status === "review" ? "This student has already used their interview. Check that a refund is still right. " : ""}
-              You are refunding {target?.studentName} {target ? formatMoney(target.amountMinor, "INR") : ""} to the original payment method. This cannot be undone.
+              You are refunding {target ? formatMoney(target.amountMinor, "INR") : ""} to the original payment method. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
+          {target ? <PersonLine name={target.studentName} email={target.studentEmail} phone={target.studentPhone} className="rounded-md border border-ink-200 px-3 py-2 text-sm" /> : null}
           <DialogFooter>
             <button type="button" disabled={busy !== null} className={buttonClass({ variant: "outline" })} onClick={() => setTarget(null)}>Cancel</button>
             <button type="button" disabled={busy !== null} className={buttonClass({ variant: "primary" })} onClick={() => target && initiate(target)}>

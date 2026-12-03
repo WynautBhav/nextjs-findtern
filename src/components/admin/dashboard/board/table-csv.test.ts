@@ -10,17 +10,18 @@ const row = (name: string, o: Record<string, string | number | null> = {}) => ({
 
 test("the CSV has the pinned name and exactly the columns on screen, in screen order", () => {
   const on = new Set(["Email", "Last seen", "Name"]); // the chip order does not matter, the table's does
-  assert.deepEqual(shownColumns(COLS, on), ["Last seen", "Email"]);
+  assert.deepEqual(shownColumns(COLS, on), ["Last seen", "Email", "Phone"]); // Phone is always on beside the name
   const t = tableCsv(COLS, on, [row("Asha"), row("Ravi")]);
-  assert.deepEqual(t[0], ["Name", "Last seen", "Email"]);
-  assert.deepEqual(t[1], ["Asha", "1 day ago", "asha@x.in"]);
+  assert.deepEqual(t[0], ["Name", "Last seen", "Email", "Phone"]);
+  assert.deepEqual(t[1], ["Asha", "1 day ago", "asha@x.in", "+91 98765 43210"]);
   assert.equal(t.length, 3);
 });
 
-test("the name stays even if its chip is off; a hidden column never reaches the file", () => {
+test("the name stays even if its chip is off, and email and phone always go with it; any other hidden column never reaches the file", () => {
   const t = tableCsv(COLS, new Set(["College"]), [row("Asha")]);
-  assert.deepEqual(t[0], ["Name", "College"]);
-  assert.ok(!t.flat().includes("asha@x.in"));
+  assert.deepEqual(t[0], ["Name", "Email", "Phone", "College"]);
+  assert.ok(t.flat().includes("asha@x.in"));
+  assert.ok(!t.flat().includes("Hired"));
 });
 
 test("only the rows given are exported (the search, tab or selection decides them)", () => {

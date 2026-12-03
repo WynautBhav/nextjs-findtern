@@ -126,6 +126,8 @@ export type TxRow = {
   /** The intern (intern fees and payouts). */
   person: string | null;
   email: string | null;
+  /** The person's or company's phone, "+91 98765 43210"; null when none. */
+  phone?: string | null;
   invoiceNumber: string | null;
   /** Payout kind (stipend or completion bonus). */
   detail: string | null;

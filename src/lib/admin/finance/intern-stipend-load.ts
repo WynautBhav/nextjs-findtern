@@ -8,6 +8,8 @@ import { heatDues, loadPlacementDues } from "@/lib/admin/payout-list";
 import { proposalOf } from "@/lib/admin/stipend-dues";
 import type { Heat } from "@/lib/admin/heat";
 import { isoDay } from "@/lib/timesheet-days";
+import { phoneText } from "@/lib/admin/contacts";
+import { sheetViews, type SheetView } from "./stipend-sheets";
 import { breakdownOf, hoursIn, liabilityOf, monthWindow, purposeOf, stipendCalc, type Liability, type SheetDay, type StipendCalc } from "./intern-stipend";
 
 /**
@@ -23,6 +25,7 @@ export type StipendRow = {
   internId: string;
   internName: string;
   email: string | null;
+  phone: string | null;
   companyName: string;
   projectName: string;
   band: BandId | null;
@@ -43,6 +46,8 @@ export type StipendRow = {
   /** The next month's payable from its approved timesheet; `approvedDays` 0 when no sheet is approved yet. */
   estimate: (StipendCalc & { approvedDays: number; paidLeaveDays: number; window: { start: string; end: string } | null }) | null;
   lastPaid: { amountMinor: number; paidAt: string | null } | null;
+  /** Every timesheet of the internship, oldest period first, for the second window beside Log a payment. */
+  sheets: SheetView[];
 };
 
 export async function loadStipendRows(now: Date = new Date()): Promise<StipendRow[]> {
@@ -58,15 +63,16 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
       .from(schema.internPayouts)
       .where(and(inArray(schema.internPayouts.internId, internIds), eq(schema.internPayouts.kind, "stipend"))),
     db
-      .select({ proposalId: schema.timesheets.proposalId, entries: schema.timesheets.entries, periodStart: schema.timesheets.periodStart, periodEnd: schema.timesheets.periodEnd })
+      .select({ id: schema.timesheets.id, proposalId: schema.timesheets.proposalId, status: schema.timesheets.status, entries: schema.timesheets.entries, periodStart: schema.timesheets.periodStart, periodEnd: schema.timesheets.periodEnd })
       .from(schema.timesheets)
-      .where(and(inArray(schema.timesheets.proposalId, proposalIds), eq(schema.timesheets.status, "approved"))),
+      .where(inArray(schema.timesheets.proposalId, proposalIds)),
     db.select({ id: schema.proposals.id, offerDetails: schema.proposals.offerDetails, currency: schema.proposals.currency }).from(schema.proposals).where(inArray(schema.proposals.id, proposalIds)),
-    db.select({ id: schema.users.id, email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, internIds)),
+    db.select({ id: schema.users.id, email: schema.users.email, cc: schema.users.countryCode, phone: schema.users.phoneNumber }).from(schema.users).where(inArray(schema.users.id, internIds)),
     db.select({ userId: schema.internOnboarding.userId, extraData: schema.internOnboarding.extraData }).from(schema.internOnboarding).where(inArray(schema.internOnboarding.userId, internIds)),
   ]);
 
   const emailOf = new Map(users.map((u) => [u.id, u.email]));
+  const phoneOf = new Map(users.map((u) => [u.id, phoneText(u.cc, u.phone)]));
   const scoreOf = new Map<string, number>();
   for (const o of onboarding) {
     const s = Number(((o.extraData ?? {}) as Record<string, unknown>).findternScore);
@@ -86,7 +92,11 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
     if (!have || (at ?? "") > (have.paidAt ?? "")) lastOf.set(id, { amountMinor: p.amountMinor, paidAt: at });
   }
   const daysOf = new Map<string, SheetDay[]>();
+  const sheetsOf = new Map<string, typeof sheets>();
   for (const s of sheets) {
+    sheetsOf.set(s.proposalId, [...(sheetsOf.get(s.proposalId) ?? []), s]);
+    // Only an approved sheet counts toward the payable month; the others are shown beside it but not paid on.
+    if (s.status !== "approved") continue;
     const list = daysOf.get(s.proposalId) ?? [];
     for (const d of dayDetails(s.entries, s.periodStart, s.periodEnd)) list.push({ date: d.date, status: d.status, hours: d.hours });
     daysOf.set(s.proposalId, list);
@@ -106,6 +116,7 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
       internId: d.internId,
       internName: d.internName,
       email: emailOf.get(d.internId) ?? null,
+      phone: phoneOf.get(d.internId) ?? null,
       companyName: d.companyName,
       projectName: d.projectName,
       band: score !== null ? bandIdForScore(score) : null,
@@ -123,6 +134,8 @@ export async function loadStipendRows(now: Date = new Date()): Promise<StipendRo
       pendingPayoutId: d.pendingPayoutId,
       estimate,
       lastPaid: lastOf.get(d.proposalId) ?? null,
+      // Only rows with a month still to pay open Log a payment, so only they carry their sheets to the browser.
+      sheets: nextMonth ? sheetViews(sheetsOf.get(d.proposalId) ?? []) : [],
     };
   });
 }

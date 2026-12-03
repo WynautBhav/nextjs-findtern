@@ -12,6 +12,7 @@ export type BonusTableRow = {
   proposalId: string;
   internName: string;
   internEmail: string | null;
+  internPhone?: string | null;
   companyName: string | null;
   projectName: string | null;
   band: "standard" | "skilled" | "assured" | null;
@@ -45,7 +46,7 @@ export function BonusTable({ rows, canWrite }: { rows: BonusTableRow[]; canWrite
     { key: "paid", header: "Paid on", sortValue: (r) => r.paidAt, cell: (r) => (r.paidAt ? <span className="nums whitespace-nowrap">{formatDate(r.paidAt)}</span> : NONE) },
     { key: "ref", header: "Reference", defaultHidden: true, sortValue: (r) => r.referenceId, cell: (r) => (r.referenceId ? <span className="font-mono text-[0.8125rem]">{r.referenceId}</span> : NONE) },
     ...(canWrite
-      ? [{ key: "action", header: "Action", fixed: true, cell: (r: BonusTableRow) => (r.payoutId && r.status === "pending" ? <PayoutEditor payoutId={r.payoutId} initialReference={null} status="pending" summary={`${inr(r.amountMinor ?? 0)} completion bonus to ${r.internName}`} onSaved={() => router.refresh()} /> : null) } satisfies SmartColumn<BonusTableRow>]
+      ? [{ key: "action", header: "Action", fixed: true, cell: (r: BonusTableRow) => (r.payoutId && r.status === "pending" ? <PayoutEditor payoutId={r.payoutId} initialReference={null} status="pending" summary={`${inr(r.amountMinor ?? 0)} completion bonus`} person={{ name: r.internName, email: r.internEmail, phone: r.internPhone ?? null }} onSaved={() => router.refresh()} /> : null) } satisfies SmartColumn<BonusTableRow>]
       : []),
   ];
   return (

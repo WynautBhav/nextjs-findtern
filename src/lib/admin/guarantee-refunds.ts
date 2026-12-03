@@ -9,6 +9,7 @@ export type GuaranteeRefundRow = {
   internId: string;
   name: string;
   email: string;
+  phone?: string | null;
   /** Money received for the activation fee, in ₹. */
   paid: { amountMinor: number };
   /** The paid Razorpay payment a refund goes back through; null when there is none (marked paid, a test or manual payment). */

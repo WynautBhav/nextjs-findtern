@@ -9,8 +9,9 @@ import type { ManualStipend } from "@/lib/admin/billing/types";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatMoney } from "@/lib/format";
 import { DateInput } from "@/components/admin/date-input";
+import { PersonLine } from "@/components/admin/person-line";
 
-type Candidate = { id: string; name: string; email: string };
+type Candidate = { id: string; name: string; email: string; phone?: string | null };
 type Kind = "stipend" | "completion_bonus" | "payroll";
 const KIND_LABEL: Record<Kind, string> = { stipend: "Stipend", completion_bonus: "Completion bonus", payroll: "Payroll salary" };
 /** Opens the form for one candidate and kind (and offer) with those fields locked: "Record salary paid" on a payroll row. */
@@ -157,10 +158,7 @@ export function StipendDialog({
             <Field id={`${uid}-who`} label="Candidate" hint="Search by name, email or candidate ID.">
               {candidate ? (
                 <div className="flex items-center justify-between gap-3 rounded-md border border-ink-300 px-3 py-2">
-                  <span className="min-w-0 text-sm">
-                    <span className="block truncate font-medium">{candidate.name}</span>
-                    <span className="block truncate text-xs text-text-subtle">{candidate.email}</span>
-                  </span>
+                  <PersonLine name={candidate.name} email={candidate.email} phone={candidate.phone} className="text-sm" />
                   {preset ? null : (
                     <button type="button" onClick={() => setCandidate(null)} className={buttonClass({ variant: "outline", size: "sm" })}>
                       Change
@@ -175,8 +173,8 @@ export function StipendDialog({
                       {shown.map((c) => (
                         <li key={c.id}>
                           <button type="button" onClick={() => setCandidate(c)} className="block w-full px-3 py-2 text-left hover:bg-[color:var(--admin-panel-2)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring touch:min-h-11">
-                            <span className="block text-sm font-medium">{c.name}</span>
-                            <span className="block break-all text-xs text-text-subtle">{c.email} · {c.id}</span>
+                            <PersonLine name={c.name} email={c.email} phone={c.phone} className="text-sm" />
+                            <span className="block break-all text-xs text-text-subtle">{c.id}</span>
                           </button>
                         </li>
                       ))}

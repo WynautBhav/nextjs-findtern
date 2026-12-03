@@ -49,6 +49,8 @@ export type PayrollPlacementDto = {
   employerId: string;
   company: string;
   intern: string;
+  internEmail?: string | null;
+  internPhone?: string | null;
   role: string;
   /** YYYY-MM-DD, or null when the offer has no real joining day. */
   joining: string | null;

@@ -108,7 +108,7 @@ export async function refundPaymentCurrency(refundId: string): Promise<string | 
 
 export interface RefundListRow {
   id: string; status: string; amountMinor: number; reason: string | null; createdAt: string | null;
-  paidAt: string | null; studentName: string; studentEmail: string | null; gatewayRefundId: string | null;
+  paidAt: string | null; studentName: string; studentEmail: string | null; studentPhone: string | null; gatewayRefundId: string | null;
   /** Number of the issued credit note documenting this refund (credit_notes.refund_id); null when none, which is what "Credit note needed" means. */
   creditNote: string | null;
 }
@@ -125,7 +125,7 @@ export async function listRefunds(f: { status?: string; reason?: string; limit: 
   const res = await pool.query(
     `SELECT r.id, r.status, r.amount_minor, p.currency, r.reason, r.created_at, r.gateway_refund_id, p.paid_at,
             (SELECT cn.number FROM credit_notes cn WHERE cn.refund_id = r.id AND cn.status = 'issued' LIMIT 1) AS credit_note,
-            trim(coalesce(u.first_name,'')||' '||coalesce(u.last_name,'')) AS name, u.email
+            trim(coalesce(u.first_name,'')||' '||coalesce(u.last_name,'')) AS name, u.email, u.country_code, u.phone_number
        FROM payment_refunds r JOIN intern_payments p ON p.id=r.intern_payment_id LEFT JOIN users u ON u.id=p.intern_id
        ${w} ORDER BY r.created_at DESC LIMIT $${args.length - 1} OFFSET $${args.length}`,
     args,
@@ -136,7 +136,7 @@ export async function listRefunds(f: { status?: string; reason?: string; limit: 
       id: r.id, status: r.status, amountMinor: candidateInrMinor(r.amount_minor, r.currency), reason: r.reason, // ₹ only; initiate converts back for the gateway
       createdAt: r.created_at ? new Date(r.created_at).toISOString() : null,
       paidAt: r.paid_at ? new Date(r.paid_at).toISOString() : null,
-      studentName: r.name || "Unknown student", studentEmail: r.email ?? null, gatewayRefundId: r.gateway_refund_id, creditNote: r.credit_note ?? null,
+      studentName: r.name || "Unknown student", studentEmail: r.email ?? null, studentPhone: r.phone_number ? `${r.country_code ?? ""} ${r.phone_number}`.trim() : null, gatewayRefundId: r.gateway_refund_id, creditNote: r.credit_note ?? null,
     })),
   };
 }

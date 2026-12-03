@@ -20,6 +20,10 @@ const NEEDS_QUOTING = /[",\r\n]/;
 const FORMULA_START = /^[=+\-@\t\r]/;
 // A plain negative number ("-7000.00", a net below zero) cannot run anything; prefixing it would turn it into text.
 const PLAIN_NEGATIVE = /^-\d+(\.\d+)?$/;
+// A phone number ("+91 98765 43210") is digits, spaces, brackets and dashes only: nothing to execute, and the apostrophe would print in the cell.
+const PLAIN_PHONE = /^\+[\d\s()-]+$/;
+// A signed amount as the screen prints it ("+₹80,000", "-$12.50") and the lone dash that stands for "nothing" are just as inert.
+const PLAIN_AMOUNT = /^([+-][₹$]?\d[\d,]*(\.\d+)?|[+-])$/;
 
 /** Escapes one cell value for CSV. */
 export function csvCell(value: unknown): string {
@@ -33,7 +37,7 @@ export function csvCell(value: unknown): string {
         : JSON.stringify(value);
 
   if (text === "") return "";
-  if (FORMULA_START.test(text) && !PLAIN_NEGATIVE.test(text)) text = `'${text}`;
+  if (FORMULA_START.test(text) && !PLAIN_NEGATIVE.test(text) && !PLAIN_PHONE.test(text) && !PLAIN_AMOUNT.test(text)) text = `'${text}`;
   if (NEEDS_QUOTING.test(text)) text = `"${text.replace(/"/g, '""')}"`;
 
   return text;

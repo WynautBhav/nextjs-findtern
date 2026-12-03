@@ -2,10 +2,12 @@
 
 import { useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2 } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 
 import { buttonClass } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PersonLine } from "@/components/admin/person-line";
+import { StipendSheetsWindow } from "@/components/admin/finance/stipend-sheets-window";
 import { DateInput } from "@/components/admin/date-input";
 import { HeatMark } from "@/components/admin/heat/heat-mark";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
@@ -109,12 +111,19 @@ function LogPaymentDialog({ r, onClose, onSaved }: { r: StipendRow; onClose: () 
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
-      <DialogContent className="p-5 sm:max-w-lg">
+      {/* Two windows in one dialog (one focus trap, one Escape): payment first, the student's timesheets beside it from 1280px and under it on a phone. */}
+      <DialogContent showCloseButton={false} className="items-start gap-4 border-0 bg-transparent p-2 shadow-none sm:max-w-[min(72rem,calc(100vw-2rem))] xl:flex">
+        <div className="relative grid w-full min-w-0 gap-4 rounded-lg border bg-background p-5 shadow-lg xl:w-[32rem] xl:shrink-0">
         <DialogHeader className="pr-10">
           <DialogTitle className="text-base">Log a payment · {r.purpose}</DialogTitle>
-          <DialogDescription>
-            {r.internName} · {r.companyName}
-            {e.window ? ` · ${formatDate(e.window.start)} to ${formatDate(e.window.end)}` : ""}
+          <DialogDescription asChild>
+            <div>
+              <PersonLine name={r.internName} email={r.email} phone={r.phone} className="text-sm text-foreground" />
+              <span className="mt-1 block">
+                {r.companyName}
+                {e.window ? ` · ${formatDate(e.window.start)} to ${formatDate(e.window.end)}` : ""}
+              </span>
+            </div>
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={save} className="space-y-4">
@@ -165,6 +174,12 @@ function LogPaymentDialog({ r, onClose, onSaved }: { r: StipendRow; onClose: () 
             </button>
           </div>
         </form>
+        <DialogClose className="absolute top-2.5 right-2.5 grid size-9 place-items-center rounded-md text-ink-600 transition-colors hover:bg-ink-100 hover:text-ink-900 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden touch:size-11">
+          <X aria-hidden className="size-4" />
+          <span className="sr-only">Close</span>
+        </DialogClose>
+        </div>
+        <StipendSheetsWindow person={{ name: r.internName, email: r.email, phone: r.phone }} sheets={r.sheets} />
       </DialogContent>
     </Dialog>
   );

@@ -24,6 +24,7 @@ export default async function InternBonusPage() {
         proposalId: r.proposalId,
         internName: r.internName,
         internEmail: r.internEmail,
+        internPhone: r.internPhone ?? null,
         companyName: r.companyName,
         projectName: r.projectName,
         band: r.bandId,

@@ -22,12 +22,15 @@ const TRACK = { internship: "Internship", fulltime: "Full time", payroll: "Full 
 const STUDENT_COLS: DataColumn[] = [
   { key: "name", header: "Student", fixed: true },
   { key: "email", header: "Email" },
+  { key: "phone", header: "Phone" },
   { key: "group", header: "Fee group", kind: "badge" },
   { key: "signedUp", header: "Signed up", kind: "date" },
   { key: "hires", header: "Hires", kind: "number" },
 ];
 const HIRE_COLS: DataColumn[] = [
   { key: "name", header: "Candidate", fixed: true },
+  { key: "email", header: "Email" },
+  { key: "phone", header: "Phone" },
   { key: "track", header: "Hired on", kind: "badge" },
   { key: "band", header: "Findtern Score band", kind: "band" },
   { key: "company", header: "Company" },
@@ -55,12 +58,14 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
     [...ids].map((id) => {
       const s = person.get(id);
       const g = groupOfStudent.get(id) ?? "unpaid";
-      return { id, name: s?.name ?? "Candidate", email: s?.email ?? null, group: { label: FEE_GROUP_LABEL[g], tone: GROUP_TONE[g] }, signedUp: s?.signedUpAt ?? null, hires: hiresOf.get(id) ?? 0 };
+      return { id, name: s?.name ?? "Candidate", email: s?.email ?? null, phone: s?.phone ?? null, group: { label: FEE_GROUP_LABEL[g], tone: GROUP_TONE[g] }, signedUp: s?.signedUpAt ?? null, hires: hiresOf.get(id) ?? 0 };
     });
+  const contact = (h: TreeHire) => ({ email: person.get(h.internId)?.email ?? null, phone: person.get(h.internId)?.phone ?? null });
   const hireRows = (list: readonly TreeHire[]): DataRow[] =>
     list.map((h) => ({
       id: h.proposalId,
       name: person.get(h.internId)?.name ?? "Candidate",
+      ...contact(h),
       track: { label: TRACK[h.track], tone: h.track === "internship" ? "success" : "info" },
       band: band(h),
       company: h.company ?? null,
@@ -111,6 +116,8 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
         description: "What each internship hire brought in: the hiring fee and the internship months the company has paid.",
         columns: [
           { key: "name", header: "Candidate", fixed: true },
+          { key: "email", header: "Email" },
+          { key: "phone", header: "Phone" },
           { key: "band", header: "Findtern Score band", kind: "band" },
           { key: "company", header: "Company" },
           { key: "hiredAt", header: "Hired on", kind: "date", defaultHidden: true },
@@ -121,7 +128,7 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
         rows: intern.map((h) => {
           const fee = inrOf(h.fee);
           const stipend = inrOf(h.stipendReceived);
-          return { id: h.proposalId, name: person.get(h.internId)?.name ?? "Candidate", band: band(h), company: h.company ?? null, hiredAt: h.hiredAt ?? null, fee, stipend, total: fee === null && stipend === null ? null : (fee ?? 0) + (stipend ?? 0) };
+          return { id: h.proposalId, name: person.get(h.internId)?.name ?? "Candidate", ...contact(h), band: band(h), company: h.company ?? null, hiredAt: h.hiredAt ?? null, fee, stipend, total: fee === null && stipend === null ? null : (fee ?? 0) + (stipend ?? 0) };
         }),
         initialSort: [{ key: "total", dir: "desc" }],
         note: "A dash is a fee not on file (older orders) or no internship month paid yet. Dollar amounts are shown in rupees.",
@@ -133,6 +140,8 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
         description: "Each full-time placement and the rate it was charged: 8.33% of annual CTC on the standard channel, 1% from a college virtual drive.",
         columns: [
           { key: "name", header: "Candidate", fixed: true },
+          { key: "email", header: "Email" },
+          { key: "phone", header: "Phone" },
           { key: "band", header: "Findtern Score band", kind: "band" },
           { key: "company", header: "Company" },
           { key: "channel", header: "Channel", kind: "badge" },
@@ -143,6 +152,7 @@ export function treeBreakdown(input: TreeInput, scope: TreeScope, node: TreeNode
         rows: consult.map((h) => ({
           id: h.proposalId,
           name: person.get(h.internId)?.name ?? "Candidate",
+          ...contact(h),
           band: band(h),
           company: h.company ?? null,
           channel: h.channel === "campus" ? { label: "College virtual drive", tone: "info" } : { label: "Standard", tone: "neutral" },
