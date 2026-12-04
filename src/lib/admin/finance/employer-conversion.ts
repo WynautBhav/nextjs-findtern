@@ -135,3 +135,12 @@ export function conversionSummary(rows: readonly ConversionRow[]): { paid: Money
   }
   return { paid, due, counts };
 }
+
+/** The From/To filter (yyyy-mm-dd, IST days, both ends kept): rows paid in range, and what they brought in, ₹ and $ apart. */
+export function paidInRange(rows: readonly ConversionRow[], from: string, to: string): { rows: ConversionRow[]; total: Money } {
+  const day = (iso: string) => new Date(Date.parse(iso) + 19_800_000).toISOString().slice(0, 10);
+  const kept = from || to ? rows.filter((r) => r.paidAt && (!from || day(r.paidAt) >= from) && (!to || day(r.paidAt) <= to)) : [...rows];
+  let total = NO_MONEY;
+  for (const r of kept) if (r.status === "paid") total = addMoney(total, r.totalMinor, r.currency);
+  return { rows: kept, total };
+}

@@ -2,16 +2,21 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { Download } from "lucide-react";
+
+import { DateInput } from "@/components/admin/date-input";
+import { NEW_TAB_ATTRS, NEW_TAB_HINT } from "@/components/ui/new-tab";
 
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
 import { documentHref } from "@/lib/admin/finance/documents";
-import { CONVERSION_STATUS_LABEL, rateKind, type ConversionRow, type ConversionStatus } from "@/lib/admin/finance/employer-conversion";
+import { CONVERSION_STATUS_LABEL, paidInRange, rateKind, type ConversionRow, type ConversionStatus } from "@/lib/admin/finance/employer-conversion";
 import { feeRateLabel } from "@/lib/checkout";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const NONE = <span className="text-text-subtle">—</span>;
+const DATE = "h-9 rounded-md border border-ink-300 bg-transparent px-2 text-sm nums outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 touch:h-11";
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const m = (minor: number, cur: string) => formatMoney(minor, cur, { zeroLabel: false });
 /** The brief's two states: Paid, or Pending while the fee is still to come; a declined or withdrawn offer owes nothing. */
@@ -31,12 +36,18 @@ const FILTERS: [Filter, string][] = [["all", "All"], ["pending", "Pending"], ["p
 /** Billing › Employers › Full-time conversion: one row per conversion offer, its fee as checkout charges it, and its status. */
 export function EmployerConversionTable({ rows }: { rows: ConversionRow[] }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  // The paid-on range comes first: the status counts and the total are of the rows in range.
+  const ranged = useMemo(() => paidInRange(rows, from, to).rows, [rows, from, to]);
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: rows.length, pending: 0, paid: 0, closed: 0 };
-    for (const r of rows) c[groupOf(r.status)] += 1;
+    const c: Record<Filter, number> = { all: ranged.length, pending: 0, paid: 0, closed: 0 };
+    for (const r of ranged) c[groupOf(r.status)] += 1;
     return c;
-  }, [rows]);
-  const list = filter === "all" ? rows : rows.filter((r) => groupOf(r.status) === filter);
+  }, [ranged]);
+  const list = filter === "all" ? ranged : ranged.filter((r) => groupOf(r.status) === filter);
+  const received = paidInRange(list, "", "").total;
+  const paidCount = list.filter((r) => r.status === "paid").length;
 
   const columns: SmartColumn<ConversionRow>[] = [
     {
@@ -96,9 +107,20 @@ export function EmployerConversionTable({ rows }: { rows: ConversionRow[] }) {
       key: "invoice", header: "Invoice number", sortValue: (r) => r.invoiceNumber, csv: (r) => r.invoiceNumber ?? "",
       cell: (r) =>
         r.orderRowId ? (
-          <ViewDocButton view={{ label: r.invoiceNumber ?? "View invoice", href: documentHref("invoice", r.orderRowId, "employer"), title: `Invoice ${r.invoiceNumber ?? ""} · ${r.company}` }} className="nums whitespace-nowrap">
-            {r.invoiceNumber ?? "View invoice"}
-          </ViewDocButton>
+          <span className="inline-flex items-center gap-3">
+            <ViewDocButton view={{ label: r.invoiceNumber ?? "View invoice", href: documentHref("invoice", r.orderRowId, "employer"), title: `Invoice ${r.invoiceNumber ?? ""} · ${r.company}` }} className="nums whitespace-nowrap">
+              {r.invoiceNumber ?? "View invoice"}
+            </ViewDocButton>
+            <a
+              href={documentHref("invoice", r.orderRowId, "employer")}
+              {...NEW_TAB_ATTRS}
+              aria-label={`Download invoice ${r.invoiceNumber ?? ""}${NEW_TAB_HINT}`}
+              title="Download"
+              className={cn("inline-flex min-h-8 items-center rounded-sm text-foreground hover:text-primary touch:min-h-11", FOCUS)}
+            >
+              <Download className="size-3.5" aria-hidden />
+            </a>
+          </span>
         ) : (
           NONE
         ),
@@ -123,10 +145,31 @@ export function EmployerConversionTable({ rows }: { rows: ConversionRow[] }) {
       initialSort={[]}
       searchText={(r) => `${r.company} ${r.fpoc ?? ""} ${r.candidate} ${r.role} ${r.promoCode ?? ""} ${r.invoiceNumber ?? ""}`}
       searchPlaceholder="Search company, POC, candidate, invoice"
-      empty={filter === "all" ? "No full-time conversion offers yet." : `No ${FILTERS.find(([k]) => k === filter)?.[1].toLowerCase()} conversions.`}
+      empty={from || to ? "Nothing was paid in these dates." : filter === "all" ? "No full-time conversion offers yet." : `No ${FILTERS.find(([k]) => k === filter)?.[1].toLowerCase()} conversions.`}
       toolbar={
-        <div role="group" aria-label="Status" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
-          {FILTERS.map(([k, label]) => pill(k, label))}
+        <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+          <div role="group" aria-label="Paid on" className="inline-flex flex-wrap items-center gap-2 text-sm">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-text-subtle">Paid from</span>
+              <DateInput value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="Paid on, from" className={DATE} />
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-text-subtle">To</span>
+              <DateInput value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="Paid on, to" className={DATE} />
+            </label>
+            {from || to ? (
+              <button type="button" onClick={() => { setFrom(""); setTo(""); }} className={cn("min-h-8 rounded px-2 text-text-subtle underline-offset-4 hover:text-foreground hover:underline touch:min-h-11", FOCUS)}>
+                Clear dates
+              </button>
+            ) : null}
+          </div>
+          <div role="group" aria-label="Status" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
+            {FILTERS.map(([k, label]) => pill(k, label))}
+          </div>
+          <p role="status" className="nums text-sm text-text-subtle tabular-nums">
+            {paidCount} paid{from || to ? " in range" : ""}:{" "}
+            <span className="font-semibold text-foreground">{[received.inr || !received.usd ? m(received.inr, "INR") : "", received.usd ? m(received.usd, "USD") : ""].filter(Boolean).join(" + ")}</span>
+          </p>
         </div>
       }
     />

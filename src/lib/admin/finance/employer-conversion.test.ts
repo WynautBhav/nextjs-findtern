@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { conversionRows, conversionSummary, rateKind, type ConversionOffer, type ConversionOrder } from "./employer-conversion.ts";
+import { conversionRows, conversionSummary, paidInRange, rateKind, type ConversionOffer, type ConversionOrder } from "./employer-conversion.ts";
 
 const ppo = (ctc: number, extra: Record<string, unknown> = {}) => ({ currency: "INR", roleTitle: "Engineer", fullTimeOffer: { annualCtc: ctc, jobTitle: "Engineer", baseProposalId: "base", ...extra } });
 const offer = (i: number, status: string, details: unknown = ppo(600_000), over: Partial<ConversionOffer> = {}): ConversionOffer => ({
@@ -93,4 +93,20 @@ test("rate kind: 1% college-associated, 8.33% individual", () => {
   assert.equal(rateKind(0.01), "college");
   assert.equal(rateKind(0.0833), "individual");
   assert.equal(rateKind(0.05), "custom");
+});
+
+test("From/To: paid date in IST, both ends kept; unpaid rows drop out once a range is set", () => {
+  const offers: ConversionOffer[] = [];
+  const orders: ConversionOrder[] = [];
+  for (let i = 1; i <= 22; i += 1) {
+    offers.push(offer(i, i === 22 ? "accepted" : "hired", ppo(600_000), { hiredAt: "2026-11-01T05:00:00Z" }));
+    // 1..21 Nov at 20:00 UTC = the next IST day (2..22 Nov).
+    if (i < 22) orders.push(paidFor(i, { paidAt: `2026-11-${String(i).padStart(2, "0")}T20:00:00Z` }));
+  }
+  const rows = conversionRows(offers, orders);
+  assert.equal(paidInRange(rows, "", "").rows.length, 22);
+  const r = paidInRange(rows, "2026-11-05", "2026-11-10");
+  assert.equal(r.rows.length, 6); // paid 4..9 Nov UTC evening = 5..10 Nov IST
+  assert.equal(r.total.inr, 6 * 4_998_000);
+  assert.equal(paidInRange(rows, "2026-11-22", "").rows.length, 1);
 });
