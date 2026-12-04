@@ -137,7 +137,7 @@ function gatewayUntil(o: CaseOrder, at: string | null): string | null {
  * this one was paid). Weighted by list charge; when the count disagrees with what settlement recorded, settlement's
  * counts win and the shares are equal.
  */
-export function notHiredShare(o: CaseOrder, proposals: ReadonlyMap<string, CaseProposal>): { owedMinor: number; missed: number; expected: number } {
+export function notHiredShare(o: CaseOrder, proposals: ReadonlyMap<string, CaseProposal>): { owedMinor: number; missed: number; expected: number; /** The order also paid a running month: its price is not only the offers' list charges, so no share is worked out. */ mixed?: boolean } {
   const { ids, dueIds } = orderNotes(o.raw);
   const hireIds = ids.filter((id) => !dueIds.includes(id));
   const nr = ((o.raw ?? {}) as { needsReview?: { expected?: unknown; hired?: unknown } }).needsReview ?? {};
@@ -153,6 +153,8 @@ export function notHiredShare(o: CaseOrder, proposals: ReadonlyMap<string, CaseP
   const paid = Math.max(0, Math.round(o.amountMinor));
   const wanted = hiredCount != null ? Math.max(0, expected - hiredCount) : missedIds.length;
   if (wanted === 0 || expected === 0) return { owedMinor: 0, missed: 0, expected };
+  // The amount paid also covers months for running placements (dueIds); splitting it over the new hires alone would refund too much.
+  if (dueIds.length > 0) return { owedMinor: 0, missed: wanted, expected, mixed: true };
   const weights = hireIds.map((id) => Math.max(0, proposals.get(id)?.weightMinor ?? 0));
   const total = weights.reduce((s, w) => s + w, 0);
   // Weights only when every offer prices: an offer with no list charge would make its share look free.
@@ -167,6 +169,8 @@ export function notHiredShare(o: CaseOrder, proposals: ReadonlyMap<string, CaseP
 export function refundCases(input: RefundCasesInput): RefundCase[] {
   const out: RefundCase[] = [];
   const creditRefunds = new Map<string, CaseRefund>();
+  // Only a refund that a surplus row below owns is kept off the order's own refunds; one that merely looks like it (same key shape) stays on the order, so no refund is lost.
+  const creditIds = new Set(input.credits.map((c) => creditRefundId(c.id)));
 
   for (const o of input.orders) {
     const base = { employerId: o.employerId, company: o.company, email: o.email, phone: o.phone, orderId: o.orderId, orderRowId: o.id };
@@ -175,14 +179,15 @@ export function refundCases(input: RefundCasesInput): RefundCase[] {
       const back = extraRefundsOf(o.raw).filter((e) => e.paymentId === p.paymentId);
       const refunded = back.reduce((s, e) => s + e.amountMinor, 0);
       const left = extraLeftMinor(o.raw, p);
-      const status: EmpRefundStatus = left === 0 ? "refunded" : "to_refund";
+      // Amount unknown (the gateway sent none): once something was returned the row cannot be closed by amount, so a person checks it.
+      const status: EmpRefundStatus = left === 0 ? "refunded" : left == null && refunded > 0 ? "check" : "to_refund";
       const wrongCurrency = cur(p.currency) !== cur(o.currency);
       out.push({
         ...base,
         key: `extra:${o.id}:${p.paymentId}`,
         kind: p.kind,
         status,
-        why: p.kind === "duplicate" ? "Second payment for a paid order" : p.amountMinor == null ? "Payment refused, amount not sent: check Razorpay" : wrongCurrency ? "Paid in the wrong currency, not settled" : "Paid the wrong amount, not settled",
+        why: left == null && refunded > 0 ? "Amount not sent, part returned: check Razorpay" : p.kind === "duplicate" ? "Second payment for a paid order" : p.amountMinor == null ? "Payment refused, amount not sent: check Razorpay" : wrongCurrency ? "Paid in the wrong currency, not settled" : "Paid the wrong amount, not settled",
         candidate: o.candidates,
         currency: cur(p.currency),
         paidMinor: p.amountMinor,
@@ -203,11 +208,12 @@ export function refundCases(input: RefundCasesInput): RefundCase[] {
     const own: CaseRefund[] = [];
     for (const e of view.refunds) {
       const r = caseRefund(e);
-      if (e.id.startsWith(manualRefundId("credit_"))) creditRefunds.set(e.id, r);
+      if (creditIds.has(e.id)) creditRefunds.set(e.id, r);
       else own.push(r);
     }
     // A row labelled refunded with no amounts recorded: the whole order went back, date unknown.
-    if (view.labelOnly) own.push({ id: `label:${o.id}`, amountMinor: view.refundedMinor, at: null, reference: null, source: "razorpay", creditNote: null, reason: null });
+    const partialLabel = view.labelOnly && view.status === "partially_refunded";
+    if (view.labelOnly && !partialLabel) own.push({ id: `label:${o.id}`, amountMinor: view.refundedMinor, at: null, reference: null, source: "razorpay", creditNote: null, reason: null });
     const refunded = own.reduce((s, r) => s + r.amountMinor, 0);
     const paid = view.paidMinor;
     const leftOnOrder = Math.max(0, paid - view.refundedMinor);
@@ -217,15 +223,17 @@ export function refundCases(input: RefundCasesInput): RefundCase[] {
     if (review.includes("not_all_hired")) {
       const share = notHiredShare(o, input.proposals);
       const left = Math.max(0, share.owedMinor - refunded);
+      // The share caps the form (nothing more to record once it is refunded, so no button); with no share worked out the order's own balance is the cap.
+      const leftMinor = share.owedMinor > 0 ? Math.min(left, leftOnOrder) : leftOnOrder;
       out.push({
         ...common,
         key: `order:${o.id}`,
         kind: "not_hired",
         status: share.owedMinor > 0 && left > 0 ? "to_refund" : refunded > 0 ? "refunded" : "check",
-        why: share.owedMinor > 0 ? `Paid for ${plural(share.expected, "offer")}, ${share.missed} not hired` : "Flagged not hired, no share found",
+        why: share.mixed ? "Also paid a running month: work out the share by hand" : share.owedMinor > 0 ? `Paid for ${plural(share.expected, "offer")}, ${share.missed} not hired` : "Flagged not hired, no share found",
         owedMinor: share.owedMinor > 0 ? share.owedMinor : null,
-        leftMinor: share.owedMinor > 0 ? Math.min(left, leftOnOrder) : leftOnOrder,
-        action: leftOnOrder > 0 ? "order" : null,
+        leftMinor,
+        action: leftMinor > 0 ? "order" : null,
       });
       continue;
     }
@@ -238,8 +246,8 @@ export function refundCases(input: RefundCasesInput): RefundCase[] {
       ...common,
       key: `order:${o.id}`,
       kind: "order",
-      status: refunded > 0 ? "refunded" : "not_refundable",
-      why: refunded > 0 ? own.findLast((r) => r.reason)?.reason || "Refunded by choice" : o.pro ? "Findtern Pro: non-refundable" : hired ? "Hired: payments are final" : "Paid, final under the terms",
+      status: refunded > 0 ? "refunded" : partialLabel ? "check" : "not_refundable",
+      why: refunded > 0 ? own.findLast((r) => r.reason)?.reason || "Refunded by choice" : partialLabel ? "Marked partly refunded, no amount recorded" : o.pro ? "Findtern Pro: non-refundable" : hired ? "Hired: payments are final" : "Paid, final under the terms",
       owedMinor: 0,
       leftMinor: leftOnOrder,
       action: leftOnOrder > 0 ? "order" : null,

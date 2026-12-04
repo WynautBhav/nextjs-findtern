@@ -168,3 +168,17 @@ test("an extra payment is returned once, capped at what came in, and the order's
   assert.equal(again.status, 409);
   assert.equal(orderRefunds({ status: "paid", amountMinor: 2_900_000, currency: "INR", raw: F().pg.order.raw }).refundedMinor, 0);
 });
+
+test("an extra payment never gets a GST credit note, even when the form asks for one; the same key twice records once", async () => {
+  setupExtra(WRITER);
+  const ok = await post(body({ extraPaymentId: "pay_dup", amountMinor: 1_000_000, idempotencyKey: "key-extra-cn", issueCreditNote: true }));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(F().pg.writes, ["UPDATE", "AUDIT"], "the refund and its audit row only: no credit-note step ran");
+  const entry = F().pg.order.raw.extraRefunds[0];
+  assert.equal(entry.creditNote, undefined);
+  assert.equal(F().pg.order.raw.refunds, undefined);
+  F().queue = [[{ id: "o1" }]];
+  const again = await post(body({ extraPaymentId: "pay_dup", amountMinor: 1_000_000, idempotencyKey: "key-extra-cn", issueCreditNote: true }));
+  assert.equal(again.status, 409);
+  assert.equal(F().pg.order.raw.extraRefunds.length, 1);
+});

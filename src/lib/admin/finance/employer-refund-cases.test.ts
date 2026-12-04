@@ -162,7 +162,10 @@ test("an unpaid order with no extra payment, a free order and a zero order are n
 test("a fully refunded plain order offers no Record refund; a not-refundable one still can be refunded by choice", () => {
   const { input, ids } = fixture();
   const rows = refundCases(input);
-  assert.equal(byKey(rows, `order:${ids.nhDone.id}`).action, "order", "₹5,000 is still on the order");
+  const done = byKey(rows, `order:${ids.nhDone.id}`);
+  assert.equal(done.status, "refunded");
+  assert.equal(done.leftMinor, 0, "its share is back; the form would cap at ₹0");
+  assert.equal(done.action, null, "so there is no button that opens a form nothing can be saved on");
   const full = refundCases({ orders: [{ ...ids.goodwill, raw: { refunds: [refund("r", 1_000_000)] } }], proposals: input.proposals, credits: [] });
   assert.equal(full[0].action, null);
   assert.equal(full[0].leftMinor, 0);
@@ -174,4 +177,58 @@ test("an offer with no list charge does not make its share free: the share falls
   const o: CaseOrder = { ...ids.nh, raw: { notes: { proposalIds: ["z1", "z2"] }, needsReview: { reason: "not_all_hired", expected: 2, hired: 1 } } };
   const share = notHiredShare(o, new Map([["z1", prop("z1", { status: "withdrawn", hiredAt: null, weightMinor: 0 })], ["z2", prop("z2", { weightMinor: 900_000 })]]));
   assert.equal(share.owedMinor, 1_000_000);
+});
+
+test("a not-hired order that also paid a running month is not split by guess: a person checks it", () => {
+  const { ids } = fixture();
+  const o: CaseOrder = { ...ids.nh, amountMinor: 3_000_000, raw: { notes: { proposalIds: ["a", "b", "m"], dueProposalIds: ["m"] }, needsReview: { reason: "not_all_hired", expected: 2, hired: 1 } } };
+  const proposals = new Map([["a", prop("a", { status: "withdrawn", hiredAt: null, weightMinor: 1_000_000 })], ["b", prop("b", { weightMinor: 1_000_000 })], ["m", prop("m", { weightMinor: 1_000_000 })]]);
+  const share = notHiredShare(o, proposals);
+  assert.equal(share.mixed, true);
+  assert.equal(share.owedMinor, 0, "₹15,000 by list charge would be wrong: ₹10,000 of the ₹30,000 is the other month");
+  const [row] = refundCases({ orders: [o], proposals, credits: [] });
+  assert.equal(row.status, "check");
+  assert.equal(row.owedMinor, null);
+  assert.equal(row.leftMinor, 3_000_000, "the form still caps at what the order took");
+  assert.equal(refundCasesSummary([row], "2026-12-04").toRefund.inr, 0);
+});
+
+test("a manual refund whose key only looks like a surplus key stays on its order and is counted once", () => {
+  const { input } = fixture();
+  const stray = { ...input.orders[2], raw: { ...(input.orders[2].raw as object), refunds: [refund("manual_credit_nope", 100_000, { source: "manual", reference: "UTRX" })] } };
+  const orders = input.orders.map((o) => (o.id === stray.id ? stray : o));
+  const rows = refundCases({ ...input, orders });
+  const row = byKey(rows, `order:${stray.id}`);
+  assert.equal(row.refundedMinor, 100_000);
+  assert.equal(row.status, "refunded");
+  assert.equal(refundCasesSummary(rows, "2026-12-04").refunded.inr, refundCasesSummary(refundCases(input), "2026-12-04").refunded.inr + 100_000);
+});
+
+test("an extra payment with no amount that was partly returned leaves To refund for Check, and Unknown does not stay counted", () => {
+  const o = order({ status: "created", paidAt: null, raw: { amountMismatches: [{ paymentId: "pay_n", reason: "amount_missing", paidMinor: null, paidCurrency: null }], extraRefunds: [{ id: "rf_n", paymentId: "pay_n", amountMinor: 50_000, status: "processed", currency: "INR" }] } });
+  const [row] = refundCases({ orders: [o], proposals: new Map(), credits: [] });
+  assert.equal(row.status, "check");
+  assert.equal(row.refundedMinor, 50_000);
+  assert.equal(row.action, "extra");
+  assert.equal(refundCasesSummary([row], "2026-12-04").unknown, 0);
+});
+
+test("an order marked partly refunded with no amounts is Check, not Not refundable, and shows no invented refund", () => {
+  const o = order({ status: "partially_refunded", raw: { notes: { proposalIds: ["q"] } } });
+  const [row] = refundCases({ orders: [o], proposals: new Map(), credits: [] });
+  assert.equal(row.status, "check");
+  assert.equal(row.refundedMinor, 0);
+  assert.equal(row.refunds.length, 0);
+  const full = refundCases({ orders: [{ ...o, status: "refunded" }], proposals: new Map(), credits: [] })[0];
+  assert.equal(full.status, "refunded");
+  assert.equal(full.refundedMinor, 1_000_000);
+});
+
+test("one refund is never on two rows: a surplus refund is the surplus row's, an order's own refund is the order row's", () => {
+  const { input } = fixture();
+  const rows = refundCases(input);
+  const sum = rows.reduce((n, r) => (r.currency === "INR" ? n + r.refundedMinor : n), 0);
+  let expected = 0;
+  for (const o of input.orders) if (o.currency !== "USD") expected += orderRefunds(o).refundedMinor + extraRefundsOf(o.raw).reduce((n, e) => n + e.amountMinor, 0);
+  assert.equal(sum, expected);
 });
