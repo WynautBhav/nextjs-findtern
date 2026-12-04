@@ -164,7 +164,9 @@ export async function POST(req: Request, { params }: Params) {
           issuedBy: guard.session.uid,
           issuedAt: now.toISOString(),
           ...invoiceBuyerPatch(employer),
-          gst: frozenGst(breakdown.totalMinor, payroll.currency, buyerFromEmployer(employer)),
+          // No GST on payroll (owner, 4 Dec 2026: these are clients hiring full-time). The place of supply is kept, the tax is zero,
+          // so finance reports that read the frozen split show no GST for these rows.
+          gst: { ...frozenGst(breakdown.totalMinor, payroll.currency, buyerFromEmployer(employer)), baseMinor: breakdown.totalMinor, cgstMinor: 0, sgstMinor: 0, igstMinor: 0, totalMinor: breakdown.totalMinor },
         },
       })
       .returning({ id: P.id });

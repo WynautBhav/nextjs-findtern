@@ -102,3 +102,24 @@ test("a void invoice asks for no payment", () => {
   const html = payrollInvoiceHtml(base({ status: "void" }));
   assert.doesNotMatch(html, /Pay by international wire|Due by/);
 });
+
+test("INR payroll invoice (Employers › Payroll): rupees, no GST, no LUT export line, no SWIFT", () => {
+  const html = payrollInvoiceHtml(
+    base({
+      currency: "INR",
+      lines: [
+        { label: "Salary for Dec 2026", amountMinor: 10_000_000 },
+        { label: "Consulting fee 12.5%", amountMinor: 1_250_000 },
+      ],
+    }),
+  );
+  assert.match(html, /₹1,12,500\.00/);
+  assert.match(html, /<span class="cur">INR<\/span>/);
+  assert.match(html, /Amount \(INR\)/);
+  const body = html.slice(html.indexOf("<body"));
+  assert.doesNotMatch(body, /IGST|CGST|SGST|LUT No|Export of services|SWIFT|international wire/i);
+  // Domestic transfer details when the seller has an Indian account.
+  const withBank = payrollInvoiceHtml(base({ currency: "INR", seller: { ...base().seller, bank: { bankName: "Test Bank", accountName: "Findtern Private Limited", accountNumber: "5949", ifsc: "TEST0001" } } }));
+  assert.match(withBank, /Pay by bank transfer/);
+  assert.match(withBank, /IFSC<\/dt><dd>TEST0001/);
+});

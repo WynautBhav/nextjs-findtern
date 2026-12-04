@@ -18,6 +18,7 @@ import { buyerFromEmployer, invoiceBuyerOf, invoiceBuyerPatch } from "@/lib/invo
 import { assignInvoiceNumber } from "@/lib/invoice-number";
 import { getInvoiceSeller } from "@/lib/invoice-seller";
 import { taxInvoiceHtml } from "@/lib/invoice";
+import { payrollInvoiceHtml, type PayrollInvoiceInput } from "@/lib/invoice-premium";
 import { frozenGst, manualInvoiceDraft, manualInvoiceHtml, manualInvoicePartyOf, manualInvoiceView, MANUAL_INVOICE_TYPES, type ManualInvoiceInput, type ManualInvoiceType } from "@/lib/manual-invoice";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
 import { manualInvoiceStatus, type ManualInvoiceStatus } from "@/lib/payroll-invoice-view";
@@ -384,6 +385,42 @@ export async function listManualInvoices(f: ManualInvoiceFilters = {}): Promise<
   return rows.sort((a, b) => (b.issuedAt?.getTime() ?? 0) - (a.issuedAt?.getTime() ?? 0)).slice(0, limit);
 }
 
+/** Billing › Employers › Payroll invoices (no GST): printed with the payroll layout, in the payroll's currency. */
+async function payrollEngagementInvoiceInput(
+  p: typeof schema.employerPayments.$inferSelect,
+  employer: typeof schema.employers.$inferSelect | undefined,
+  seller: ReturnType<typeof getInvoiceSeller>,
+): Promise<PayrollInvoiceInput> {
+  const r = obj(p.raw);
+  const period = obj(r.period);
+  const [candidate] = await getDb()
+    .select({ first: schema.users.firstName, last: schema.users.lastName })
+    .from(schema.payrolls)
+    .innerJoin(schema.users, eq(schema.users.id, schema.payrolls.candidateId))
+    .where(eq(schema.payrolls.id, text(r.payrollId)))
+    .limit(1);
+  const buyer = invoiceBuyerOf(p.raw, employer);
+  const issued = text(r.issuedAt) ? new Date(text(r.issuedAt)) : null;
+  return {
+    invoiceNo: p.invoiceNumber ?? "",
+    issuedOn: issued && !Number.isNaN(issued.getTime()) ? issued : (p.createdAt ?? new Date(0)),
+    dueOn: text(r.dueOn),
+    period: { start: text(period.start), end: text(period.end) },
+    status: manualInvoiceStatus(p.status),
+    paidOn: p.paidAt,
+    wireReference: text(r.wireReference) || null,
+    currency: p.currency === "USD" ? "USD" : "INR",
+    lines: (Array.isArray(r.lines) ? r.lines : []).map((l) => {
+      const line = obj(l);
+      return { label: text(line.label) || text(line.description), detail: text(line.detail) || null, amountMinor: Number(line.amountMinor) || 0 };
+    }),
+    note: text(r.note) || null,
+    intern: { name: candidate ? `${candidate.first} ${candidate.last}`.trim() : "Candidate", role: "full-time hire" },
+    seller,
+    buyer: { name: buyer.name, email: buyer.email, city: buyer.city, state: buyer.state, country: buyer.country },
+  };
+}
+
 /** The printable invoice of one hand-made invoice (HTML for print or PDF), or null when it is unknown, a payroll invoice (it has its own viewer) or has no number yet. */
 export async function loadManualInvoiceHtml(id: string): Promise<{ html: string; fileName: string } | null> {
   const db = getDb();
@@ -393,6 +430,11 @@ export async function loadManualInvoiceHtml(id: string): Promise<{ html: string;
   if (p) {
     if (text(obj(p.raw).invoiceType) === "payroll") return null;
     const [employer] = await db.select().from(schema.employers).where(eq(schema.employers.id, p.employerId)).limit(1);
+    if (text(obj(p.raw).invoiceType) === "payroll_engagement") {
+      if (!p.invoiceNumber) return null;
+      const html = payrollInvoiceHtml(await payrollEngagementInvoiceInput(p, employer, seller));
+      return { html, fileName: `invoice-${p.invoiceNumber}.html` };
+    }
     const view = manualInvoiceView(p, { seller, liveBuyer: employer });
     return view ? { html: manualInvoiceHtml(view), fileName: `invoice-${view.invoiceNo}.html` } : null;
   }

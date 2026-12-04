@@ -35,7 +35,8 @@ export type PayrollInvoiceInput = {
   status: "due" | "paid" | "void";
   paidOn?: Date | null;
   wireReference?: string | null;
-  currency: "USD";
+  /** USD: export of services under LUT. INR: a payroll invoice for a placed full-time hire in India (owner, 4 Dec 2026: no GST on payroll). */
+  currency: "USD" | "INR";
   lines: PayrollInvoiceLine[];
   note?: string | null;
   intern: { name: string; role: string };
@@ -54,7 +55,7 @@ function esc(value: unknown): string {
 
 const clean = (v: string | null | undefined) => String(v ?? "").trim();
 
-const money = (minor: number) => formatMoney(minor, "USD", { zeroLabel: false, decimals: 2 });
+const moneyIn = (currency: string) => (minor: number) => formatMoney(minor, currency, { zeroLabel: false, decimals: 2 });
 
 const fmtDate = (d: Date, timeZone: string) =>
   d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone }).replace(/\bSept\b/g, "Sep");
@@ -86,6 +87,8 @@ const STATUS_LABEL = { due: "Total due", paid: "Total paid", void: "Total (void)
 
 export function payrollInvoiceHtml(input: PayrollInvoiceInput): string {
   const { seller, buyer, intern, status } = input;
+  const money = moneyIn(input.currency);
+  const usd = input.currency === "USD";
   const total = input.lines.reduce((sum, l) => sum + l.amountMinor, 0);
   const dueOn = calendar(input.dueOn);
   const address = buyerAddress(buyer);
@@ -93,19 +96,29 @@ export function payrollInvoiceHtml(input: PayrollInvoiceInput): string {
   const hasDetail = input.lines.some((l) => clean(l.detail));
 
   const wire = seller.wire ?? null;
-  const wireRows: [string, string][] = wire
+  // INR: a domestic bank transfer to the seller's Indian account (IFSC), not an international wire.
+  const bank = usd ? null : (seller.bank ?? null);
+  const wireRows: [string, string][] = bank
+    ? ([
+        ["Account name", clean(bank.accountName)],
+        ["Bank", clean(bank.bankName)],
+        ["Account number", clean(bank.accountNumber)],
+        ["IFSC", clean(bank.ifsc)],
+        ["Payment reference", input.invoiceNo],
+      ] as [string, string][]).filter(([, v]) => v)
+    : wire
     ? ([
         ["Account name", clean(wire.accountName)],
         ["Bank", clean(wire.bankName)],
         ["Account number", clean(wire.accountNumber)],
-        ["SWIFT / BIC", clean(wire.swift)],
+        ["SWIFT / BIC", usd ? clean(wire.swift) : ""],
         ["Bank address", clean(wire.bankAddress)],
-        ["Intermediary bank", clean(wire.intermediaryBank)],
-        ["Intermediary SWIFT", clean(wire.intermediarySwift)],
+        ["Intermediary bank", usd ? clean(wire.intermediaryBank) : ""],
+        ["Intermediary SWIFT", usd ? clean(wire.intermediarySwift) : ""],
         ["Payment reference", input.invoiceNo],
       ] as [string, string][]).filter(([, v]) => v)
     : [];
-  const showWire = status !== "void" && !!wire && (!!clean(wire.swift) || !!clean(wire.accountNumber));
+  const showWire = status !== "void" && (usd ? !!wire && (!!clean(wire.swift) || !!clean(wire.accountNumber)) : !!bank && !!clean(bank.accountNumber));
 
   const rows = input.lines
     .map(
@@ -267,26 +280,26 @@ export function payrollInvoiceHtml(input: PayrollInvoiceInput): string {
 
       <h2 class="subject serif">Payroll for ${esc(intern.name)}, ${esc(intern.role)}</h2>
       <table class="lines${hasDetail ? " wide" : ""}">
-        <thead><tr><th>Description</th>${hasDetail ? "<th>Detail</th>" : ""}<th class="amt">Amount (USD)</th></tr></thead>
+        <thead><tr><th>Description</th>${hasDetail ? "<th>Detail</th>" : ""}<th class="amt">Amount (${input.currency})</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
 
       <section class="close">
-        <div class="export">
+        ${usd ? `<div class="export">
           <p>Export of services under LUT without payment of IGST</p>
           <p class="lut">LUT No.: ${esc(LUT_NUMBER)}</p>
-        </div>
+        </div>` : `<div class="export"></div>`}
         <div class="total">
           ${stamp}
           <p class="k">${STATUS_LABEL[status]}</p>
-          <div class="sum serif">${money(total)}<span class="cur">USD</span></div>
+          <div class="sum serif">${money(total)}<span class="cur">${input.currency}</span></div>
         </div>
       </section>
 
       ${
         showWire
-          ? `<section class="wire" aria-label="Wire instructions">
-        <h2>Pay by international wire</h2>
+          ? `<section class="wire" aria-label="${usd ? "Wire instructions" : "Bank transfer details"}">
+        <h2>${usd ? "Pay by international wire" : "Pay by bank transfer"}</h2>
         <dl>${wireRows
           .map(([k, v]) => `<div${k === "Payment reference" ? ' class="ref"' : ""}><dt class="k">${esc(k)}</dt><dd>${esc(v)}</dd></div>`)
           .join("")}</dl>
