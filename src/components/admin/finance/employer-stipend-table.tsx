@@ -13,6 +13,7 @@ import { STIPEND_HEADER, STIPEND_STATUSES, STIPEND_STATUS_LABEL, stipendCsv, sti
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/components/app/use-confirm";
 
 const NONE = <span className="text-text-subtle">—</span>;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -45,8 +46,11 @@ function CycleCell({ r }: { r: StipendRow }) {
 function NudgeCell({ r, nudgedLabel, onSent }: { r: StipendRow; nudgedLabel: string | null; onSent: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { ask, dialog } = useConfirm();
 
   async function send() {
+    // An email goes to the company: one click never sends it (as on Master data).
+    if (!(await ask({ title: `Nudge ${r.company}?`, body: "They get an in-app notification and an email now.", confirmLabel: "Send nudge", destructive: false }))) return;
     setBusy(true);
     setError(null);
     const res = await csrfFetch("/api/admin/nudge", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "employer", id: r.employerId, ...stipendNudge(r) }) }).catch(() => null);
@@ -59,6 +63,7 @@ function NudgeCell({ r, nudgedLabel, onSent }: { r: StipendRow; nudgedLabel: str
 
   return (
     <div className="flex flex-col items-start gap-1">
+      {dialog}
       <button type="button" onClick={() => void send()} disabled={busy} className={cn(buttonClass({ variant: "outline", size: "sm" }), "whitespace-nowrap")}>
         {busy ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : null}
         Nudge
