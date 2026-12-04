@@ -33,7 +33,8 @@ export const SECTION_LABEL: Record<FinanceSection, string> = {
 /** `?view=` per section; the first is the default. */
 export const VIEWS = {
   candidates: ["fees", "payouts", "bonuses", "guarantee", "refunds"],
-  employers: ["payments", "surplus", "refunds", "pro", "companies"],
+  // Owner sketches 4 Dec 2026: Stipend, Invoices, Promo codes after the Dashboard; the older lists follow. `payments` stays the default view.
+  employers: ["stipend", "invoices", "promo", "payments", "surplus", "refunds", "pro", "companies"],
   colleges: ["orders", "bonuses", "requests"],
   invoices: ["all", "manual", "credit-notes"],
 } as const satisfies Record<Exclude<FinanceSection, "overview">, readonly string[]>;
@@ -49,6 +50,9 @@ export const VIEW_LABEL: Record<string, string> = {
   surplus: "Timesheet surplus",
   pro: "Findtern Pro",
   companies: "By company",
+  stipend: "Stipend",
+  invoices: "Invoices",
+  promo: "Promo codes",
   orders: "Seat orders",
   requests: "Rollover & withdrawals",
   all: "All documents",

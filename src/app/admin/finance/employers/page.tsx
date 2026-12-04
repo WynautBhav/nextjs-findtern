@@ -36,6 +36,9 @@ const gstText = (g: { cgstMinor: number; sgstMinor: number; igstMinor: number },
   cur === "USD" ? "Export, no GST" : g.igstMinor ? `IGST ${m(g.igstMinor, cur)}` : g.cgstMinor ? `CGST+SGST ${m(g.cgstMinor + g.sgstMinor, cur)}` : NONE;
 
 const WORK: Record<View, WorkLink[]> = {
+  stipend: [],
+  invoices: [],
+  promo: [],
   payments: [{ label: "Orders and refunds", href: "/admin/orders" }],
   surplus: [{ label: "Roll over or refund", href: "/admin/billing?tab=employer" }],
   refunds: [],
