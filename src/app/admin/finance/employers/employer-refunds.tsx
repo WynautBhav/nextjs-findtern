@@ -37,7 +37,7 @@ export async function EmployerRefunds() {
       <FinanceHeader section="employers" subtitle={hours ? finding(hours.rows) : undefined} />
       <ViewTabs label="Employer billing" active="refunds" items={employerTabItems()} />
       {hours ? (
-        <EmployerHoursRefundsTable rows={hours.rows} canWrite={mayWrite} />
+        <EmployerHoursRefundsTable rows={hours.rows} sheets={hours.sheets} canWrite={mayWrite} />
       ) : (
         <Panel>
           <AdminLoadError what="the refunds" retryHref={retry} />

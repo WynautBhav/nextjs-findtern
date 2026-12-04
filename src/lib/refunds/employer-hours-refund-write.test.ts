@@ -53,12 +53,14 @@ function fake(state: { proposals: Row[]; orders: Row[]; sheets: Row[]; credits: 
 }
 
 const DETAILS = { roleTitle: "Designer", duration: "3m", monthlyAmount: 32_000, monthlyHours: 160, paidLeavesPerMonth: 1, startDate: "2026-11-20", candidateScore: 7.2 };
-function world(over: { status?: string; sheetStatus?: string; present?: number; orderStatus?: string; credits?: Row[]; ended?: boolean } = {}) {
+function world(over: { status?: string; sheetStatus?: string; present?: number; orderStatus?: string; credits?: Row[]; ended?: boolean; upfront?: boolean } = {}) {
   const entries = Array.from({ length: over.present ?? 12 }, (_, k) => ({ date: new Date(Date.UTC(2026, 10, 20 + k)).toISOString().slice(0, 10), status: "Present", hours: 8 }));
   return fake({
     proposals: [{ id: "h1", status: over.status ?? "hired", employer_id: "e1", offer_details: DETAILS, currency: "INR", hired_at: new Date("2026-11-18T05:00:00Z"), ended_at: over.ended ? new Date() : null }],
     orders: [
-      { id: "o1", employer_id: "e1", status: over.orderStatus ?? "paid", amount_minor: 3_200_000, currency: "INR", paid_at: new Date("2026-11-19"), raw: { notes: { proposalIds: ["h1"], paymentMode: "monthly" } } },
+      over.upfront
+        ? { id: "o1", employer_id: "e1", status: over.orderStatus ?? "paid", amount_minor: 9_600_000, currency: "INR", paid_at: new Date("2026-11-19"), raw: { notes: { proposalIds: ["h1"], paymentMode: "total" } } }
+        : { id: "o1", employer_id: "e1", status: over.orderStatus ?? "paid", amount_minor: 3_200_000, currency: "INR", paid_at: new Date("2026-11-19"), raw: { notes: { proposalIds: ["h1"], paymentMode: "monthly" } } },
       { id: "oX", employer_id: "e2", status: "paid", amount_minor: 9_900_000, currency: "INR", paid_at: new Date("2026-11-19"), raw: { notes: { proposalIds: ["hX"], paymentMode: "monthly" } } },
     ],
     sheets: [{ proposal_id: "h1", status: over.sheetStatus ?? "approved", period_start: new Date("2026-11-20T00:00:00Z"), period_end: new Date("2026-12-19T00:00:00Z"), entries }],
@@ -160,5 +162,27 @@ test("an unfinished month: Refund only is refused; Refund & end contract settles
   const end = partial();
   const out = await recordHoursRefund(end, input({ amountMinor: 2_200_000, endContract: true, reason: "Intern left in week 2" }));
   assert.equal(out.kind, "done");
+  assert.equal(end.state.proposals[0].status, "completed");
+});
+
+test("upfront contract: refund keyed once per hire, capped at what is left on the contract; Refund & end contract ends it", async () => {
+  const c = world({ upfront: true });
+  const out = await recordHoursRefund(c as never, input({ amountMinor: 500_000 }));
+  assert.equal(out.kind, "done");
+  const ids = orderRefunds({ status: "paid", amountMinor: 9_600_000, currency: "INR", raw: c.state.orders[0].raw }).refunds.map((e) => e.id);
+  assert.deepEqual(ids, ["manual_hours_h1_upfront"]);
+  assert.equal(c.audits.find((a) => a.action === "refund.employer_hours")?.meta.plan, "upfront");
+  // The same contract again: refused, nothing more recorded.
+  const again = await recordHoursRefund(c as never, input({ amountMinor: 1_000, referenceId: "UTR2" }));
+  assert.equal(again.kind, "refused");
+  assert.equal(c.state.proposals[0].status, "hired", "Refund alone keeps the contract running");
+
+  const big = world({ upfront: true });
+  const over = await recordHoursRefund(big as never, input({ amountMinor: 9_600_001 }));
+  assert.equal(over.kind, "refused");
+
+  const end = world({ upfront: true });
+  const ended = await recordHoursRefund(end as never, input({ amountMinor: 500_000, endContract: true, reason: "Intern left early" }));
+  assert.equal(ended.kind, "done");
   assert.equal(end.state.proposals[0].status, "completed");
 });

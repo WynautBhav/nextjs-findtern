@@ -8,7 +8,11 @@ import { Loader2, Plus } from "lucide-react";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
-import { SmartTable, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { BandTag, SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { StipendSheetsWindow } from "@/components/admin/finance/stipend-sheets-window";
+import { useConfirm } from "@/components/app/use-confirm";
+import { cycleSheet } from "@/lib/admin/finance/employer-stipend";
+import type { SheetView } from "@/lib/admin/finance/stipend-sheets";
 import { useReturnFocus } from "@/components/ui/return-focus";
 import { hoursRefund, type HoursRefundRow, type HoursState } from "@/lib/admin/finance/employer-hours-refund";
 import { csrfFetch } from "@/lib/client-fetch";
@@ -22,9 +26,9 @@ const m = (minor: number, cur: string) => formatMoney(minor, cur, { zeroLabel: f
 const h = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} h`;
 const day = (iso: string) => formatDate(`${iso}T06:00:00Z`);
 
-export const HOURS_STATE_LABEL: Record<HoursState, string> = { refund: "To refund", waiting: "Timesheet pending", none: "No refund required", not_paid: "Month not paid", refunded: "Refunded", not_started: "Not started" };
-const TONE: Record<HoursState, StatusTone> = { refund: "warning", waiting: "info", none: "neutral", not_paid: "neutral", refunded: "success", not_started: "neutral" };
-const STATES: HoursState[] = ["refund", "waiting", "none", "not_paid", "refunded", "not_started"];
+export const HOURS_STATE_LABEL: Record<HoursState, string> = { refund: "To refund", if_ended: "Paid upfront", waiting: "Timesheet pending", none: "No refund required", not_paid: "Month not paid", refunded: "Refunded", not_started: "Not started" };
+const TONE: Record<HoursState, StatusTone> = { refund: "warning", if_ended: "info", waiting: "info", none: "neutral", not_paid: "neutral", refunded: "success", not_started: "neutral" };
+const STATES: HoursState[] = ["refund", "if_ended", "waiting", "none", "not_paid", "refunded", "not_started"];
 type Filter = "all" | HoursState;
 
 function toMinor(text: string): number | null {
@@ -77,60 +81,133 @@ function Facts({ items }: { items: [string, string][] }) {
 
 function AmountField({ id, currency, value, onChange, cap, disabled, autoFocus }: { id: string; currency: string; value: string; onChange: (v: string) => void; cap: number; disabled: boolean; autoFocus?: boolean }) {
   const minor = toMinor(value);
-  const err = value && (minor == null ? "Enter a plain amount." : minor > cap ? `At most ${m(cap, currency)}, what this month was charged.` : null);
+  const err = value && (minor == null ? "Enter a plain amount." : minor > cap ? `At most ${m(cap, currency)}, what is left to refund.` : null);
   return (
     <div>
       <label htmlFor={id} className="mb-1 block text-sm font-medium">Amount ({currency === "USD" ? "$" : "₹"})</label>
       <input id={id} inputMode="decimal" autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={Boolean(err)} aria-describedby={`${id}-hint`} className={cn(FIELD, "nums")} disabled={disabled} autoFocus={autoFocus} />
-      <p id={`${id}-hint`} className={cn("mt-1 text-xs", err ? "text-danger" : "text-text-subtle")}>{err || "Pre-filled from the hours. Change it if you agreed otherwise."}</p>
+      <p id={`${id}-hint`} className={cn("mt-1 text-xs", err ? "text-danger" : "text-text-subtle")}>{err || "Pre-filled from the hours above. Change it only if you agreed otherwise."}</p>
     </div>
   );
 }
 
-/** Sketch 1: Log refund. Employer, offer and candidate as read, the amount pre-filled, the payment reference, Refunded. */
+/** The math behind the pre-filled amount, line by line, so it can be checked before the refund goes out. */
+function Breakdown({ r }: { r: HoursRefundRow }) {
+  const up = r.plan === "upfront";
+  const lines: [string, string][] = [
+    [up ? `Estimated hours (${r.months} ${r.months === 1 ? "month" : "months"})` : "Estimated hours", h(r.expectedHours)],
+    ...(!up ? ([["Fixed offs", r.fixedOffHours ? `− ${h(r.fixedOffHours)}` : "0 h"]] as [string, string][]) : []),
+    ["Worked hours (approved)", `− ${h(r.workedHours)}`],
+    ...(!up ? ([["Paid leave unused", r.paidLeaveHours ? `− ${h(r.paidLeaveHours)} (${r.paidLeaveLeftDays} ${r.paidLeaveLeftDays === 1 ? "day" : "days"})` : "0 h"]] as [string, string][]) : []),
+    ["Hours to refund", h(Math.max(0, r.balanceHours))],
+    ["Hourly rate (charged ÷ estimated hours)", m(r.rateMinor, r.currency)],
+  ];
+  return (
+    <div>
+      <Facts items={lines} />
+      <p className="mt-1.5 flex justify-between px-3 text-sm">
+        <span className="text-text-subtle">Refundable</span>
+        <span className="nums font-semibold">{m(r.refundMinor, r.currency)}</span>
+      </p>
+      {up ? <p className="mt-1 px-3 text-xs text-text-subtle">Paid upfront: no paid leave is counted.{r.refundCapMinor < (r.paidMinor ?? 0) ? ` ${m((r.paidMinor ?? 0) - r.refundCapMinor, r.currency)} was already given back.` : ""}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * Log refund (owner brief v2): employer, offer and candidate as read, the amount pre-filled with its math, the payment
+ * reference. Monthly: Refund or Cancel. Paid upfront: Refund, Refund & end contract (no further months bill), or Cancel.
+ */
 function LogDialog({ r, onClose, onSaved }: { r: HoursRefundRow; onClose: () => void; onSaved: (t: string) => void }) {
   const uid = useId();
+  const up = r.plan === "upfront";
   const [amount, setAmount] = useState(asText(r.refundMinor));
   const [reference, setReference] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState<"refund" | "end" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  async function submit() {
+  const { ask, dialog } = useConfirm();
+  async function submit(end: boolean) {
     const minor = toMinor(amount);
     if (minor == null || minor <= 0) return setError("Enter an amount above zero.");
-    if (minor > (r.paidMinor ?? 0)) return setError(`At most ${m(r.paidMinor ?? 0, r.currency)}.`);
-    if (!reference.trim()) return setError("Enter the payment reference ID.");
-    setBusy(true);
+    if (minor > r.refundCapMinor) return setError(`At most ${m(r.refundCapMinor, r.currency)}.`);
+    if (!reference.trim()) return setError("Enter the reference ID.");
+    if (end && reason.trim().length < 3) return setError("Give a reason for ending the contract.");
+    if (end && !(await ask({ title: `End ${r.candidate}'s contract?`, body: `${m(minor, r.currency)} is refunded to ${r.company} and no further months are billed. This cannot be undone here.`, confirmLabel: "Refund & end contract", destructive: true }))) return;
+    setBusy(end ? "end" : "refund");
     setError(null);
-    const e = await post({ proposalId: r.proposalId, month: r.month!, amountMinor: minor, referenceId: reference.trim(), endContract: false, reason: "" });
-    setBusy(false);
+    const e = await post({ proposalId: r.proposalId, month: r.month!, amountMinor: minor, referenceId: reference.trim(), endContract: end, reason: end ? reason.trim() : "" });
+    setBusy(null);
     if (e) return setError(e);
-    onSaved(`${m(minor, r.currency)} refund to ${r.company} recorded.`);
+    onSaved(end ? `${r.candidate}'s contract with ${r.company} ended, ${m(minor, r.currency)} refunded.` : `${m(minor, r.currency)} refund to ${r.company} recorded.`);
   }
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+        {dialog}
         <DialogHeader>
           <DialogTitle>Log refund</DialogTitle>
-          <DialogDescription>Month {r.month} · {h(r.balanceHours)} not worked</DialogDescription>
+          <DialogDescription>{up ? `Paid upfront · ${r.months} ${r.months === 1 ? "month" : "months"}` : `Paid monthly · month ${r.month}`}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => { e.preventDefault(); void submit(); }} className="space-y-4" noValidate>
-          <Facts items={[["Employer name", r.company], ["Refund against offer", r.role], ["Candidate name", r.candidate]]} />
-          <AmountField id={`${uid}-amt`} currency={r.currency} value={amount} onChange={setAmount} cap={r.paidMinor ?? 0} disabled={busy} autoFocus />
+        <form onSubmit={(e) => { e.preventDefault(); void submit(false); }} className="space-y-4" noValidate>
+          <Facts items={[["Employer / company", r.company], ["Refund against offer", r.role], ["Candidate", r.candidate]]} />
+          <Breakdown r={r} />
+          <AmountField id={`${uid}-amt`} currency={r.currency} value={amount} onChange={setAmount} cap={r.refundCapMinor} disabled={busy !== null} autoFocus />
           <div>
-            <label htmlFor={`${uid}-ref`} className="mb-1 block text-sm font-medium">Payment reference ID</label>
-            <input id={`${uid}-ref`} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={64} autoComplete="off" spellCheck={false} placeholder="UTR, UPI or Razorpay refund ID" className={cn(FIELD, "font-mono")} disabled={busy} />
+            <label htmlFor={`${uid}-ref`} className="mb-1 block text-sm font-medium">Reference ID</label>
+            <input id={`${uid}-ref`} value={reference} onChange={(e) => setReference(e.target.value)} maxLength={64} autoComplete="off" spellCheck={false} placeholder="UTR or transaction ID" className={cn(FIELD, "font-mono")} disabled={busy !== null} />
           </div>
+          {up ? (
+            <div>
+              <label htmlFor={`${uid}-why`} className="mb-1 block text-sm font-medium">Reason <span className="font-normal text-text-subtle">(to end the contract)</span></label>
+              <input id={`${uid}-why`} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} autoComplete="off" placeholder="Why the contract ends" className={FIELD} disabled={busy !== null} />
+            </div>
+          ) : null}
           <p role="alert" className={error ? "text-sm font-medium text-danger" : "sr-only"}>{error}</p>
           <DialogFooter className="gap-2">
-            <button type="button" onClick={onClose} disabled={busy} className={buttonClass({ variant: "outline" })}>Cancel</button>
-            <button type="submit" disabled={busy} className={buttonClass({ variant: "primary" })}>
-              {busy ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : null}
-              Refunded
+            <button type="button" onClick={onClose} disabled={busy !== null} className={buttonClass({ variant: "outline" })}>Cancel</button>
+            {up ? (
+              <button type="button" onClick={() => void submit(true)} disabled={busy !== null} className={buttonClass({ variant: "dark" })}>
+                {busy === "end" ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+                Refund & end contract
+              </button>
+            ) : null}
+            <button type="submit" disabled={busy !== null} className={buttonClass({ variant: "primary" })}>
+              {busy === "refund" ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+              Refund
             </button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The Timesheet entry: the period's sheet opens in a window over the list, as on the Stipend tab (other sheets folded). */
+function SheetsCell({ r, sheets }: { r: HoursRefundRow; sheets: SheetView[] }) {
+  const [open, setOpen] = useState(false);
+  const focus = useReturnFocus();
+  const pick = cycleSheet(sheets, r.plan === "monthly" ? r.period : null);
+  const sub = r.plan === "upfront" ? `Whole contract · ${r.months} ${r.months === 1 ? "month" : "months"}` : r.period ? `Month ${r.month} · ${day(r.period.start)} to ${day(r.period.end)}` : null;
+  return (
+    <div className="whitespace-nowrap">
+      {pick ? (
+        <button type="button" onClick={() => { focus.remember(); setOpen(true); }} className={cn("rounded-sm text-left underline decoration-ink-300 underline-offset-4 hover:decoration-current", FOCUS)}>
+          {r.timesheet}
+        </button>
+      ) : (
+        <p className="text-text-subtle">{r.timesheet}</p>
+      )}
+      {sub ? <p className="text-xs text-text-subtle nums">{sub}</p> : null}
+      {open && pick ? (
+        <Dialog open onOpenChange={(o) => { setOpen(o); if (!o) focus.restore(); }}>
+          <DialogContent showCloseButton={false} className="border-0 bg-transparent p-2 shadow-none sm:max-w-2xl">
+            <DialogTitle className="sr-only">Timesheets of {r.candidate}</DialogTitle>
+            <StipendSheetsWindow person={{ name: `${r.candidate} · ${r.company}`, email: r.email, phone: r.phone }} sheets={sheets} closeLabel="Close" openId={pick.sheet.id} openLabel={pick.forPayout && r.month ? `Month ${r.month}` : "Latest approved"} />
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </div>
   );
 }
 
@@ -156,12 +233,12 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const paid = r?.paidMinor ?? null;
+  const paid = r ? (r.paidMinor == null ? null : r.refundCapMinor) : null;
   const done = r?.state === "refunded";
   // Refund only waits for the month's timesheets; ending the contract can settle the month now.
   const pending = r?.state === "waiting";
   const canRefund = paid != null && !done;
-  const shown = amount ?? (r && canRefund ? asText(hoursRefund({ expectedHours: r.expectedHours, workedHours: r.workedHours, paidLeaveHours: r.paidLeaveHours, paidMinor: paid }).refundMinor) : "");
+  const shown = amount ?? (r && canRefund ? asText(Math.min(paid!, hoursRefund({ expectedHours: r.expectedHours, fixedOffHours: r.fixedOffHours, workedHours: r.workedHours, paidLeaveHours: r.paidLeaveHours, paidMinor: r.paidMinor }).refundMinor)) : "");
 
   async function submit() {
     if (!r) return setError("Pick a company and an engagement.");
@@ -207,10 +284,11 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
             <>
               <Facts
                 items={[
-                  ["Paid last month", paid != null ? m(paid, r.currency) : "Not paid"],
+                  [r.plan === "upfront" ? "Paid upfront" : "Paid last month", r.paidMinor != null ? m(r.paidMinor, r.currency) : "Not paid"],
                   ["Expected working hours", h(r.expectedHours)],
+                  ...(r.fixedOffHours > 0 ? ([["Fixed offs", h(r.fixedOffHours)]] as [string, string][]) : []),
                   ["Hours worked", `${h(r.workedHours)}${r.timesheet === "Approved" ? "" : ` (${r.timesheet.toLowerCase()})`}`],
-                  ...(r.paidLeaveHours > 0 ? ([["Paid leave", h(r.paidLeaveHours)]] as [string, string][]) : []),
+                  ...(r.paidLeaveHours > 0 ? ([["Paid leave unused", h(r.paidLeaveHours)]] as [string, string][]) : []),
                   ["Refund", r.rateMinor > 0 ? `${h(Math.max(0, r.balanceHours))} × ${m(r.rateMinor, r.currency)}` : "—"],
                 ]}
               />
@@ -255,7 +333,7 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
 }
 
 /** Billing › Employers › Refunds (owner sketch, 4 Dec 2026): each running internship's current month, hours against what was paid, and the refund. */
-export function EmployerHoursRefundsTable({ rows, canWrite }: { rows: HoursRefundRow[]; canWrite: boolean }) {
+export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { rows: HoursRefundRow[]; sheets?: Record<string, SheetView[]>; canWrite: boolean }) {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const [open, setOpen] = useState<HoursRefundRow | "manual" | null>(null);
@@ -289,38 +367,59 @@ export function EmployerHoursRefundsTable({ rows, canWrite }: { rows: HoursRefun
     { key: "phone", header: "Phone", csv: (r) => r.phone ?? "", cell: (r) => (r.phone ? <a href={`tel:${r.phone.replace(/\s+/g, "")}`} className="nums whitespace-nowrap hover:underline">{r.phone}</a> : NONE) },
     { key: "email", header: "Email", csv: (r) => r.email ?? "", cell: (r) => (r.email ? <a href={`mailto:${r.email}`} className="block max-w-[13rem] truncate hover:underline" title={r.email}>{r.email}</a> : NONE) },
     {
-      key: "offer", header: "Offer", sortValue: (r) => r.candidate, csv: (r) => `${r.role}: ${r.candidate}${r.band ? ` (${r.band})` : ""}`,
+      key: "offer", header: "Offer letter", sortValue: (r) => r.role, csv: (r) => r.role,
       cell: (r) => (
-        <div className="max-w-[13rem] min-w-0">
-          <p className="truncate font-medium" title={r.role}>{r.role}</p>
-          <p className="truncate text-xs" title={r.candidate}>{r.candidate}</p>
-          <p className="text-xs text-text-subtle">{r.band ?? "No band"}</p>
-        </div>
+        <ViewDocButton view={{ label: r.role, href: `/offer-preview/${encodeURIComponent(r.proposalId)}`, title: `Offer ${r.company} sent to ${r.candidate}` }} className="block max-w-[12rem] truncate text-left whitespace-nowrap">
+          <span className="block max-w-[12rem] truncate" title={r.role}>{r.role}</span>
+        </ViewDocButton>
       ),
     },
+    {
+      key: "candidate", header: "Candidate", sortValue: (r) => r.candidate, csv: (r) => r.candidate,
+      cell: (r) =>
+        r.internId ? (
+          <ViewDocButton view={{ label: r.candidate, href: `/admin/interns/${encodeURIComponent(r.internId)}`, title: r.candidate }} className="block max-w-[10rem] truncate text-left whitespace-nowrap">
+            <span className="block max-w-[10rem] truncate" title={r.candidate}>{r.candidate}</span>
+          </ViewDocButton>
+        ) : (
+          <span>{r.candidate}</span>
+        ),
+    },
+    { key: "band", header: "Band", sortValue: (r) => r.score, csv: (r) => r.band ?? "", cell: (r) => <BandTag band={r.bandKey} score={r.score} /> },
     {
       key: "timesheet", header: "Timesheet", sortValue: (r) => r.timesheet, csv: (r) => `${r.timesheet}${r.period ? ` ${r.period.start} to ${r.period.end}` : ""}`,
-      cell: (r) => (
-        <div className="whitespace-nowrap">
-          <p>{r.timesheet}</p>
-          {r.period ? <p className="text-xs text-text-subtle nums">Month {r.month} · {day(r.period.start)} to {day(r.period.end)}</p> : null}
-        </div>
-      ),
-    },
-    { key: "paid", header: "Paid for the last month", numeric: true, sortValue: (r) => r.paidMinor, csv: (r) => (r.paidMinor == null ? "Not paid" : `${r.currency} ${r.paidMinor / 100}`), cell: (r) => (r.paidMinor == null ? <span className="text-text-subtle">Not paid</span> : <span className="nums whitespace-nowrap">{m(r.paidMinor, r.currency)}</span>) },
-    { key: "expected", header: "Expected working hours", numeric: true, sortValue: (r) => r.expectedHours, csv: (r) => String(r.expectedHours), cell: (r) => <span className="nums">{h(r.expectedHours)}</span> },
-    { key: "worked", header: "No. of hours worked", numeric: true, sortValue: (r) => r.workedHours, csv: (r) => String(r.workedHours), cell: (r) => <span className="nums">{h(r.workedHours)}</span> },
-    {
-      key: "leave", header: "Paid leave balance", numeric: true, sortValue: (r) => r.paidLeaveHours, csv: (r) => `${r.paidLeaveHours} h used, ${r.paidLeaveLeftDays} of ${r.paidLeaveDays} days left`,
-      cell: (r) => (
-        <div className="whitespace-nowrap">
-          <p className="nums">{h(r.paidLeaveHours)}</p>
-          <p className="text-xs text-text-subtle nums">{r.paidLeaveDays ? `${r.paidLeaveLeftDays} of ${r.paidLeaveDays} ${r.paidLeaveDays === 1 ? "day" : "days"} left` : "None allowed"}</p>
-        </div>
-      ),
+      cell: (r) => <SheetsCell r={r} sheets={sheets[r.proposalId] ?? []} />,
     },
     {
-      key: "balance", header: "Balance", numeric: true, sortValue: (r) => r.balanceHours, csv: (r) => (r.balanceHours > 0 ? String(r.balanceHours) : "No refund required"),
+      key: "paid", header: "Paid month", numeric: true, sortValue: (r) => r.paidMinor,
+      csv: (r) => (r.paidMinor == null ? "Not paid" : `${r.plan === "upfront" ? `Upfront ${r.months} months` : `Month ${r.month}`}: ${r.currency} ${r.paidMinor / 100}`),
+      cell: (r) =>
+        r.paidMinor == null ? (
+          <span className="text-text-subtle">Not paid</span>
+        ) : (
+          <div className="whitespace-nowrap">
+            <p className="nums">{m(r.paidMinor, r.currency)}</p>
+            <p className="text-xs text-text-subtle nums">{r.plan === "upfront" ? `Upfront · ${r.months} ${r.months === 1 ? "month" : "months"}` : `Month ${r.month} of ${r.months}`}</p>
+          </div>
+        ),
+    },
+    { key: "expected", header: "Expected working hours", numeric: true, defaultHidden: true, sortValue: (r) => r.expectedHours, csv: (r) => String(r.expectedHours), cell: (r) => <span className="nums">{h(r.expectedHours)}</span> },
+    { key: "fixedoff", header: "Fixed offs", numeric: true, defaultHidden: true, sortValue: (r) => r.fixedOffHours, csv: (r) => String(r.fixedOffHours), cell: (r) => <span className="nums">{h(r.fixedOffHours)}</span> },
+    { key: "worked", header: "No. of hours worked", numeric: true, defaultHidden: true, sortValue: (r) => r.workedHours, csv: (r) => String(r.workedHours), cell: (r) => <span className="nums">{h(r.workedHours)}</span> },
+    {
+      key: "leave", header: "Paid leave unused", numeric: true, defaultHidden: true, sortValue: (r) => r.paidLeaveHours, csv: (r) => (r.plan === "upfront" ? "Not counted (upfront)" : `${r.paidLeaveHours} h, ${r.paidLeaveLeftDays} of ${r.paidLeaveDays} days left`),
+      cell: (r) =>
+        r.plan === "upfront" ? (
+          <span className="text-text-subtle">Not counted</span>
+        ) : (
+          <div className="whitespace-nowrap">
+            <p className="nums">{h(r.paidLeaveHours)}</p>
+            <p className="text-xs text-text-subtle nums">{r.paidLeaveDays ? `${r.paidLeaveLeftDays} of ${r.paidLeaveDays} ${r.paidLeaveDays === 1 ? "day" : "days"} left` : "None allowed"}</p>
+          </div>
+        ),
+    },
+    {
+      key: "balance", header: "Balance", numeric: true, defaultHidden: true, sortValue: (r) => r.balanceHours, csv: (r) => (r.balanceHours > 0 ? String(r.balanceHours) : "No refund required"),
       cell: (r) => (
         <div className="flex flex-col items-end whitespace-nowrap">
           {r.month == null ? NONE : r.balanceHours > 0 ? <p className="nums font-medium">{h(r.balanceHours)}</p> : <p className="text-text-subtle">No refund required</p>}
@@ -329,13 +428,15 @@ export function EmployerHoursRefundsTable({ rows, canWrite }: { rows: HoursRefun
       ),
     },
     {
-      key: "refund", header: "Refund", numeric: true, fixed: true, sortValue: (r) => r.refundMinor, csv: (r) => (r.refundMinor ? `${r.currency} ${r.refundMinor / 100}` : HOURS_STATE_LABEL[r.state]),
+      key: "refund", header: "Refundable", numeric: true, fixed: true, sortValue: (r) => r.refundMinor, csv: (r) => (r.refundMinor ? `${r.currency} ${r.refundMinor / 100}` : HOURS_STATE_LABEL[r.state]),
       className: "sticky right-0 z-[1] bg-[color:var(--admin-panel)] shadow-[inset_1px_0_0_var(--admin-rule)]",
       cell: (r) => (
         <div className={cn("flex flex-col items-end gap-1 rounded-md transition-colors duration-700 motion-reduce:transition-none", flash === r.proposalId && "bg-success-soft")}>
-          {r.state === "refund" ? (
+          {r.state === "refund" || r.state === "if_ended" ? (
             <>
+              {r.state === "if_ended" ? <p className="text-xs whitespace-nowrap text-text-subtle">If ended now</p> : null}
               <p className="nums whitespace-nowrap font-medium">{m(r.refundMinor, r.currency)}</p>
+              <p className="text-xs whitespace-nowrap text-text-subtle nums">{h(Math.max(0, r.balanceHours))} × {m(r.rateMinor, r.currency)}</p>
               {canWrite ? (
                 <button type="button" onClick={() => { focus.remember(); setSaved(null); setOpen(r); }} className={cn(buttonClass({ variant: "primary", size: "sm" }), "whitespace-nowrap")}>
                   Log refund
@@ -373,10 +474,10 @@ export function EmployerHoursRefundsTable({ rows, canWrite }: { rows: HoursRefun
         rowKey={(r) => r.proposalId}
         caption="Employer refunds for hours not worked"
         exportName="Employer refunds"
-        storageKey="emp-hours-refunds-v1"
+        storageKey="emp-hours-refunds-v2"
         pageSize={10}
         initialSort={[]}
-        searchText={(r) => `${r.company} ${r.fpoc ?? ""} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate} ${r.role}`}
+        searchText={(r) => `${r.company} ${r.fpoc ?? ""} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate} ${r.role} ${r.band ?? ""}`}
         searchPlaceholder="Search company, FPOC, candidate"
         empty={filter === "all" ? "No running internships." : `No rows: ${HOURS_STATE_LABEL[filter as HoursState].toLowerCase()}.`}
         toolbar={
