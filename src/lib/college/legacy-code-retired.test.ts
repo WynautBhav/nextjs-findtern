@@ -35,7 +35,9 @@ test("every way to redeem a promo goes through quotePromo, which refuses the col
   const promo = strip(read("lib/promo.ts"));
   const q = promo.slice(promo.indexOf("export async function quotePromo("));
   assert.ok(q.includes("collegeCodeRetiredProblem(row.collegeId, audience)"), "quotePromo asks the retirement rule");
-  assert.ok(q.indexOf("collegeCodeRetiredProblem(") < q.indexOf("promoProblem(row"), "before the cap and discount maths");
+  // The cap and discount maths now read the row through withProductExpiry (product codes end on their IST day, 0068).
+  assert.ok(q.indexOf("promoProblem(withProductExpiry(row)") > 0, "the cap and discount maths are still in quotePromo");
+  assert.ok(q.indexOf("collegeCodeRetiredProblem(") < q.indexOf("promoProblem(withProductExpiry(row)"), "before the cap and discount maths");
 });
 
 test("the student's code field shows the retirement message, not the one generic failure", () => {

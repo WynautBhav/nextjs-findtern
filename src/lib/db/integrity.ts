@@ -60,6 +60,8 @@ export const FOREIGN_KEYS: ForeignKey[] = [
   // Promo codes.
   fk("promo_codes", "college_id", "colleges"),
   fk("promo_code_usages", "promo_code_id", "promo_codes"),
+  fk("promo_code_employers", "promo_code_id", "promo_codes", "cascade"),
+  fk("promo_code_employers", "employer_id", "employers", "cascade"),
   // Colleges.
   fk("college_admins", "college_id", "colleges"),
   fk("college_roster", "college_id", "colleges"),

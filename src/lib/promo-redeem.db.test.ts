@@ -77,13 +77,13 @@ test("employer promo redemption, real SQL", { skip: !enabled && "set PROMO_TEST_
       assert.equal(q.payableMinor, 445_000);
     });
 
-    await t.test("limited code: only the picked employers, everyone else gets the one message", async () => {
+    await t.test("limited code: only the picked employers, everyone else gets the invalid-code answer", async () => {
       const p = await mk({}, ["emp-a", "emp-b", "emp-c"]);
       for (const e of ["emp-a", "emp-b", "emp-c"]) assert.ok((await quote(p.code, e)).ok, e);
       for (const e of ["emp-z", "emp-ab"]) {
         const q = await quote(p.code, e);
         assert.ok(!q.ok);
-        assert.equal(q.error, "This code isn't available for your account.");
+        assert.equal(q.error, "Invalid promo code", "a guess learns nothing: same answer as no such code");
       }
     });
 

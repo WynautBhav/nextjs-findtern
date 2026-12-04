@@ -168,7 +168,7 @@ test("B-53: quotePromo returns the shared refusal and no longer answers 404", as
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("./promo.ts", import.meta.url), "utf8");
   assert.doesNotMatch(src, /status: 404/);
-  assert.equal(src.match(/\bINVALID_PROMO\b/g)?.length, 4, "import + null byte, unknown or off, waiver that discounts nothing");
+  assert.equal(src.match(/\bINVALID_PROMO\b/g)?.length, 5, "import + null byte, unknown or off, not on a limited code's list (4 Dec: a guess learns nothing), waiver that discounts nothing");
   assert.match(src, /deadWaiver\) return \{ ok: false, error: deadWaiver, status: 422 \}/);
 });
 

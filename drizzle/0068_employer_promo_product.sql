@@ -14,10 +14,12 @@ BEGIN
 END $$;
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "promo_code_employers" (
-  "promo_code_id" varchar NOT NULL REFERENCES "promo_codes"("id") ON DELETE CASCADE,
-  "employer_id" varchar NOT NULL REFERENCES "employers"("id") ON DELETE CASCADE,
+  "promo_code_id" varchar NOT NULL,
+  "employer_id" varchar NOT NULL,
   "created_at" timestamp DEFAULT now(),
-  PRIMARY KEY ("promo_code_id", "employer_id")
+  CONSTRAINT promo_code_employers_pkey PRIMARY KEY ("promo_code_id", "employer_id"),
+  CONSTRAINT promo_code_employers_promo_code_id_fkey FOREIGN KEY ("promo_code_id") REFERENCES "promo_codes"("id") ON DELETE CASCADE,
+  CONSTRAINT promo_code_employers_employer_id_fkey FOREIGN KEY ("employer_id") REFERENCES "employers"("id") ON DELETE CASCADE
 );
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "promo_code_employers_employer_idx" ON "promo_code_employers" ("employer_id");

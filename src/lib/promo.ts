@@ -4,7 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { isFullWaiver, waiverRowProblem } from "@/lib/full-waiver";
 import { chargePromoMiss, chargeWaiverRedeem, promoBlockedMessage, promoGuessBlock, waiverBlockedMessage, waiverRedeemBlock } from "@/lib/promo-throttle";
 import { clientIp } from "@/lib/security/rate-limit";
-import { INVALID_PROMO, productPromoProblem, withProductExpiry, type ProductMinor, collegeCodeMemberProblem, collegeCodeRetiredProblem, collegeCodeProblem, employerPromoTooLarge, promoAudienceProblem, promoDiscount, promoHoldProblem, PROMO_HOLD_MINUTES, promoProblem, seatFreeWhere, type PromoAudience } from "@/lib/promo-rules";
+import { INVALID_PROMO, PROMO_NOT_FOR_ACCOUNT, productPromoProblem, withProductExpiry, type ProductMinor, collegeCodeMemberProblem, collegeCodeRetiredProblem, collegeCodeProblem, employerPromoTooLarge, promoAudienceProblem, promoDiscount, promoHoldProblem, PROMO_HOLD_MINUTES, promoProblem, seatFreeWhere, type PromoAudience } from "@/lib/promo-rules";
 
 /**
  * Promo codes against a real order: shared by the intern activation payment
@@ -45,18 +45,19 @@ export async function quotePromo(input: {
   if (!row || !row.isActive) return INVALID_PROMO;
 
   const audience = input.audience ?? (await audienceOf(input.subjectId));
+  const retired = collegeCodeRetiredProblem(row.collegeId, audience);
+  if (retired) return { ok: false, error: retired, status: 400 };
   // A code with a product: only its picked employers (none picked = every employer), only on a checkout that holds that product.
   const product = row.product;
   if (product) {
     const allowed = await db.select({ id: schema.promoCodeEmployers.employerId }).from(schema.promoCodeEmployers).where(eq(schema.promoCodeEmployers.promoCodeId, row.id));
     const refused = productPromoProblem({ product }, { audience, subjectId: input.subjectId, allowedEmployerIds: allowed.map((a) => a.id), productMinor: input.productMinor ?? {} });
+    // Not on the code's list: the same answer as a code that doesn't exist, so a guess learns nothing (security review, 4 Dec).
+    if (refused === PROMO_NOT_FOR_ACCOUNT) return INVALID_PROMO;
     if (refused) return { ok: false, error: refused, status: 400 };
   }
   const scopeProblem = promoAudienceProblem(row.appliesTo, audience);
   if (scopeProblem) return { ok: false, error: scopeProblem, status: 400 };
-
-  const retired = collegeCodeRetiredProblem(row.collegeId, audience);
-  if (retired) return { ok: false, error: retired, status: 400 };
 
   // A full waiver is the one code that takes the hiring fee too: the whole order is discountable.
   const waiver = isFullWaiver(row);
