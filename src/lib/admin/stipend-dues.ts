@@ -225,7 +225,9 @@ export function employerSide(proposalId: string, offer: Offer, orders: OrderLike
   return {
     currency: offer.currency,
     monthlyMinor,
-    totalMinor: offer.totalMinor ?? monthlyMinor * months,
+    // The stipend part only. offer.totalMinor is monthly × months PLUS the hiring fee (offer.ts), so a paid-in-full hire
+    // counted its fee twice on the money trees (reconciliation, 4 Dec 2026): the fee is its own figure (hireMoney.fee).
+    totalMinor: monthlyMinor * months,
     months,
     paidMonths: covered,
     plan,

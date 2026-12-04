@@ -263,3 +263,12 @@ test("shortMinor: 0 when paid and remaining add up to the total, the gap when a 
   const [over] = stipendDues([hired("p1", offer)], [payout(1_500_000)], 7.5);
   assert.equal(over.shortMinor, 0);
 });
+
+test("a paid-in-full hire's stipend is monthly × months, never the offer total that also holds the hiring fee (4 Dec reconciliation)", () => {
+  // ₹20,000 a month for 3 months + a ₹5,000 hiring fee: the offer total is ₹65,000; the stipend part is ₹60,000.
+  const offer = parseOffer({ duration: "3m", monthlyAmount: 20000, totalPrice: 65000, startDate: "2026-11-01" }, "INR");
+  const side = employerSide("p1", offer, [{ status: "paid", raw: { notes: { proposalIds: ["p1"], paymentMode: "total" } } }]);
+  assert.equal(side.paidInFull, true);
+  assert.equal(side.totalMinor, 6_000_000);
+  assert.equal(side.dueMinor, 0);
+});
