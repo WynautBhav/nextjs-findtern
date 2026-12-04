@@ -97,6 +97,8 @@ export type HoursRefundRow = {
   expectedHours: number;
   /** Fixed offs and holidays on working days this month (monthly only; 0 upfront). */
   fixedOffHours: number;
+  /** Fixed offs the timesheet marks on the week's days off (weekends): already outside the booked hours, so not taken off. */
+  weeklyOffDays: number;
   workedHours: number;
   /** The unused paid leave counted as hours (monthly only; 0 upfront). */
   paidLeaveHours: number;
@@ -157,14 +159,15 @@ export const WORK_DAYS: Record<WeeklySchedule, readonly number[]> = { mon_fri: [
 const SHEET_LABEL: Record<string, string> = { approved: "Approved", submitted: "Submitted", draft: "Draft", rejected: "Rejected" };
 
 /** Hours of a month from its sheets: worked from approved ones only; a day listed by two sheets counts once. Final when approved sheets cover every day. */
-export function monthHours(sheets: readonly HoursSheet[], period: Period, workDays: readonly number[] = WORK_DAYS.mon_fri): { workedHours: number; leaveHours: number; fixedOffHours: number; label: string; final: boolean } {
+export function monthHours(sheets: readonly HoursSheet[], period: Period, workDays: readonly number[] = WORK_DAYS.mon_fri): { workedHours: number; leaveHours: number; fixedOffHours: number; weeklyOffDays: number; label: string; final: boolean } {
   const mine = sheets.filter((s) => s.periodStart.slice(0, 10) <= period.end && s.periodEnd.slice(0, 10) >= period.start);
-  if (mine.length === 0) return { workedHours: 0, leaveHours: 0, fixedOffHours: 0, label: "Not submitted", final: false };
+  if (mine.length === 0) return { workedHours: 0, leaveHours: 0, fixedOffHours: 0, weeklyOffDays: 0, label: "Not submitted", final: false };
   const approvedSheets = mine.filter((s) => s.status === "approved");
   const seen = new Set<string>();
   let workedHours = 0;
   let leaveHours = 0;
   let fixedOffHours = 0;
+  let weeklyOffDays = 0;
   for (const s of approvedSheets) {
     for (const d of dayDetails(s.entries, new Date(s.periodStart), new Date(s.periodEnd))) {
       if (d.date < period.start || d.date > period.end || seen.has(d.date)) continue;
@@ -172,7 +175,10 @@ export function monthHours(sheets: readonly HoursSheet[], period: Period, workDa
       workedHours += d.hours;
       if (d.status === "Absent" || d.status === "Leave") leaveHours += DEFAULT_DAY_HOURS;
       // A fixed off or holiday on a day the offer works lowers the month's hours; one on a weekend off was never booked.
-      if ((d.status === "Fixed off" || d.status === "Holiday") && workDays.includes(new Date(`${d.date}T00:00:00Z`).getUTCDay())) fixedOffHours += DEFAULT_DAY_HOURS;
+      if (d.status === "Fixed off" || d.status === "Holiday") {
+        if (workDays.includes(new Date(`${d.date}T00:00:00Z`).getUTCDay())) fixedOffHours += DEFAULT_DAY_HOURS;
+        else weeklyOffDays += 1;
+      }
     }
   }
   // The weakest sheet names the month: one still in draft means the month is not final.
@@ -181,7 +187,7 @@ export function monthHours(sheets: readonly HoursSheet[], period: Period, workDa
   // Final only when approved sheets cover every day of the month: days still to come are not "not worked".
   const covered = uncoveredParts(period, approvedSheets.map((x) => ({ start: x.periodStart.slice(0, 10), end: x.periodEnd.slice(0, 10) }))).length === 0;
   const label = worst === "approved" && !covered ? "Part approved" : (SHEET_LABEL[worst] ?? worst);
-  return { workedHours: r2(workedHours), leaveHours, fixedOffHours, label, final: covered && approvedSheets.length === mine.length };
+  return { workedHours: r2(workedHours), leaveHours, fixedOffHours, weeklyOffDays, label, final: covered && approvedSheets.length === mine.length };
 }
 
 /** Did this page already refund month `k` of the hire on `order` (the order that paid that month)? The timesheet-credit paths ask too, so a month is never given back twice. */
@@ -253,7 +259,7 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
       paidLeaveDays,
     };
     if (!cur) {
-      rows.push({ ...base, plan: lg.plan === "upfront" ? "upfront" : "monthly", month: null, period: null, timesheet: "Not started", paidMinor: null, refundCapMinor: 0, orderRowId: null, expectedHours, fixedOffHours: 0, workedHours: 0, paidLeaveHours: 0, paidLeaveLeftDays: paidLeaveDays, balanceHours: 0, rateMinor: 0, refundMinor: 0, state: "not_started" });
+      rows.push({ ...base, plan: lg.plan === "upfront" ? "upfront" : "monthly", month: null, period: null, timesheet: "Not started", paidMinor: null, refundCapMinor: 0, orderRowId: null, expectedHours, fixedOffHours: 0, weeklyOffDays: 0, workedHours: 0, paidLeaveHours: 0, paidLeaveLeftDays: paidLeaveDays, balanceHours: 0, rateMinor: 0, refundMinor: 0, state: "not_started" });
       continue;
     }
     const ledger = lg;
@@ -288,6 +294,7 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
         orderRowId: order?.id ?? null,
         expectedHours: totalHours,
         fixedOffHours: 0,
+        weeklyOffDays: 0,
         workedHours: hrs.workedHours,
         paidLeaveHours: 0,
         paidLeaveLeftDays: paidLeaveDays,
@@ -328,6 +335,7 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
         orderRowId: order?.id ?? null,
         expectedHours,
         fixedOffHours: hrs.fixedOffHours,
+        weeklyOffDays: hrs.weeklyOffDays,
         workedHours: hrs.workedHours,
         paidLeaveHours,
         paidLeaveLeftDays: leftDays,

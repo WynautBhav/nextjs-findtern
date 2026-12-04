@@ -97,7 +97,7 @@ function Breakdown({ r }: { r: HoursRefundRow }) {
   const up = r.plan === "upfront";
   const lines: [string, string][] = [
     [up ? `Estimated hours · ${r.months} ${r.months === 1 ? "month" : "months"}` : "Estimated hours", h(r.expectedHours)],
-    ...(!up ? ([["Fixed offs", r.fixedOffHours ? `− ${h(r.fixedOffHours)}` : "0 h"]] as [string, string][]) : []),
+    ...(!up ? ([[`Fixed offs (timesheet)${r.weeklyOffDays ? ` · ${r.weeklyOffDays} weekly offs not counted` : ""}`, r.fixedOffHours ? `− ${h(r.fixedOffHours)}` : "0 h"]] as [string, string][]) : []),
     ["Worked, approved", `− ${h(r.workedHours)}`],
     ...(!up ? ([[`Paid leave unused${r.paidLeaveHours ? ` · ${r.paidLeaveLeftDays} ${r.paidLeaveLeftDays === 1 ? "day" : "days"}` : ""}`, r.paidLeaveHours ? `− ${h(r.paidLeaveHours)}` : "0 h"]] as [string, string][]) : []),
   ];
@@ -241,7 +241,7 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
   const [pick, setPick] = useState("");
   const r = engagements.find((e) => e.proposalId === pick) ?? (engagements.length === 1 ? engagements[0] : null);
   const [amount, setAmount] = useState<string | null>(null);
-  const [mode, setMode] = useState<"refund" | "end">("refund");
+  const [picked, setPicked] = useState<"refund" | "end">("refund");
   const [reference, setReference] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -251,6 +251,9 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
   // Refund only waits for the month's timesheets; ending the contract can settle the month now.
   const pending = r?.state === "waiting";
   const canRefund = paid != null && !done;
+  // Nothing to refund (no stipend paid, or already refunded): ending the contract is the only choice, so it is the one selected.
+  const mode = canRefund ? picked : "end";
+  const setMode = setPicked;
   const shown = amount ?? (r && canRefund ? asText(Math.min(paid!, hoursRefund({ expectedHours: r.expectedHours, fixedOffHours: r.fixedOffHours, workedHours: r.workedHours, paidLeaveHours: r.paidLeaveHours, paidMinor: r.paidMinor }).refundMinor)) : "");
 
   async function submit() {
@@ -297,7 +300,7 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
             <>
               <Facts
                 items={[
-                  [r.plan === "upfront" ? "Paid upfront" : "Paid last month", r.paidMinor != null ? m(r.paidMinor, r.currency) : "Not paid"],
+                  [r.plan === "upfront" ? "Stipend paid upfront" : "Stipend paid last month", r.paidMinor != null ? m(r.paidMinor, r.currency) : "None"],
                   ["Expected working hours", h(r.expectedHours)],
                   ...(r.fixedOffHours > 0 ? ([["Fixed offs", h(r.fixedOffHours)]] as [string, string][]) : []),
                   ["Hours worked", `${h(r.workedHours)}${r.timesheet === "Approved" ? "" : ` (${r.timesheet.toLowerCase()})`}`],
@@ -306,13 +309,13 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
                 ]}
               />
               {pending ? <p className="text-sm text-text-subtle">Timesheets not all approved yet: refund after approval, or end the contract now.</p> : null}
-              {canRefund ? <AmountField id={`${uid}-amt`} currency={r.currency} value={shown} onChange={setAmount} cap={paid!} disabled={busy} /> : <p className="text-sm text-text-subtle">{done ? "This month was already refunded." : "This month is not paid: you can only end the contract."}</p>}
+              {canRefund ? <AmountField id={`${uid}-amt`} currency={r.currency} value={shown} onChange={setAmount} cap={paid!} disabled={busy} /> : <p className="text-sm text-text-subtle">{done ? (r.plan === "upfront" ? "Already refunded. You can still end the contract." : "This month was already refunded. You can still end the contract.") : r.plan === "upfront" ? "No stipend was paid on this contract, so there is nothing to refund. You can only end the contract." : "This month's stipend is not paid, so there is nothing to refund. You can only end the contract."}</p>}
               <fieldset>
                 <legend className="mb-1.5 text-sm font-medium">What to do</legend>
                 <div role="radiogroup" className="grid grid-cols-2 gap-2">
                   {(["refund", "end"] as const).map((k) => (
-                    <label key={k} className={cn("flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring", mode === k ? "border-foreground bg-[color:var(--admin-panel-2)] font-medium" : "border-[color:var(--admin-rule)] text-text-subtle hover:text-foreground")}>
-                      <input type="radio" name={`${uid}-mode`} value={k} checked={mode === k} onChange={() => setMode(k)} className="size-4 accent-[color:var(--color-primary)]" disabled={busy} />
+                    <label key={k} className={cn("flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50", mode === k ? "border-foreground bg-[color:var(--admin-panel-2)] font-medium" : "border-[color:var(--admin-rule)] text-text-subtle hover:text-foreground")}>
+                      <input type="radio" name={`${uid}-mode`} value={k} checked={mode === k} onChange={() => setMode(k)} className="size-4 accent-[color:var(--color-primary)]" disabled={busy || (k === "refund" && !canRefund)} />
                       {k === "refund" ? "Refund only" : "Refund & end contract"}
                     </label>
                   ))}
@@ -439,7 +442,19 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
       ),
     },
     { key: "expected", header: "Expected working hours", numeric: true, defaultHidden: true, sortValue: (r) => r.expectedHours, csv: (r) => String(r.expectedHours), cell: (r) => <span className="nums">{h(r.expectedHours)}</span> },
-    { key: "fixedoff", header: "Fixed offs", numeric: true, defaultHidden: true, sortValue: (r) => r.fixedOffHours, csv: (r) => String(r.fixedOffHours), cell: (r) => <span className="nums">{h(r.fixedOffHours)}</span> },
+    {
+      key: "fixedoff", header: "Fixed offs", numeric: true, sortValue: (r) => r.fixedOffHours,
+      csv: (r) => (r.plan === "upfront" ? "Not counted (upfront)" : `${r.fixedOffHours} h on working days; ${r.weeklyOffDays} weekly offs not counted`),
+      cell: (r) =>
+        r.plan === "upfront" ? (
+          <span className="text-text-subtle">Not counted</span>
+        ) : (
+          <div className="whitespace-nowrap">
+            <p className="nums">{h(r.fixedOffHours)}</p>
+            <p className="text-xs text-text-subtle nums">{r.month == null ? "From the timesheet" : `${r.fixedOffHours / 8} ${r.fixedOffHours === 8 ? "day" : "days"} on working days${r.weeklyOffDays ? ` · ${r.weeklyOffDays} weekly offs not counted` : ""}`}</p>
+          </div>
+        ),
+    },
     { key: "worked", header: "No. of hours worked", numeric: true, defaultHidden: true, sortValue: (r) => r.workedHours, csv: (r) => String(r.workedHours), cell: (r) => <span className="nums">{h(r.workedHours)}</span> },
     {
       key: "leave", header: "Paid leave unused", numeric: true, defaultHidden: true, sortValue: (r) => r.paidLeaveHours, csv: (r) => (r.plan === "upfront" ? "Not counted (upfront)" : `${r.paidLeaveHours} h, ${r.paidLeaveLeftDays} of ${r.paidLeaveDays} days left`),
@@ -509,7 +524,7 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
         rowKey={(r) => r.proposalId}
         caption="Employer refunds for hours not worked"
         exportName="Employer refunds"
-        storageKey="emp-hours-refunds-v3"
+        storageKey="emp-hours-refunds-v4"
         pageSize={10}
         initialSort={[]}
         searchText={(r) => `${r.company} ${r.fpoc ?? ""} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate} ${r.role} ${r.band ?? ""}`}

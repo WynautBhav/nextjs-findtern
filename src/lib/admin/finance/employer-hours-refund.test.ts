@@ -58,7 +58,7 @@ test("current month: the engagement month holding today; the last one after the 
 test("month hours: approved sheets only, a day counted once, the weakest sheet names the month", () => {
   const h = hire(1);
   const p = { start: "2026-11-20", end: "2026-12-19" };
-  assert.deepEqual(monthHours([sheet(h, 10)], p), { workedHours: 80, leaveHours: 0, fixedOffHours: 0, label: "Approved", final: true });
+  assert.deepEqual(monthHours([sheet(h, 10)], p), { workedHours: 80, leaveHours: 0, fixedOffHours: 0, weeklyOffDays: 0, label: "Approved", final: true });
   // Same days in two approved sheets: once.
   assert.equal(monthHours([sheet(h, 10), sheet(h, 10)], p).workedHours, 80);
   // A submitted sheet's hours are not final.
@@ -207,6 +207,8 @@ test("monthly, owner brief: (160 − fixed offs) − (worked + unused paid leave
   const sh = { proposalId: "p1", status: "approved", periodStart: "2026-11-20T00:00:00.000Z", periodEnd: "2026-12-19T00:00:00.000Z", entries };
   const [row] = hoursRefundRows([h], [sh], [monthOrder(h)], [], TODAY);
   assert.equal(row.fixedOffHours, 24);
+  // The Saturday marked Fixed off is a weekly off: shown, never taken off the booked hours.
+  assert.equal(row.weeklyOffDays, 1);
   assert.equal(row.workedHours, 96);
   assert.equal(row.paidLeaveHours, 16);
   assert.equal(row.paidLeaveLeftDays, 2);
