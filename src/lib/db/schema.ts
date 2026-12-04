@@ -1021,10 +1021,24 @@ export const promoCodes = pgTable("promo_codes", {
    * and usages key on the row id, so usedCount and the seat cap stay continuous across a rotation.
    */
   collegeId: varchar("college_id"),
+  /** Employer codes (drizzle/0068): the one product the code discounts. Null on older codes, which apply as before. */
+  product: text("product"), // "hiring_fee" | "stipend" | "fulltime_conversion" | "pro"
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (t) => ({
+  promoCodesProductChk: check("promo_codes_product_check", sql`${t.product} IS NULL OR ${t.product} IN ('hiring_fee', 'stipend', 'fulltime_conversion', 'pro')`),
+  promoCodesCodeCiUnique: uniqueIndex("promo_codes_code_ci_unique").on(sql`lower(btrim(${t.code}))`),
   promoCodesCollegeUnique: uniqueIndex("promo_codes_college_id_unique").on(t.collegeId).where(sql`${t.collegeId} is not null`),
+}));
+
+/** An employer promo code limited to picked employers (drizzle/0068). A code with no rows here is open to every employer. */
+export const promoCodeEmployers = pgTable("promo_code_employers", {
+  promoCodeId: varchar("promo_code_id").notNull().references(() => promoCodes.id, { onDelete: "cascade" }),
+  employerId: varchar("employer_id").notNull().references(() => employers.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.promoCodeId, t.employerId] }),
+  employerIdx: index("promo_code_employers_employer_idx").on(t.employerId),
 }));
 
 export type PromoCode = typeof promoCodes.$inferSelect;
