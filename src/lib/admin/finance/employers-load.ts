@@ -48,7 +48,7 @@ async function testEmployerIds(): Promise<Set<string>> {
 }
 
 /** Accepted offers still waiting on payment (the pipeline's, the sidebar badge's and the dashboard's set). */
-async function loadPendingRows(): Promise<PaymentRow[]> {
+export async function loadPendingRows(): Promise<PaymentRow[]> {
   const pr = schema.proposals;
   const [feeSetting, rows] = await Promise.all([
     getPerHireFeeSetting(),
