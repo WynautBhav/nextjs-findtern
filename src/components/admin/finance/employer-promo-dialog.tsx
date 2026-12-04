@@ -155,7 +155,7 @@ function PromoForm({ editing, employers, today, close }: { editing: PromoRow | n
         </div>
 
         <fieldset className="space-y-2">
-          <legend className={LABEL}>Who can use it</legend>
+          <legend className={LABEL}>Employers</legend>
           {(
             [
               ["all", "All employers"],
