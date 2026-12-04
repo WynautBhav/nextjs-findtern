@@ -15,6 +15,7 @@ import {
   INVOICE_VALUE,
   invoiceCategory,
   invoiceCycle,
+  cycleSpan,
   invoiceDay,
   invoiceDocHref,
   pendingCycle,
@@ -280,4 +281,13 @@ test("date filter: From and To are India days, both included; an open end is ope
   assert.ok(rows.length >= 20, "tested with 20+ rows");
   // Dates combine with the pills.
   assert.ok(filterInvoices(rows, { ...NO_FILTERS, from: mid, status: "paid" }).every((r) => r.state === "paid" && invoiceDay(r) >= mid));
+});
+
+test("cycleSpan reads the Cycle label back as months for the segmented bar", () => {
+  assert.deepEqual(cycleSpan("Month 2 of 6"), { from: 2, to: 2, of: 6 });
+  assert.deepEqual(cycleSpan("Months 1–3 of 3"), { from: 1, to: 3, of: 3 });
+  assert.deepEqual(cycleSpan("Months 3–4 of 6 · 2 hires"), { from: 3, to: 4, of: 6 });
+  assert.equal(cycleSpan("Mixed months"), null);
+  assert.equal(cycleSpan(null), null);
+  assert.equal(cycleSpan("Month 7 of 6"), null);
 });

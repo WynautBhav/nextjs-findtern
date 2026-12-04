@@ -17,6 +17,8 @@ import {
   stipendStatus,
   stipendSummary,
   timesheetLine,
+  cycleSheet,
+  dueInRange,
   type StipendHire,
   type StipendOrder,
 } from "./employer-stipend.ts";
@@ -322,4 +324,30 @@ test("24 hires: every row carries its own sheets, credits and month (not 1-of-1)
     assert.equal(r.nextMonth?.k, 2);
     assert.equal(r.lastPaidFor, "Month 1");
   }
+});
+
+test("cycleSheet: the sheet of the upcoming payment's month; else the latest approved; else the latest", () => {
+  const sh = (id: string, start: string, end: string, status: string) => ({ id, start, end, status, days: [] });
+  const oct = sh("a", "2026-10-24", "2026-11-23", "approved");
+  const nov = sh("b", "2026-11-24", "2026-12-23", "approved");
+  const dec = sh("c", "2026-12-24", "2027-01-23", "submitted");
+  assert.equal(cycleSheet([]), null);
+  assert.deepEqual(cycleSheet([oct, nov, dec], { start: "2026-10-24", end: "2026-11-23" }), { sheet: oct, forPayout: true });
+  assert.deepEqual(cycleSheet([oct, nov, dec], { start: "2026-12-24", end: "2027-01-23" }), { sheet: dec, forPayout: true });
+  assert.deepEqual(cycleSheet([oct, nov, dec], { start: "2027-01-24", end: "2027-02-23" }), { sheet: nov, forPayout: false });
+  assert.deepEqual(cycleSheet([oct, nov, dec]), { sheet: nov, forPayout: false });
+  assert.deepEqual(cycleSheet([sh("d", "2026-10-01", "2026-10-31", "draft")]), { sheet: sh("d", "2026-10-01", "2026-10-31", "draft"), forPayout: false });
+});
+
+test("dueInRange: rows whose next payment falls in From–To, and that money ₹ and $ apart", () => {
+  const row = (id: string, nextDueOn: string | null, nextNetMinor: number, currency: "INR" | "USD" = "INR") => ({ proposalId: id, nextDueOn, nextNetMinor, currency });
+  const rows = [row("a", "2026-11-30", 100_00), row("b", "2026-12-05", 250_00), row("c", "2026-12-20", 40_00, "USD"), row("d", null, 999_00)];
+  const all = dueInRange(rows, "", "");
+  assert.equal(all.rows.length, 4);
+  const dec = dueInRange(rows, "2026-12-01", "2026-12-31");
+  assert.deepEqual(dec.rows.map((r) => r.proposalId), ["b", "c"]);
+  assert.equal(dec.due.inr, 250_00);
+  assert.equal(dec.due.usd, 40_00);
+  assert.deepEqual(dueInRange(rows, "", "2026-12-05").rows.map((r) => r.proposalId), ["a", "b"]);
+  assert.deepEqual(dueInRange(rows, "2026-12-06", "").rows.map((r) => r.proposalId), ["c"]);
 });

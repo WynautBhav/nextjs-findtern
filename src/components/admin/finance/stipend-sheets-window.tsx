@@ -16,7 +16,8 @@ const periodText = (s: SheetView) => `${formatDate(s.start)} – ${formatDate(s.
  * The second window beside Log a payment: the student's timesheets, every period with each day's status and hours.
  * It sits inside the payment dialog's content (one focus trap, one Escape), after the payment window in tab order.
  */
-export function StipendSheetsWindow({ person, sheets, closeLabel = "Close both windows" }: { person: SheetPerson; sheets: SheetView[]; closeLabel?: string }) {
+/** `openId`: only that sheet starts open, marked, and scrolled to (the Employers Stipend tab's Timesheet entry); the rest fold. */
+export function StipendSheetsWindow({ person, sheets, closeLabel = "Close both windows", openId, openLabel }: { person: SheetPerson; sheets: SheetView[]; closeLabel?: string; openId?: string; openLabel?: string }) {
   const approved = approvedTotals(sheets);
   return (
     <section aria-label={`Timesheets of ${person.name}`} className="relative flex w-full min-w-0 flex-col rounded-lg border bg-background shadow-lg xl:sticky xl:top-0 xl:max-h-[calc(100dvh-3rem)] xl:flex-1">
@@ -44,10 +45,16 @@ export function StipendSheetsWindow({ person, sheets, closeLabel = "Close both w
             {sheets.map((s) => {
               const t = sheetTotals(s.days);
               return (
-                <details key={s.id} open className="group rounded-md border border-[color:var(--admin-rule)]">
+                <details
+                  key={s.id}
+                  open={!openId || s.id === openId}
+                  ref={s.id === openId ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+                  className={s.id === openId ? "group rounded-md border border-success/50 bg-success/5" : "group rounded-md border border-[color:var(--admin-rule)]"}
+                >
                   <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                     <span className="nums font-medium tabular-nums">{periodText(s)}</span>
                     <StatusBadge value={s.status} />
+                    {s.id === openId && openLabel ? <span className="text-xs font-medium text-success">{openLabel}</span> : null}
                     <span className="nums ml-auto text-xs text-text-subtle tabular-nums">
                       {t.present} present · {t.absent} absent · {t.off} off{t.unfilled ? ` · ${t.unfilled} not filled` : ""} · <span className="font-medium text-foreground">{t.hours} h</span>
                     </span>

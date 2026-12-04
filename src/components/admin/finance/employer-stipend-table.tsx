@@ -12,7 +12,8 @@ import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/
 import { StipendSheetsWindow } from "@/components/admin/finance/stipend-sheets-window";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { agoLabel } from "@/components/admin/triage/format";
-import { STIPEND_HEADER, STIPEND_STATUSES, STIPEND_STATUS_LABEL, stipendCsv, stipendNudge, type StipendRow, type StipendStatus } from "@/lib/admin/finance/employer-stipend";
+import { cycleSheet, dueInRange, STIPEND_HEADER, STIPEND_STATUSES, STIPEND_STATUS_LABEL, stipendCsv, stipendNudge, timesheetLine, type StipendRow, type StipendStatus } from "@/lib/admin/finance/employer-stipend";
+import { DateInput } from "@/components/admin/date-input";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,8 @@ import { useReturnFocus } from "@/components/ui/return-focus";
 
 const NONE = <span className="text-text-subtle">—</span>;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+/** The Invoices tab's date field. */
+const DATE = "h-9 rounded-md border border-ink-300 bg-transparent px-2 text-sm nums outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 touch:h-11";
 const m = (minor: number, cur: string) => formatMoney(minor, cur, { zeroLabel: false });
 const TONE: Record<StipendStatus, StatusTone> = { overdue: "danger", due: "warning", week: "info", upcoming: "neutral" };
 const ORDER: Record<StipendStatus, number> = { overdue: 0, due: 1, week: 2, upcoming: 3 };
@@ -78,23 +81,32 @@ function NudgeCell({ r, nudgedLabel, onSent }: { r: StipendRow; nudgedLabel: str
   );
 }
 
-/** Latest timesheet line, and every sheet day by day in a window over the list (the Intern stipend tab's window). */
+/**
+ * The Timesheet entry opens the sheet of the upcoming payment's month (else the latest approved one) in a window over
+ * the list, with every other sheet folded. The latest sheet's state stays under it when it is a newer one.
+ */
 function SheetsCell({ r }: { r: StipendRow }) {
   const [open, setOpen] = useState(false);
   const focus = useReturnFocus();
+  const pick = cycleSheet(r.sheets, r.nextMonth);
+  if (!pick) return <span className="block whitespace-nowrap text-text-subtle">{r.timesheet}</span>;
+  const { sheet, forPayout } = pick;
+  const line = timesheetLine({ status: sheet.status, periodStart: sheet.start, periodEnd: sheet.end });
   return (
-    <div className="flex min-w-max flex-col items-start gap-1">
-      <span className={cn("block whitespace-nowrap", r.timesheet === "None yet" && "text-text-subtle")}>{r.timesheet}</span>
-      {r.sheets.length ? (
-        <button type="button" onClick={() => { focus.remember(); setOpen(true); }} className={cn("rounded-sm text-xs font-medium whitespace-nowrap underline-offset-4 hover:underline", FOCUS)}>
-          View timesheets <span className="nums text-text-subtle">{r.sheets.length}</span>
-        </button>
-      ) : null}
+    <div className="flex min-w-max flex-col items-start gap-0.5">
+      <button type="button" onClick={() => { focus.remember(); setOpen(true); }} className={cn("rounded-sm text-left font-medium whitespace-nowrap underline decoration-ink-300 underline-offset-4 hover:decoration-current", FOCUS)}>
+        {line}
+      </button>
+      <span className="text-xs whitespace-nowrap text-text-subtle">
+        {line !== r.timesheet ? `Latest: ${r.timesheet} · ` : ""}
+        <span className="nums">{r.sheets.length}</span> {r.sheets.length === 1 ? "sheet" : "sheets"}
+        {forPayout && r.nextMonth ? ` · for month ${r.nextMonth.k}` : ""}
+      </span>
       {open ? (
         <Dialog open onOpenChange={(o) => { setOpen(o); if (!o) focus.restore(); }}>
           <DialogContent showCloseButton={false} className="border-0 bg-transparent p-2 shadow-none sm:max-w-2xl">
             <DialogTitle className="sr-only">Timesheets of {r.candidate}</DialogTitle>
-            <StipendSheetsWindow person={{ name: `${r.candidate} · ${r.company}`, email: r.email, phone: r.phone }} sheets={r.sheets} closeLabel="Close" />
+            <StipendSheetsWindow person={{ name: `${r.candidate} · ${r.company}`, email: r.email, phone: r.phone }} sheets={r.sheets} closeLabel="Close" openId={sheet.id} openLabel={forPayout && r.nextMonth ? `Month ${r.nextMonth.k} payout` : "Latest approved"} />
           </DialogContent>
         </Dialog>
       ) : null}
@@ -146,13 +158,18 @@ function RollOver({ r }: { r: StipendRow }) {
  */
 export function EmployerStipendTable({ rows, lastNudge, nowMs, canWrite = false }: { rows: StipendRow[]; lastNudge: Record<string, string>; nowMs: number; canWrite?: boolean }) {
   const [filter, setFilter] = useState<Filter>("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [sentAt, setSentAt] = useState<Record<string, number>>({});
+  // The date range comes first: the status counts and the total are of the rows in range.
+  const ranged = useMemo(() => dueInRange(rows, from, to).rows, [rows, from, to]);
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: rows.length, overdue: 0, due: 0, week: 0, upcoming: 0 };
-    for (const r of rows) c[r.status] += 1;
+    const c: Record<Filter, number> = { all: ranged.length, overdue: 0, due: 0, week: 0, upcoming: 0 };
+    for (const r of ranged) c[r.status] += 1;
     return c;
-  }, [rows]);
-  const list = filter === "all" ? rows : rows.filter((r) => r.status === filter);
+  }, [ranged]);
+  const list = filter === "all" ? ranged : ranged.filter((r) => r.status === filter);
+  const due = dueInRange(list, "", "").due;
   const nudged = (employerId: string) => (sentAt[employerId] ? "Nudged just now" : lastNudge[employerId] ? `Nudged ${agoLabel(lastNudge[employerId], nowMs) ?? "earlier"}` : null);
 
   const H = STIPEND_HEADER;
@@ -173,12 +190,17 @@ export function EmployerStipendTable({ rows, lastNudge, nowMs, canWrite = false 
     {
       key: "offer", header: H.offer, sortValue: (r) => r.candidate, csv: (r) => csv(r, "offer"),
       cell: (r) => (
-        <div className="min-w-[8rem] max-w-[13rem]">
-          <p className="truncate font-medium" title={r.role}>{r.role}</p>
-          <p className="truncate text-xs" title={r.candidate}>{r.candidate}</p>
-          <p className="text-xs text-text-subtle">{r.band ?? "No score yet"}</p>
-          <ViewDocButton view={{ label: "View offer", href: `/api/admin/proposals/${encodeURIComponent(r.proposalId)}/pdf?inline=1`, title: `Offer · ${r.candidate} · ${r.company}` }} className="whitespace-nowrap text-xs" />
-        </div>
+        // The whole entry opens the proposal exactly as the company sent it to the candidate (the intern's own offer view,
+        // /offer-preview, as the Intern stipend tab uses), in a window over the list. Owner, 4 Dec: not the admin summary PDF.
+        <ViewDocButton
+          view={{ label: "View offer", href: `/offer-preview/${encodeURIComponent(r.proposalId)}`, title: `Offer ${r.company} sent to ${r.candidate}` }}
+          className="group -m-1.5 block min-w-[8rem] max-w-[13rem] rounded-md p-1.5 text-left font-normal transition-colors hover:bg-[color:var(--admin-panel-2)] hover:no-underline motion-reduce:transition-none"
+        >
+          <span className="block truncate font-medium" title={r.role}>{r.role}</span>
+          <span className="block truncate text-xs" title={r.candidate}>{r.candidate}</span>
+          <span className="block text-xs text-text-subtle">{r.band ?? "No score yet"}</span>
+          <span className="mt-0.5 block text-xs font-medium whitespace-nowrap underline-offset-4 group-hover:underline">View offer</span>
+        </ViewDocButton>
       ),
     },
     {
@@ -242,11 +264,32 @@ export function EmployerStipendTable({ rows, lastNudge, nowMs, canWrite = false 
       initialSort={[{ key: "heat", dir: "desc" }, { key: "upcoming", dir: "asc" }]}
       searchText={(r) => `${r.company} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate}`}
       searchPlaceholder="Search company, candidate, email, phone"
-      empty={filter === "all" ? "No company owes a stipend right now." : `Nothing ${STIPEND_STATUS_LABEL[filter].toLowerCase()}.`}
+      empty={from || to ? "No next payment is due in these dates." : filter === "all" ? "No company owes a stipend right now." : `Nothing ${STIPEND_STATUS_LABEL[filter].toLowerCase()}.`}
       toolbar={
-        <div role="group" aria-label="Status" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
-          {pill("all", "All")}
-          {STIPEND_STATUSES.map((s) => pill(s, STIPEND_STATUS_LABEL[s]))}
+        <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+          <div role="group" aria-label="Next payment due" className="inline-flex flex-wrap items-center gap-2 text-sm">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-text-subtle">From</span>
+              <DateInput value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} aria-label="Next payment due from" className={DATE} />
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-text-subtle">To</span>
+              <DateInput value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} aria-label="Next payment due to" className={DATE} />
+            </label>
+            {from || to ? (
+              <button type="button" onClick={() => { setFrom(""); setTo(""); }} className={cn("min-h-8 rounded px-2 text-text-subtle underline-offset-4 hover:text-foreground hover:underline touch:min-h-11", FOCUS)}>
+                Clear dates
+              </button>
+            ) : null}
+          </div>
+          <div role="group" aria-label="Status" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
+            {pill("all", "All")}
+            {STIPEND_STATUSES.map((s) => pill(s, STIPEND_STATUS_LABEL[s]))}
+          </div>
+          <p role="status" className="nums text-sm text-text-subtle tabular-nums">
+            {list.length} next {list.length === 1 ? "payment" : "payments"}{from || to ? " due in range" : ""}:{" "}
+            <span className="font-semibold text-foreground">{[due.inr || !due.usd ? m(due.inr, "INR") : "", due.usd ? m(due.usd, "USD") : ""].filter(Boolean).join(" + ")}</span>
+          </p>
         </div>
       }
     />

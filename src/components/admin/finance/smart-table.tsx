@@ -290,7 +290,8 @@ const isObj = (v: DataCell): v is Exclude<DataCell, string | number | null> => t
 const NONE = <span className="text-text-subtle">—</span>;
 
 /** A PDF or page opened over the list, never a new page (owner spec: zero redirects). */
-export function ViewDocButton({ view, className }: { view: CellView; className?: string }) {
+/** `children` replaces the label as the button's face (the Stipend tab's whole Offer entry opens the offer). */
+export function ViewDocButton({ view, className, children }: { view: CellView; className?: string; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   // Opened from state, so focus is handed back to this button when the window closes (Escape inside the PDF included).
   const btn = useRef<HTMLButtonElement>(null);
@@ -303,7 +304,7 @@ export function ViewDocButton({ view, className }: { view: CellView; className?:
   return (
     <>
       <button ref={btn} type="button" onClick={() => setOpen(true)} className={cn("rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline", FOCUS, className)}>
-        {view.label}
+        {children ?? view.label}
       </button>
       {open ? (
         <Dialog open onOpenChange={(o) => (o ? setOpen(true) : close())}>

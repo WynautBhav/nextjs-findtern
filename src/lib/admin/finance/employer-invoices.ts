@@ -101,6 +101,16 @@ export function invoiceCycle(order: CycleOrder, hires: ReadonlyMap<string, HireO
   return labels.length > 1 ? `${labels[0]} · ${labels.length} hires` : labels[0];
 }
 
+/** The months a Cycle label names, for its segmented bar: "Month 2 of 6" is 2–2 of 6. "Mixed months" and none: null. */
+export function cycleSpan(cycle: string | null): { from: number; to: number; of: number } | null {
+  const m = cycle?.match(/^Months? (\d+)(?:–(\d+))? of (\d+)/);
+  if (!m) return null;
+  const from = Number(m[1]);
+  const to = Number(m[2] ?? m[1]);
+  const of = Number(m[3]);
+  return from >= 1 && from <= to && to <= of ? { from, to, of } : null;
+}
+
 /** An accepted offer still unpaid is paid up front: every month of the internship. */
 export const pendingCycle = (offer: { fullTime: unknown; months: number } | null): string | null => (offer && offer.fullTime === null && offer.months > 0 ? monthsText(Array.from({ length: offer.months }, (_, i) => i + 1), offer.months) : null);
 

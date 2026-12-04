@@ -199,6 +199,26 @@ export function stipendRows(hires: readonly StipendHire[], orders: readonly Stip
   return out;
 }
 
+/**
+ * The sheet the Timesheet entry opens: the one covering the month of the upcoming payment (what that payout goes on);
+ * with none, the latest approved sheet, else the latest sheet. `forPayout` says whether it is the payout month's. Oldest first in.
+ */
+export function cycleSheet<S extends Pick<SheetView, "status" | "start" | "end">>(sheets: readonly S[], month: { start: string; end: string } | null = null): { sheet: S; forPayout: boolean } | null {
+  const own = month ? sheets.findLast((s) => s.start <= month.end && s.end >= month.start) : undefined;
+  if (own) return { sheet: own, forPayout: true };
+  const sheet = sheets.findLast((s) => String(s.status).toLowerCase() === "approved") ?? sheets.at(-1);
+  return sheet ? { sheet, forPayout: false } : null;
+}
+
+/**
+ * The From–To filter: rows whose next payment is due in the range (either end may be empty), and what those payments
+ * add up to, ₹ and $ apart. A row with no due date is shown only when no range is set.
+ */
+export function dueInRange<R extends Pick<StipendRow, "nextDueOn" | "nextNetMinor" | "currency">>(rows: readonly R[], from: string, to: string): { rows: R[]; due: Money } {
+  const shown = !from && !to ? [...rows] : rows.filter((r) => r.nextDueOn && (!from || r.nextDueOn >= from) && (!to || r.nextDueOn <= to));
+  return { rows: shown, due: shown.reduce((a, r) => addMoney(a, r.nextNetMinor, r.currency), NO_MONEY) };
+}
+
 /** What the company paid for the hire: the money tree's stipend figure. */
 export const receivedOf = (side: Pick<EmployerSide, "paidInFull" | "totalMinor" | "monthlyMinor" | "paidMonths">) => (side.paidInFull ? side.totalMinor : side.monthlyMinor * side.paidMonths);
 

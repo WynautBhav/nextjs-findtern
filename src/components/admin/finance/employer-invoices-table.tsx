@@ -6,11 +6,13 @@ import { Download } from "lucide-react";
 import { DateInput } from "@/components/admin/date-input";
 
 import { StatusBadge } from "@/components/admin/status-badge";
+import { MonthSegments } from "@/components/admin/finance/month-segments";
 import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
 import { NEW_TAB_ATTRS, NEW_TAB_HINT } from "@/components/ui/new-tab";
 import {
   CATEGORY_LABEL,
   CHANNEL_LABEL,
+  cycleSpan,
   filterInvoices,
   INVOICE_CATEGORIES,
   INVOICE_COLUMNS,
@@ -37,6 +39,17 @@ const NONE = (
 const money = (minor: number, currency: string) => formatMoney(minor, currency, { zeroLabel: false, decimals: 2 });
 const text = (v: string) => (v ? v : NONE);
 
+/** "Month 2 of 6" with one segment per month under it; "Mixed months" stays text only. */
+function CycleCell({ cycle }: { cycle: string }) {
+  const span = cycleSpan(cycle);
+  return (
+    <div className="min-w-max">
+      <span className="nums block whitespace-nowrap">{cycle}</span>
+      {span ? <MonthSegments {...span} className="mt-1.5" /> : null}
+    </div>
+  );
+}
+
 type Cell = Pick<SmartColumn<EmployerInvoiceRow>, "cell" | "sortValue" | "numeric">;
 const amountIn = (c: (typeof INVOICE_CATEGORIES)[number]): Cell => ({
   numeric: true,
@@ -52,7 +65,7 @@ const CELLS: Record<InvoiceColumnKey, Cell> = {
   email: { cell: (r) => text(r.email), sortValue: (r) => r.email.toLowerCase() },
   promo: { cell: (r) => text(r.promoCode ?? ""), sortValue: (r) => r.promoCode?.toLowerCase() ?? null },
   category: { cell: (r) => <span className="whitespace-nowrap">{CATEGORY_LABEL[r.category]}</span>, sortValue: (r) => INVOICE_CATEGORIES.indexOf(r.category) },
-  cycle: { cell: (r) => (r.cycle ? <span className="nums whitespace-nowrap">{r.cycle}</span> : NONE), sortValue: (r) => r.cycle },
+  cycle: { cell: (r) => (r.cycle ? <CycleCell cycle={r.cycle} /> : NONE), sortValue: (r) => r.cycle },
   hiring_fee: amountIn("hiring_fee"),
   hiring_fee_stipend: amountIn("hiring_fee_stipend"),
   stipend: amountIn("stipend"),
