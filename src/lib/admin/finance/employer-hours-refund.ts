@@ -109,6 +109,11 @@ export type HoursRefundRow = {
   rateMinor: number;
   refundMinor: number;
   state: HoursState;
+  /**
+   * The payment cycle, drawn as on the Stipend tab, from the same ledger as the refund (`placementLedger`), so the row
+   * agrees with itself: stipend book value, received, still to come.
+   */
+  cycle: { months: number; paidMonths: number; paidInFull: boolean; totalMinor: number; receivedMinor: number; remainingMinor: number };
 };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -218,7 +223,19 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
     const paidLeaveDays = Math.max(0, offer.paidLeavesPerMonth || 0);
     const workDays = WORK_DAYS[offer.weeklySchedule] ?? WORK_DAYS.mon_fri;
     const mySheets = sheetsOf.get(h.proposalId) ?? [];
+    const lg = placementLedger({ id: h.proposalId, status: h.status, offerDetails: h.offerDetails, hiredAt: h.hiredAt, currency: h.currency }, company);
+    const cycle = ((): HoursRefundRow["cycle"] => {
+      const months = Math.max(0, offer.months);
+      if (lg.plan === "upfront") {
+        const total = Math.max(0, lg.totalMinor - lg.feeMinor);
+        return { months, paidMonths: months, paidInFull: true, totalMinor: total, receivedMinor: total, remainingMinor: 0 };
+      }
+      const each = monthChargeMinor(lg) ?? 0;
+      const paidMonths = Math.min(months, lg.monthsPaid);
+      return { months, paidMonths, paidInFull: false, totalMinor: each * months, receivedMinor: each * paidMonths, remainingMinor: each * (months - paidMonths) };
+    })();
     const base = {
+      cycle,
       proposalId: h.proposalId,
       internId: h.internId ?? null,
       employerId: h.employerId,
@@ -236,10 +253,10 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
       paidLeaveDays,
     };
     if (!cur) {
-      rows.push({ ...base, plan: "monthly", month: null, period: null, timesheet: "Not started", paidMinor: null, refundCapMinor: 0, orderRowId: null, expectedHours, fixedOffHours: 0, workedHours: 0, paidLeaveHours: 0, paidLeaveLeftDays: paidLeaveDays, balanceHours: 0, rateMinor: 0, refundMinor: 0, state: "not_started" });
+      rows.push({ ...base, plan: lg.plan === "upfront" ? "upfront" : "monthly", month: null, period: null, timesheet: "Not started", paidMinor: null, refundCapMinor: 0, orderRowId: null, expectedHours, fixedOffHours: 0, workedHours: 0, paidLeaveHours: 0, paidLeaveLeftDays: paidLeaveDays, balanceHours: 0, rateMinor: 0, refundMinor: 0, state: "not_started" });
       continue;
     }
-    const ledger = placementLedger({ id: h.proposalId, status: h.status, offerDetails: h.offerDetails, hiredAt: h.hiredAt, currency: h.currency }, company);
+    const ledger = lg;
     const periods = engagementPeriods(postpaidAnchor(offer.startDate, h.hiredAt)!, offer.months);
 
     if (ledger.plan === "upfront") {

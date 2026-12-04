@@ -9,6 +9,7 @@ import { buttonClass } from "@/components/ui/button";
 import { HeatMark } from "@/components/admin/heat/heat-mark";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { CycleBar } from "@/components/admin/finance/cycle-bar";
 import { StipendSheetsWindow } from "@/components/admin/finance/stipend-sheets-window";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { agoLabel } from "@/components/admin/triage/format";
@@ -29,24 +30,9 @@ const TONE: Record<StipendStatus, StatusTone> = { overdue: "danger", due: "warni
 const ORDER: Record<StipendStatus, number> = { overdue: 0, due: 1, week: 2, upcoming: 3 };
 type Filter = "all" | StipendStatus;
 
-/** `6 months / ₹96,000 / ₹48,000` with the paid part and the part still to come as one bar (the Intern stipend table's bar). */
+/** The cycle cell: the shared bar (Refunds draws the same one). */
 function CycleCell({ r }: { r: StipendRow }) {
-  const whole = Math.max(1, r.totalMinor, r.receivedMinor + r.remainingMinor);
-  const seg = (v: number) => `${(Math.max(0, v) / whole) * 100}%`;
-  return (
-    <div className="min-w-max">
-      <p className="nums whitespace-nowrap tabular-nums">
-        <span className="text-text-subtle">{r.months} {r.months === 1 ? "month" : "months"} / </span>
-        <span title="Book value of the engagement">{m(r.totalMinor, r.currency)}</span>
-        <span className="text-text-subtle"> / </span>
-        <span className="font-semibold" title="Still to come in">{m(r.remainingMinor, r.currency)}</span>
-      </p>
-      <div className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--admin-panel-2)]" role="img" aria-label={`${m(r.receivedMinor, r.currency)} received, ${m(r.remainingMinor, r.currency)} still to come`}>
-        <span className="h-full bg-[color:var(--admin-tile)] transition-[width] duration-500 motion-reduce:transition-none" style={{ width: seg(r.receivedMinor) }} />
-        <span className="h-full bg-[color:var(--admin-bar-tint)]" style={{ width: seg(r.remainingMinor) }} />
-      </div>
-    </div>
-  );
+  return <CycleBar months={r.months} totalMinor={r.totalMinor} receivedMinor={r.receivedMinor} remainingMinor={r.remainingMinor} currency={r.currency} />;
 }
 
 /** Nudge the company about this month, and say when it was last nudged. The same company on several rows shares one "Nudged" line. */

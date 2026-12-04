@@ -9,12 +9,13 @@ import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
 import { BandTag, SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { CycleBar } from "@/components/admin/finance/cycle-bar";
 import { StipendSheetsWindow } from "@/components/admin/finance/stipend-sheets-window";
 import { useConfirm } from "@/components/app/use-confirm";
 import { cycleSheet } from "@/lib/admin/finance/employer-stipend";
 import type { SheetView } from "@/lib/admin/finance/stipend-sheets";
 import { useReturnFocus } from "@/components/ui/return-focus";
-import { hoursRefund, type HoursRefundRow, type HoursState } from "@/lib/admin/finance/employer-hours-refund";
+import { hoursRefund, type HoursPlan, type HoursRefundRow, type HoursState } from "@/lib/admin/finance/employer-hours-refund";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -26,7 +27,7 @@ const m = (minor: number, cur: string) => formatMoney(minor, cur, { zeroLabel: f
 const h = (n: number) => `${Number.isInteger(n) ? n : n.toFixed(1)} h`;
 const day = (iso: string) => formatDate(`${iso}T06:00:00Z`);
 
-export const HOURS_STATE_LABEL: Record<HoursState, string> = { refund: "To refund", if_ended: "Paid upfront", waiting: "Timesheet pending", none: "No refund required", not_paid: "Month not paid", refunded: "Refunded", not_started: "Not started" };
+export const HOURS_STATE_LABEL: Record<HoursState, string> = { refund: "To refund", if_ended: "If ended now", waiting: "Timesheet pending", none: "No refund required", not_paid: "Month not paid", refunded: "Refunded", not_started: "Not started" };
 const TONE: Record<HoursState, StatusTone> = { refund: "warning", if_ended: "info", waiting: "info", none: "neutral", not_paid: "neutral", refunded: "success", not_started: "neutral" };
 const STATES: HoursState[] = ["refund", "if_ended", "waiting", "none", "not_paid", "refunded", "not_started"];
 type Filter = "all" | HoursState;
@@ -72,7 +73,7 @@ function Facts({ items }: { items: [string, string][] }) {
       {items.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-text-subtle">{k}</dt>
-          <dd className="nums text-right font-medium">{v}</dd>
+          <dd className="nums min-w-0 text-right font-medium break-words">{v}</dd>
         </div>
       ))}
     </dl>
@@ -91,26 +92,38 @@ function AmountField({ id, currency, value, onChange, cap, disabled, autoFocus }
   );
 }
 
-/** The math behind the pre-filled amount, line by line, so it can be checked before the refund goes out. */
+/** The math behind the pre-filled amount, as one receipt: each line, then the refundable total under a rule. */
 function Breakdown({ r }: { r: HoursRefundRow }) {
   const up = r.plan === "upfront";
   const lines: [string, string][] = [
-    [up ? `Estimated hours (${r.months} ${r.months === 1 ? "month" : "months"})` : "Estimated hours", h(r.expectedHours)],
+    [up ? `Estimated hours · ${r.months} ${r.months === 1 ? "month" : "months"}` : "Estimated hours", h(r.expectedHours)],
     ...(!up ? ([["Fixed offs", r.fixedOffHours ? `− ${h(r.fixedOffHours)}` : "0 h"]] as [string, string][]) : []),
-    ["Worked hours (approved)", `− ${h(r.workedHours)}`],
-    ...(!up ? ([["Paid leave unused", r.paidLeaveHours ? `− ${h(r.paidLeaveHours)} (${r.paidLeaveLeftDays} ${r.paidLeaveLeftDays === 1 ? "day" : "days"})` : "0 h"]] as [string, string][]) : []),
-    ["Hours to refund", h(Math.max(0, r.balanceHours))],
-    ["Hourly rate (charged ÷ estimated hours)", m(r.rateMinor, r.currency)],
+    ["Worked, approved", `− ${h(r.workedHours)}`],
+    ...(!up ? ([[`Paid leave unused${r.paidLeaveHours ? ` · ${r.paidLeaveLeftDays} ${r.paidLeaveLeftDays === 1 ? "day" : "days"}` : ""}`, r.paidLeaveHours ? `− ${h(r.paidLeaveHours)}` : "0 h"]] as [string, string][]) : []),
   ];
   return (
-    <div>
-      <Facts items={lines} />
-      <p className="mt-1.5 flex justify-between px-3 text-sm">
-        <span className="text-text-subtle">Refundable</span>
-        <span className="nums font-semibold">{m(r.refundMinor, r.currency)}</span>
+    <section aria-label="How the amount is worked out" className="rounded-md border border-[color:var(--admin-rule)] text-sm">
+      <dl className="space-y-1.5 px-3 py-2.5">
+        {lines.map(([k, v]) => (
+          <div key={k} className="flex items-baseline justify-between gap-4">
+            <dt className="text-text-subtle">{k}</dt>
+            <dd className="nums shrink-0 font-medium">{v}</dd>
+          </div>
+        ))}
+        <div className="flex items-baseline justify-between gap-4 border-t border-dashed border-[color:var(--admin-rule)] pt-1.5">
+          <dt className="text-text-subtle">Hours to refund × rate</dt>
+          <dd className="nums shrink-0 font-medium">{h(Math.max(0, r.balanceHours))} × {m(r.rateMinor, r.currency)}</dd>
+        </div>
+      </dl>
+      <div className="flex items-baseline justify-between gap-4 rounded-b-md bg-[color:var(--admin-panel-2)] px-3 py-2.5">
+        <span className="font-medium">Refundable</span>
+        <span className="nums text-base font-semibold">{m(r.refundMinor, r.currency)}</span>
+      </div>
+      <p className="px-3 pt-2 pb-2.5 text-xs text-text-subtle">
+        Rate = what was charged ÷ estimated hours.{up ? " Paid upfront: no paid leave counted." : ""}
+        {up && r.refundCapMinor < (r.paidMinor ?? 0) ? ` ${m((r.paidMinor ?? 0) - r.refundCapMinor, r.currency)} already given back.` : ""}
       </p>
-      {up ? <p className="mt-1 px-3 text-xs text-text-subtle">Paid upfront: no paid leave is counted.{r.refundCapMinor < (r.paidMinor ?? 0) ? ` ${m((r.paidMinor ?? 0) - r.refundCapMinor, r.currency)} was already given back.` : ""}</p> : null}
-    </div>
+    </section>
   );
 }
 
@@ -143,13 +156,13 @@ function LogDialog({ r, onClose, onSaved }: { r: HoursRefundRow; onClose: () => 
   }
   return (
     <Dialog open onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-x-hidden overflow-y-auto sm:max-w-lg">
         {dialog}
         <DialogHeader>
           <DialogTitle>Log refund</DialogTitle>
-          <DialogDescription>{up ? `Paid upfront · ${r.months} ${r.months === 1 ? "month" : "months"}` : `Paid monthly · month ${r.month}`}</DialogDescription>
+          <DialogDescription>{up ? `Fully paid upfront · ${r.months} ${r.months === 1 ? "month" : "months"}` : `Partially paid, monthly · month ${r.month} of ${r.months}`}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={(e) => { e.preventDefault(); void submit(false); }} className="space-y-4" noValidate>
+        <form onSubmit={(e) => { e.preventDefault(); void submit(false); }} className="min-w-0 space-y-4" noValidate>
           <Facts items={[["Employer / company", r.company], ["Refund against offer", r.role], ["Candidate", r.candidate]]} />
           <Breakdown r={r} />
           <AmountField id={`${uid}-amt`} currency={r.currency} value={amount} onChange={setAmount} cap={r.refundCapMinor} disabled={busy !== null} autoFocus />
@@ -164,8 +177,8 @@ function LogDialog({ r, onClose, onSaved }: { r: HoursRefundRow; onClose: () => 
             </div>
           ) : null}
           <p role="alert" className={error ? "text-sm font-medium text-danger" : "sr-only"}>{error}</p>
-          <DialogFooter className="gap-2">
-            <button type="button" onClick={onClose} disabled={busy !== null} className={buttonClass({ variant: "outline" })}>Cancel</button>
+          <DialogFooter className="flex-wrap gap-2 sm:justify-end">
+            <button type="button" onClick={onClose} disabled={busy !== null} className={cn(buttonClass({ variant: "outline" }), "sm:mr-auto")}>Cancel</button>
             {up ? (
               <button type="button" onClick={() => void submit(true)} disabled={busy !== null} className={buttonClass({ variant: "dark" })}>
                 {busy === "end" ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : null}
@@ -336,17 +349,24 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
 export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { rows: HoursRefundRow[]; sheets?: Record<string, SheetView[]>; canWrite: boolean }) {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
+  const [paidBy, setPaidBy] = useState<"all" | HoursPlan>("all");
   const [open, setOpen] = useState<HoursRefundRow | "manual" | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const focus = useReturnFocus();
+  // Paid-type first, then status: each pill counts the rows it would show with the other filter kept.
+  const byPlan = useMemo(() => (paidBy === "all" ? rows : rows.filter((r) => r.plan === paidBy)), [rows, paidBy]);
   const counts = useMemo(() => {
-    const c = { all: rows.length } as Record<Filter, number>;
+    const c = { all: byPlan.length } as Record<Filter, number>;
     for (const s of STATES) c[s] = 0;
-    for (const r of rows) c[r.state] += 1;
+    for (const r of byPlan) c[r.state] += 1;
     return c;
-  }, [rows]);
-  const list = filter === "all" ? rows : rows.filter((r) => r.state === filter);
+  }, [byPlan]);
+  const planCounts = useMemo(() => {
+    const inState = filter === "all" ? rows : rows.filter((r) => r.state === filter);
+    return { all: inState.length, monthly: inState.filter((r) => r.plan === "monthly").length, upfront: inState.filter((r) => r.plan === "upfront").length };
+  }, [rows, filter]);
+  const list = filter === "all" ? byPlan : byPlan.filter((r) => r.state === filter);
   const close = () => { setOpen(null); focus.restore(); };
   const done = (text: string, key: string | null) => {
     close();
@@ -407,6 +427,16 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
             <p className="text-xs text-text-subtle nums">{r.plan === "upfront" ? `Upfront · ${r.months} ${r.months === 1 ? "month" : "months"}` : `Month ${r.month} of ${r.months}`}</p>
           </div>
         ),
+    },
+    {
+      key: "cycle", header: "Payment cycle", sortValue: (r) => r.cycle.remainingMinor,
+      csv: (r) => `${r.cycle.paidInFull ? "Fully paid" : `${r.cycle.paidMonths} of ${r.cycle.months} months paid`}: ${r.currency} ${r.cycle.receivedMinor / 100} of ${r.cycle.totalMinor / 100}, ${r.cycle.remainingMinor / 100} to come`,
+      cell: (r) => (
+        <div className="min-w-max">
+          <CycleBar months={r.cycle.months} totalMinor={r.cycle.totalMinor} receivedMinor={r.cycle.receivedMinor} remainingMinor={r.cycle.remainingMinor} currency={r.currency} />
+          <p className="mt-1 text-xs text-text-subtle nums">{r.cycle.paidInFull ? "Fully paid upfront" : `Partially paid · ${r.cycle.paidMonths} of ${r.cycle.months} months`}</p>
+        </div>
+      ),
     },
     { key: "expected", header: "Expected working hours", numeric: true, defaultHidden: true, sortValue: (r) => r.expectedHours, csv: (r) => String(r.expectedHours), cell: (r) => <span className="nums">{h(r.expectedHours)}</span> },
     { key: "fixedoff", header: "Fixed offs", numeric: true, defaultHidden: true, sortValue: (r) => r.fixedOffHours, csv: (r) => String(r.fixedOffHours), cell: (r) => <span className="nums">{h(r.fixedOffHours)}</span> },
@@ -479,16 +509,25 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
         rowKey={(r) => r.proposalId}
         caption="Employer refunds for hours not worked"
         exportName="Employer refunds"
-        storageKey="emp-hours-refunds-v2"
+        storageKey="emp-hours-refunds-v3"
         pageSize={10}
         initialSort={[]}
         searchText={(r) => `${r.company} ${r.fpoc ?? ""} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate} ${r.role} ${r.band ?? ""}`}
         searchPlaceholder="Search company, FPOC, candidate"
         empty={filter === "all" ? "No running internships." : `No rows: ${HOURS_STATE_LABEL[filter as HoursState].toLowerCase()}.`}
         toolbar={
-          <div role="group" aria-label="Status" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
-            {pill("all", "All")}
-            {STATES.filter((s) => counts[s] > 0 || s === "refund").map((s) => pill(s, HOURS_STATE_LABEL[s]))}
+          <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+            <div role="group" aria-label="Paid" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
+              {([["all", "All"], ["monthly", "Partially paid"], ["upfront", "Fully paid"]] as const).map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={paidBy === k} onClick={() => setPaidBy(k)} className={cn("min-h-8 rounded px-3 whitespace-nowrap transition-colors touch:min-h-11", FOCUS, paidBy === k ? "bg-[color:var(--admin-panel-2)] font-medium text-foreground" : "text-text-subtle hover:text-foreground")}>
+                  {label} <span className="nums text-text-subtle">{planCounts[k].toLocaleString("en-IN")}</span>
+                </button>
+              ))}
+            </div>
+            <div role="group" aria-label="Status" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
+              {pill("all", "All")}
+              {STATES.filter((s) => counts[s] > 0 || s === "refund").map((s) => pill(s, HOURS_STATE_LABEL[s]))}
+            </div>
           </div>
         }
       />

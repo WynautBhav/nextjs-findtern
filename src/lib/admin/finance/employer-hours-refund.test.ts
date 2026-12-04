@@ -254,3 +254,16 @@ test("upfront: a month refunded before lowers the cap; the upfront refund once o
   const credited = hoursRefundRows([h], [sheet(h, 12)], [upfrontOrder(h)], [{ proposalId: "p1", monthIndex: 1, status: "rolled_over", amountMinor: 50_000 }], TODAY)[0];
   assert.equal(credited.refundCapMinor, first.paidMinor! - 50_000);
 });
+
+test("payment cycle: monthly shows months paid of the total; upfront is paid in full with nothing to come", () => {
+  const h = hire(1);
+  const [m] = hoursRefundRows([h], [sheet(h, 12)], [monthOrder(h)], [], TODAY);
+  assert.equal(m.cycle.months, 3);
+  assert.equal(m.cycle.paidMonths, 1);
+  assert.equal(m.cycle.paidInFull, false);
+  assert.equal(m.cycle.receivedMinor + m.cycle.remainingMinor, m.cycle.totalMinor);
+  const [u] = hoursRefundRows([h], [sheet(h, 12)], [upfrontOrder(h)], [], TODAY);
+  assert.equal(u.cycle.paidInFull, true);
+  assert.equal(u.cycle.paidMonths, 3);
+  assert.equal(u.cycle.remainingMinor, 0);
+});
