@@ -477,6 +477,33 @@ export const emails = {
     cta: ctaTo("View orders and invoice", "/employer/orders"),
   }),
 
+  /** Monthly payroll invoice for a company (Billing > Employers > Payroll). The invoice is attached; no candidate name or pay detail in the mail. */
+  payrollInvoiceIssued: (o: { employerName: string; invoiceNumber: string; month: string; amount: string; dueOn: string }): EmailContent => ({
+    subject: `Findtern invoice ${o.invoiceNumber} for ${o.month}`,
+    preheader: `Invoice ${o.invoiceNumber} for ${o.amount} is due on ${o.dueOn}.`,
+    heading: `Your invoice for ${o.month}`,
+    greeting: hi(o.employerName),
+    lines: ["Your monthly payroll invoice is attached.", "Please transfer the amount by the due date."],
+    facts: [["Invoice number", o.invoiceNumber], ["Month", o.month], ["Amount", o.amount], ["Due on", o.dueOn]],
+    status: "Payment due",
+    tone: "wait",
+  }),
+
+  /** Reminder for an unpaid payroll invoice. `daysOverdue` 0 means not yet due. */
+  payrollInvoiceReminder: (o: { employerName: string; invoiceNumber: string; month: string; amount: string; dueOn: string; daysOverdue: number }): EmailContent => {
+    const late = o.daysOverdue > 0;
+    return {
+      subject: `${late ? "Overdue: " : "Reminder: "}Findtern invoice ${o.invoiceNumber}`,
+      preheader: late ? `Invoice ${o.invoiceNumber} for ${o.amount} is ${o.daysOverdue} ${o.daysOverdue === 1 ? "day" : "days"} overdue.` : `Invoice ${o.invoiceNumber} for ${o.amount} is due on ${o.dueOn}.`,
+      heading: late ? "Your invoice is overdue" : "Your invoice is waiting for payment",
+      greeting: hi(o.employerName),
+      lines: [late ? "We have not received payment for this invoice yet." : "This is a reminder to pay this invoice.", "If you have already paid, please ignore this mail."],
+      facts: [["Invoice number", o.invoiceNumber], ["Month", o.month], ["Amount", o.amount], ["Due on", o.dueOn], ...(late ? ([["Days overdue", String(o.daysOverdue)]] as [string, string][]) : [])],
+      status: late ? "Overdue" : "Payment due",
+      tone: late ? "alert" : "wait",
+    };
+  },
+
   hireConfirmed: (o: { internName: string; companyName: string; role: string }): EmailContent => ({
     subject: "You’re hired | Internship confirmed on Findtern",
     preheader: `${o.companyName} confirmed your engagement. Your dashboard has the next steps.`,

@@ -31,6 +31,8 @@ export const payrolls = pgTable("payrolls", {
 }, (t) => ({
   payrollsEmployerIdx: index("payrolls_employer_id_idx").on(t.employerId),
   payrollsCandidateIdx: index("payrolls_candidate_id_idx").on(t.candidateId),
+  // One active payroll per employer + candidate (the routes check first; this is the backstop).
+  payrollsOneActive: uniqueIndex("payrolls_one_active_per_pair").on(t.employerId, t.candidateId).where(sql`${t.status} = 'active'`),
   payrollsStatusCheck: check("payrolls_status_check", sql`${t.status} IN ('active','inactive')`),
   payrollsCurrencyCheck: check("payrolls_currency_check", sql`${t.currency} IN ('INR','USD')`),
   payrollsCtcCheck: check("payrolls_ctc_check", sql`${t.annualCtcMinor} > 0`),

@@ -24,9 +24,7 @@ CREATE TABLE IF NOT EXISTS "payrolls" (
   CONSTRAINT "payrolls_currency_check" CHECK ("currency" IN ('INR','USD')),
   CONSTRAINT "payrolls_ctc_check" CHECK ("annual_ctc_minor" > 0),
   CONSTRAINT "payrolls_fee_check" CHECK ("fee_bps" >= 0 AND "fee_bps" <= 10000),
-  CONSTRAINT "payrolls_days_check" CHECK ("timesheet_day" BETWEEN 1 AND 31 AND "employer_transfer_day" BETWEEN 1 AND 31 AND "candidate_payout_day" BETWEEN 1 AND 31),
-  CONSTRAINT "payrolls_employer_id_fkey" FOREIGN KEY ("employer_id") REFERENCES "employers"("id") DEFERRABLE INITIALLY DEFERRED,
-  CONSTRAINT "payrolls_candidate_id_fkey" FOREIGN KEY ("candidate_id") REFERENCES "users"("id") DEFERRABLE INITIALLY DEFERRED
+  CONSTRAINT "payrolls_days_check" CHECK ("timesheet_day" BETWEEN 1 AND 31 AND "employer_transfer_day" BETWEEN 1 AND 31 AND "candidate_payout_day" BETWEEN 1 AND 31)
 );
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "payrolls_employer_id_idx" ON "payrolls" ("employer_id");
@@ -47,9 +45,26 @@ CREATE TABLE IF NOT EXISTS "payroll_months" (
   "nudge_count" integer DEFAULT 0 NOT NULL,
   "created_at" timestamp DEFAULT now(),
   "updated_at" timestamp DEFAULT now(),
-  CONSTRAINT "payroll_months_salary_check" CHECK ("salary_paid_minor" IS NULL OR "salary_paid_minor" >= 0),
-  CONSTRAINT "payroll_months_payroll_id_fkey" FOREIGN KEY ("payroll_id") REFERENCES "payrolls"("id") DEFERRABLE INITIALLY DEFERRED,
-  CONSTRAINT "payroll_months_invoice_payment_id_fkey" FOREIGN KEY ("invoice_payment_id") REFERENCES "employer_payments"("id") ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED
+  CONSTRAINT "payroll_months_salary_check" CHECK ("salary_paid_minor" IS NULL OR "salary_paid_minor" >= 0)
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "payroll_months_payroll_month_unique" ON "payroll_months" ("payroll_id", "month");
+--> statement-breakpoint
+-- Foreign keys (src/lib/db/integrity.ts), checked at commit; scripts/integrity-ensure.sql re-adds any that is missing.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'payrolls_employer_id_fkey') THEN
+    ALTER TABLE "payrolls" ADD CONSTRAINT "payrolls_employer_id_fkey" FOREIGN KEY ("employer_id") REFERENCES "employers" ("id") ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'payrolls_candidate_id_fkey') THEN
+    ALTER TABLE "payrolls" ADD CONSTRAINT "payrolls_candidate_id_fkey" FOREIGN KEY ("candidate_id") REFERENCES "users" ("id") ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'payroll_months_payroll_id_fkey') THEN
+    ALTER TABLE "payroll_months" ADD CONSTRAINT "payroll_months_payroll_id_fkey" FOREIGN KEY ("payroll_id") REFERENCES "payrolls" ("id") ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'payroll_months_invoice_payment_id_fkey') THEN
+    ALTER TABLE "payroll_months" ADD CONSTRAINT "payroll_months_invoice_payment_id_fkey" FOREIGN KEY ("invoice_payment_id") REFERENCES "employer_payments" ("id") ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED;
+  END IF;
+END $$;
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "payrolls_one_active_per_pair" ON "payrolls" ("employer_id", "candidate_id") WHERE "status" = 'active';

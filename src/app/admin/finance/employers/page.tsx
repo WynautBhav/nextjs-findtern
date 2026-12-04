@@ -118,7 +118,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
   if (view === "stipend") return <EmployerStipend />;
   if (view === "invoices") return <EmployerInvoices />;
   if (view === "promo") return <EmployerPromo />;
-  if (view === "payroll") return <EmployerPayroll />;
+  if (view === "payroll") return <EmployerPayroll pv={params.pv} />;
   if (view === "conversion") return <EmployerConversion />;
   if (view === "pro") return <EmployerPro />;
   if (view === "companies") {
