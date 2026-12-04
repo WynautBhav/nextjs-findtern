@@ -6,7 +6,7 @@ import { allows } from "@/lib/admin/permissions";
 import { getDb, schema } from "@/lib/db";
 import { withPgTransaction } from "@/lib/db/pg-tx";
 import { requireMutation } from "@/lib/guards-mutation";
-import { recordManualEmployerRefund } from "@/lib/refunds/employer-refund";
+import { recordManualEmployerRefund, recordManualExtraRefund } from "@/lib/refunds/employer-refund";
 
 const bodySchema = z.object({
   amountMinor: z.number().int().positive().max(1_000_000_000),
@@ -18,7 +18,9 @@ const bodySchema = z.object({
   idempotencyKey: z.string().trim().min(8).max(80).regex(/^[A-Za-z0-9_-]+$/),
   /** Issue the GST credit note for this refund in the same step (the default); false records the refund alone. */
   issueCreditNote: z.boolean().default(true),
-});
+  /** Return an extra payment on this order (a second payment, or one refused for its amount) instead of the order's own money. No credit note: it was never invoiced. */
+  extraPaymentId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(),
+}).strict();
 
 const REFUSAL: Record<string, [number, string]> = {
   invalid: [400, "Amount, bank reference, a refund date that is not in the future and a reason are required."],
@@ -28,6 +30,7 @@ const REFUSAL: Record<string, [number, string]> = {
   over_refundable: [409, "That is more than is left to refund on this order."],
   credit_note_refused: [409, "The refund was not recorded: its credit note could not be issued (credit notes already issued on this order leave less than the refund). Record the refund without a credit note, or void the earlier one."],
   not_found: [404, "Order not found"],
+  not_extra: [404, "That payment is not an extra payment on this order."],
 };
 
 /**
@@ -46,6 +49,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ orderId
   const [order] = await getDb().select({ id: schema.employerPayments.id }).from(schema.employerPayments).where(eq(schema.employerPayments.orderId, orderId)).limit(1);
   if (!order) return NextResponse.json({ error: REFUSAL.not_found[1] }, { status: 404 });
   const b = parsed.data;
+  if (b.extraPaymentId) {
+    const extra = await withPgTransaction((c) =>
+      recordManualExtraRefund(c, { orderRowId: order.id, paymentId: b.extraPaymentId!, amountMinor: b.amountMinor, currency: b.currency, referenceId: b.referenceId, refundedOn: b.refundedOn, reason: b.reason, actorId: guard.session.uid, key: b.idempotencyKey }),
+    );
+    if (extra.kind === "recorded") return NextResponse.json({ ok: true, leftMinor: extra.leftAfterMinor });
+    const [status, error] = REFUSAL[extra.kind] ?? [400, "The refund could not be recorded."];
+    return NextResponse.json({ error, ...("leftMinor" in extra && extra.leftMinor != null ? { leftMinor: extra.leftMinor } : {}) }, { status });
+  }
   const out = await withPgTransaction((c) =>
     recordManualEmployerRefund(c, { orderRowId: order.id, amountMinor: b.amountMinor, currency: b.currency, referenceId: b.referenceId, refundedOn: b.refundedOn, reason: b.reason, actorId: guard.session.uid, key: b.idempotencyKey, issueCreditNote: b.issueCreditNote }),
   );

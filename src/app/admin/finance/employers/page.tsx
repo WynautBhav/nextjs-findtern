@@ -6,10 +6,10 @@ import type { Column } from "@/components/admin/data-table";
 import type { Money } from "@/lib/admin/billing/currency";
 import { employerLeadTabs, VIEWS } from "@/lib/admin/finance/contract";
 import { EmployerDashboard } from "./employer-dashboard";
+import { EmployerRefunds } from "./employer-refunds";
 import { parseEmployerFilters, type CompanyRow, type PaymentRow } from "@/lib/admin/finance/employers";
-import { loadEmployerCompanies, loadEmployerPayments, loadEmployerPro, loadEmployerRefundsView, loadEmployerSurplus } from "@/lib/admin/finance/employers-load";
+import { loadEmployerCompanies, loadEmployerPayments, loadEmployerPro, loadEmployerSurplus } from "@/lib/admin/finance/employers-load";
 import type { SurplusRow } from "@/lib/admin/employer-credits-load";
-import type { EmployerRefundRow } from "@/lib/admin/employer-refunds";
 import { flattenParams, parsePageRequest, type RawSearchParams } from "@/lib/admin/params";
 import { formatDate, formatMoney } from "@/lib/format";
 
@@ -38,7 +38,7 @@ const gstText = (g: { cgstMinor: number; sgstMinor: number; igstMinor: number },
 const WORK: Record<View, WorkLink[]> = {
   payments: [{ label: "Orders and refunds", href: "/admin/orders" }],
   surplus: [{ label: "Roll over or refund", href: "/admin/billing?tab=employer" }],
-  refunds: [{ label: "Employer refunds", href: "/admin/refunds?tab=employer" }],
+  refunds: [],
   pro: [{ label: "Manage subscriptions", href: "/admin/subscriptions" }],
   companies: [{ label: "Companies", href: "/admin/companies" }],
 };
@@ -62,14 +62,6 @@ const SURPLUS: Column<SurplusRow>[] = [
   { header: "Surplus", numeric: true, cell: (r) => m(r.amountMinor, r.currency) },
   { header: "GST inside", numeric: true, cell: (r) => m(r.gstMinor, r.currency) },
   { header: "Status", cell: (r) => <StatusBadge tone={r.status === "pending" ? "warning" : "neutral"} label={SURPLUS_STATUS[r.status]} /> },
-];
-const REFUNDS: Column<EmployerRefundRow>[] = [
-  { header: "Company", cell: (r) => who(r.companyName, `Order ${r.orderId}`) },
-  { header: "Amount", numeric: true, cell: (r) => m(r.amountMinor, r.currency) },
-  { header: "How", cell: (r) => (r.source === "manual" ? "Manual (NEFT / SWIFT)" : "Razorpay") },
-  { header: "Reference", cell: (r) => r.reference ?? NONE },
-  { header: "Reason", cell: (r) => r.reason ?? NONE },
-  { header: "Date", cell: (r) => formatDate(r.at) },
 ];
 type ProRow = Awaited<ReturnType<typeof loadEmployerPro>>["rows"][number];
 const PRO: Column<ProRow>[] = [
@@ -119,22 +111,8 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
       />
     );
   }
-  if (view === "refunds") {
-    const r = await loadEmployerRefundsView(f).catch(fail);
-    return (
-      <SectionView
-        {...common}
-        failed={!r}
-        pills={[currency(r?.facets.currency)]}
-        stats={r ? [{ label: "Refunded", value: both(r.summary.total), sub: count(r.summary.count, "refund") }, { label: "Companies", value: r.summary.companies.toLocaleString("en-IN") }] : undefined}
-        noun="refunds"
-        columns={REFUNDS}
-        rows={page(r?.rows ?? [])}
-        total={r?.total ?? 0}
-        rowKey={(x) => x.refundId}
-      />
-    );
-  }
+  // Refunds (owner, 4 Dec 2026): every case where money could go back, worked out from the system, with Record refund.
+  if (view === "refunds") return <EmployerRefunds />;
   if (view === "pro") {
     const r = await loadEmployerPro(f).catch(fail);
     return (

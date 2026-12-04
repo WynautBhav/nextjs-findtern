@@ -189,3 +189,93 @@ export function refundGstMinor(amountMinor: number, currency: string | null | un
   const s = splitGst(amountMinor, { kind: "india", stateCode: "27", stateName: "Maharashtra" });
   return s.cgstMinor + s.sgstMinor + s.igstMinor;
 }
+
+// ───────────── Extra payments: a second payment for a paid order, or one refused for the wrong amount ─────────────
+
+/**
+ * Money that reached the gateway outside the order's own amount (payment-flags.ts): a duplicate payment
+ * (`raw.duplicatePayments`) or a payment refused for a wrong amount or currency (`raw.amountMismatches`). It was never
+ * the order's revenue, so its refund is kept on its own list, `raw.extraRefunds`, and never lowers the order's net paid.
+ */
+export type ExtraPayment = { paymentId: string; kind: "duplicate" | "mismatch"; amountMinor: number | null; currency: string; at: string | null };
+export type ExtraRefundEntry = RefundEntry & { paymentId: string; currency: string };
+
+export function extraPayments(raw: unknown, orderCurrency: string): ExtraPayment[] {
+  const r = rawOf(raw);
+  const out: ExtraPayment[] = [];
+  const seen = new Set<string>();
+  const add = (kind: ExtraPayment["kind"], e: Record<string, unknown>, amount: unknown, currency: unknown) => {
+    const paymentId = String(e.paymentId ?? "").trim();
+    if (!paymentId || seen.has(paymentId)) return;
+    seen.add(paymentId);
+    const n = Number(amount);
+    out.push({ paymentId, kind, amountMinor: amount != null && Number.isInteger(n) && n > 0 ? n : null, currency: String(currency || orderCurrency || "INR").toUpperCase(), at: typeof e.at === "string" ? e.at : null });
+  };
+  for (const e of Array.isArray(r.duplicatePayments) ? r.duplicatePayments : []) add("duplicate", rawOf(e), rawOf(e).amountMinor, rawOf(e).currency);
+  for (const e of Array.isArray(r.amountMismatches) ? r.amountMismatches : []) add("mismatch", rawOf(e), rawOf(e).paidMinor, rawOf(e).paidCurrency);
+  return out;
+}
+
+export function extraRefundsOf(raw: unknown): ExtraRefundEntry[] {
+  const list = rawOf(raw).extraRefunds;
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const out: ExtraRefundEntry[] = [];
+  for (const x of list) {
+    const e = rawOf(x);
+    const id = String(e.id ?? "").trim();
+    const paymentId = String(e.paymentId ?? "").trim();
+    const amountMinor = Number(e.amountMinor);
+    if (!id || !paymentId || seen.has(id) || norm(e.status) !== "processed" || !Number.isInteger(amountMinor) || amountMinor <= 0) continue;
+    seen.add(id);
+    const entry: ExtraRefundEntry = { id, paymentId, amountMinor, status: "processed", currency: String(e.currency ?? "").toUpperCase(), at: typeof e.at === "string" ? e.at : null };
+    for (const k of ["source", "reference", "reason", "actorId"] as const) if (typeof e[k] === "string" && e[k]) entry[k] = e[k] as string;
+    out.push(entry);
+  }
+  return out;
+}
+
+/** What is still to go back on one extra payment; null when its amount is unknown (the gateway sent none). */
+export function extraLeftMinor(raw: unknown, p: ExtraPayment): number | null {
+  if (p.amountMinor == null) return null;
+  const back = extraRefundsOf(raw).filter((e) => e.paymentId === p.paymentId).reduce((s, e) => s + e.amountMinor, 0);
+  return Math.max(0, p.amountMinor - back);
+}
+
+export type ExtraPlan =
+  | { kind: "recorded"; raw: Record<string, unknown>; entry: ExtraRefundEntry; payment: ExtraPayment; leftAfterMinor: number | null }
+  | { kind: "invalid" | "not_extra" | "wrong_currency" | "duplicate" | "over_refundable" | "ignored"; leftMinor?: number };
+
+function planExtra(order: { currency: string; raw: unknown }, paymentId: string, entry: Omit<ExtraRefundEntry, "paymentId" | "currency">, currency: string | null): ExtraPlan {
+  const p = extraPayments(order.raw, order.currency).find((x) => x.paymentId === paymentId);
+  if (!p) return { kind: "not_extra" };
+  if (currency != null && norm(currency) !== norm(p.currency)) return { kind: "wrong_currency" };
+  if (extraRefundsOf(order.raw).some((e) => e.id === entry.id)) return { kind: "duplicate" };
+  const left = extraLeftMinor(order.raw, p);
+  if (left != null && entry.amountMinor > left) return { kind: "over_refundable", leftMinor: left };
+  const full: ExtraRefundEntry = { ...entry, paymentId, currency: p.currency };
+  const raw = rawOf(order.raw);
+  return { kind: "recorded", raw: { ...raw, extraRefunds: [...extraRefundsOf(raw), full] }, entry: full, payment: p, leftAfterMinor: left == null ? null : left - entry.amountMinor };
+}
+
+/** A verified refund.processed event for an extra payment (the gateway refunds it by that payment's own id). */
+export function planExtraRefundRecord(order: { currency: string; raw: unknown }, entity: GatewayRefundEntity & { payment_id?: string }): ExtraPlan {
+  const id = String(entity.id ?? "").trim();
+  const amountMinor = Math.round(Number(entity.amount));
+  if (!id || norm(entity.status) !== "processed" || !Number.isFinite(amountMinor) || amountMinor <= 0 || !entity.payment_id) return { kind: "ignored" };
+  const created = Number(entity.created_at);
+  return planExtra(order, String(entity.payment_id), { id, amountMinor, status: "processed", at: Number.isFinite(created) && created > 0 ? new Date(created * 1000).toISOString() : null }, null);
+}
+
+/** Staff returned an extra payment by bank transfer: same checks as `planManualRefund`, capped at that payment, in its currency. */
+export function planManualExtraRefund(order: { currency: string; raw: unknown }, r: ManualRefundRequest & { paymentId: string }, today: string = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)): ExtraPlan {
+  const day = String(r.refundedOn ?? "");
+  const okDay = /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`)) && day <= today;
+  if (!Number.isInteger(r.amountMinor) || r.amountMinor <= 0 || !String(r.referenceId ?? "").trim() || !String(r.reason ?? "").trim() || !okDay || !String(r.key ?? "").trim() || !String(r.actorId ?? "").trim() || !String(r.paymentId ?? "").trim()) return { kind: "invalid" };
+  return planExtra(
+    order,
+    r.paymentId.trim(),
+    { id: manualRefundId(r.key.trim()), amountMinor: r.amountMinor, status: "processed", at: day, source: "manual", reference: r.referenceId.trim(), reason: r.reason.trim(), actorId: r.actorId },
+    r.currency,
+  );
+}

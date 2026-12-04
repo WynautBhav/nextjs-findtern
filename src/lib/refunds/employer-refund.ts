@@ -2,7 +2,7 @@
 /** The one method used; a pg client satisfies it, and so does a test fake. */
 export type QueryClient = { query(sql: string, params?: unknown[]): Promise<{ rows: Array<Record<string, unknown>> }> };
 import { issueCreditNote } from "../credit-notes/credit-notes-db.ts";
-import { orderRefunds, planManualRefund, planRefundRecord, type ManualPlan, type ManualRefundRequest } from "../refund-accounting.ts";
+import { orderRefunds, planExtraRefundRecord, planManualExtraRefund, planManualRefund, planRefundRecord, type ExtraPlan, type ManualPlan, type ManualRefundRequest } from "../refund-accounting.ts";
 
 export const WEBHOOK_ACTOR = "system:refund-webhook";
 export const AUDIT_SQL = `INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, meta) VALUES ($1,$2,$3,$4,$5::jsonb)`;
@@ -23,7 +23,7 @@ export async function recordEmployerRefund(c: QueryClient, entity: EmployerRefun
     [entity.payment_id],
   );
   const row = found.rows[0];
-  if (!row) return "not_employer";
+  if (!row) return recordExtraRefund(c, entity);
   const plan = planRefundRecord({ status: String(row.status), amountMinor: Number(row.amount_minor), currency: String(row.currency), raw: row.raw }, entity);
   if (plan.kind !== "recorded") return plan.kind;
   const id = row.id as string;
@@ -82,6 +82,63 @@ export async function recordManualEmployerRefund(c: QueryClient, input: ManualRe
       paidMinor: plan.paidMinor,
       creditNote: plan.entry.creditNote ?? null,
       ...audit.extra,
+    }),
+  ]);
+  return plan;
+}
+
+/** The SQL that finds (and locks) the order an extra payment belongs to: its duplicate or refused-amount list names the payment. */
+const EXTRA_ORDER_SQL = `SELECT id, employer_id, status, amount_minor, currency, raw FROM employer_payments
+  WHERE raw->'duplicatePayments' @> $1::jsonb OR raw->'amountMismatches' @> $1::jsonb LIMIT 1 FOR UPDATE`;
+const extraKey = (paymentId: string) => JSON.stringify([{ paymentId }]);
+
+/**
+ * A gateway refund of an extra payment (a second payment for a paid order, or one refused for its amount): Razorpay
+ * refunds it by that payment's own id, which is not the order's `payment_id`. Before this it matched no order and was
+ * dropped. It goes on `raw.extraRefunds`, so the order's own net paid (revenue) does not move.
+ */
+async function recordExtraRefund(c: QueryClient, entity: EmployerRefundEvent): Promise<EmployerRefundOutcome> {
+  const found = await c.query(EXTRA_ORDER_SQL, [extraKey(String(entity.payment_id))]);
+  const row = found.rows[0];
+  if (!row) return "not_employer";
+  const plan = planExtraRefundRecord({ currency: String(row.currency), raw: row.raw }, entity);
+  if (plan.kind === "duplicate") return "duplicate";
+  if (plan.kind === "over_refundable") return "over_paid";
+  if (plan.kind !== "recorded") return plan.kind === "not_extra" ? "not_employer" : "ignored";
+  await c.query(`UPDATE employer_payments SET raw = $2::jsonb, updated_at = now() WHERE id = $1`, [row.id, JSON.stringify(plan.raw)]);
+  await c.query(AUDIT_SQL, [
+    WEBHOOK_ACTOR, "refund.employer_extra_recorded", "employer_payments", row.id,
+    JSON.stringify({ orderId: row.id, paymentId: plan.payment.paymentId, kind: plan.payment.kind, gatewayRefundId: entity.id, amountMinor: plan.entry.amountMinor, currency: plan.payment.currency, leftAfterMinor: plan.leftAfterMinor, trigger: "razorpay webhook" }),
+  ]);
+  return "recorded";
+}
+
+export type ManualExtraOutcome = ExtraPlan | { kind: "not_found" };
+
+/**
+ * Staff returned an extra payment by bank transfer. Same lock-then-check-then-write step as `recordManualEmployerRefund`,
+ * against that payment's own amount and currency. No credit note: an extra payment was never invoiced.
+ */
+export async function recordManualExtraRefund(c: QueryClient, input: ManualRefundRequest & { orderRowId: string; paymentId: string }): Promise<ManualExtraOutcome> {
+  const found = await c.query(`SELECT id, employer_id, status, amount_minor, currency, raw FROM employer_payments WHERE id = $1 LIMIT 1 FOR UPDATE`, [input.orderRowId]);
+  const row = found.rows[0];
+  if (!row) return { kind: "not_found" };
+  const plan = planManualExtraRefund({ currency: String(row.currency), raw: row.raw }, input);
+  if (plan.kind !== "recorded") return plan;
+  await c.query(`UPDATE employer_payments SET raw = $2::jsonb, updated_at = now() WHERE id = $1`, [row.id, JSON.stringify(plan.raw)]);
+  await c.query(AUDIT_SQL, [
+    input.actorId, "refund.employer_extra_manual", "employer_payments", row.id,
+    JSON.stringify({
+      orderRowId: row.id,
+      employerId: row.employer_id,
+      paymentId: plan.payment.paymentId,
+      kind: plan.payment.kind,
+      amountMinor: input.amountMinor,
+      currency: plan.payment.currency,
+      referenceId: input.referenceId.trim(),
+      refundedOn: input.refundedOn,
+      reason: input.reason.trim(),
+      leftAfterMinor: plan.leftAfterMinor,
     }),
   ]);
   return plan;

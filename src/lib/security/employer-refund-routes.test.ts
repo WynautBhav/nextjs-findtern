@@ -123,3 +123,48 @@ test("deciding a timesheet surplus needs transactions:write; a non-admin and bad
   assert.equal((await decide({ action: "dismiss", reason: "" })).status, 400);
   assert.equal((await decide({ action: "refund", refundedOn: "2026-11-30" })).status, 400);
 });
+
+// ── Extra payments (4 Dec 2026): a second payment, or one refused for its amount, returned from the Refunds tab ──
+function setupExtra(guard: unknown) {
+  fakes.reset();
+  F().guard = guard;
+  F().queue = [[{ id: "o1" }]];
+  F().pg = pgWith({ id: "o1", status: "paid", amount_minor: 2_900_000, currency: "INR", raw: { duplicatePayments: [{ paymentId: "pay_dup", amountMinor: 2_900_000, currency: "INR" }] } });
+}
+
+test("returning an extra payment needs transactions:write; a reader and a non-admin are refused and nothing is written", async () => {
+  for (const g of [READER, NOT_ADMIN]) {
+    setupExtra(g);
+    assert.equal((await post(body({ extraPaymentId: "pay_dup" }))).status, 403);
+    assert.deepEqual(F().pg.writes, []);
+  }
+});
+
+test("mass assignment: a field the form does not send (actor, status, raw, the order's own amount) is refused", async () => {
+  for (const extra of [{ actorId: "someone-else" }, { status: "refunded" }, { raw: { refunds: [] } }, { paidMinor: 1 }]) {
+    setupExtra(WRITER);
+    const res = await post(body({ extraPaymentId: "pay_dup", ...extra }));
+    assert.equal(res.status, 400, JSON.stringify(extra));
+    assert.deepEqual(F().pg.writes, []);
+  }
+});
+
+test("a payment id that is not an extra payment on this order (the order's own, another order's, injection-shaped) is refused", async () => {
+  for (const [id, status] of [["pay_other_order", 404], ["pay_1", 404], ["x' OR '1'='1", 400], ["a".repeat(65), 400]] as const) {
+    setupExtra(WRITER);
+    const res = await post(body({ extraPaymentId: id }));
+    assert.equal(res.status, status, id);
+    assert.deepEqual(F().pg.writes, [], id);
+  }
+});
+
+test("an extra payment is returned once, capped at what came in, and the order's own refunds do not move", async () => {
+  setupExtra(WRITER);
+  const ok = await post(body({ extraPaymentId: "pay_dup", amountMinor: 2_900_000, idempotencyKey: "key-extra-1" }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.leftMinor, 0);
+  F().queue = [[{ id: "o1" }]];
+  const again = await post(body({ extraPaymentId: "pay_dup", amountMinor: 1, idempotencyKey: "key-extra-2" }));
+  assert.equal(again.status, 409);
+  assert.equal(orderRefunds({ status: "paid", amountMinor: 2_900_000, currency: "INR", raw: F().pg.order.raw }).refundedMinor, 0);
+});

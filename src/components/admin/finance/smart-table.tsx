@@ -116,6 +116,8 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
   const hidden = useMemo(() => memory ?? parseHidden(saved) ?? columns.filter((c) => c.defaultHidden).map((c) => c.key), [memory, saved, columns]);
   const [q, setQ] = useState(initialQuery);
   const [page, setPage] = useState(1);
+  // "View all": every matched row on one page; the pager comes back with "10 a page".
+  const [all, setAll] = useState(false);
 
   const visible = columns.filter((c) => c.fixed || !hidden.includes(c.key));
   const byKey = useMemo(() => new Map(columns.map((c) => [c.key, c])), [columns]);
@@ -126,9 +128,10 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
     return sortRows(matched, sorts, (r, k) => byKey.get(k)?.sortValue?.(r));
   }, [rows, q, sorts, searchText, byKey]);
 
-  const pages = Math.max(1, Math.ceil(shown.length / pageSize));
+  const capped = Math.max(1, Math.ceil(shown.length / pageSize));
+  const pages = all ? 1 : capped;
   const current = Math.min(page, pages);
-  const slice = shown.slice((current - 1) * pageSize, current * pageSize);
+  const slice = all ? shown : shown.slice((current - 1) * pageSize, current * pageSize);
 
   const toggle = (key: string, on: boolean) => {
     const next = on ? hidden.filter((k) => k !== key) : [...hidden, key];
@@ -241,8 +244,13 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
           {footer && slice.length ? <tfoot className="border-t border-[color:var(--admin-rule)] font-semibold">{footer}</tfoot> : null}
         </table>
       </div>
-      {pages > 1 ? (
-        <nav aria-label={`${caption} pages`} className="flex items-center justify-end gap-2 border-t border-[color:var(--admin-rule)] px-3 py-2 text-sm">
+      {capped > 1 ? (
+        <nav aria-label={`${caption} pages`} className="flex flex-wrap items-center justify-end gap-2 border-t border-[color:var(--admin-rule)] px-3 py-2 text-sm">
+          <button type="button" onClick={() => { setAll(!all); setPage(1); }} className={cn(buttonClass({ variant: "light", size: "sm" }), "mr-auto")}>
+            {all ? `${pageSize} a page` : `View all ${shown.length.toLocaleString("en-IN")}`}
+          </button>
+          {all ? null : (
+            <>
           <span className="text-text-subtle nums">
             Page {current} of {pages}
           </span>
@@ -252,6 +260,8 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
           <button type="button" disabled={current >= pages} onClick={() => setPage(current + 1)} className={buttonClass({ variant: "outline", size: "sm" })}>
             Next
           </button>
+            </>
+          )}
         </nav>
       ) : null}
     </div>
