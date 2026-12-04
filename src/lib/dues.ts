@@ -18,12 +18,12 @@ type ProposalLike = { id: string; status: string; offerDetails: unknown; hiredAt
 const notesOf = orderNotes;
 
 /** The promo discount an order recorded, in minor units (0 when none). */
-function promoDiscountOf(raw: unknown): number {
+export function promoDiscountOf(raw: unknown): number {
   const n = Number(((raw ?? {}) as { promo?: { discountMinor?: unknown } }).promo?.discountMinor);
   return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 }
 
-function promoCodeOf(raw: unknown): string | null {
+export function promoCodeOf(raw: unknown): string | null {
   const code = ((raw ?? {}) as { promo?: { promoCode?: unknown } }).promo?.promoCode;
   return typeof code === "string" && code.trim() ? code.trim() : null;
 }

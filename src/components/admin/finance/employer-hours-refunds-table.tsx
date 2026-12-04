@@ -99,6 +99,7 @@ function Breakdown({ r }: { r: HoursRefundRow }) {
     [up ? `Estimated hours · ${r.months} ${r.months === 1 ? "month" : "months"}` : "Estimated hours", h(r.expectedHours)],
     ...(!up ? ([[`Fixed offs (timesheet)${r.weeklyOffDays ? ` · ${r.weeklyOffDays} weekly offs not counted` : ""}`, r.fixedOffHours ? `− ${h(r.fixedOffHours)}` : "0 h"]] as [string, string][]) : []),
     ["Worked, approved", `− ${h(r.workedHours)}`],
+    ...(r.promoCode && r.listMinor != null ? ([[`Paid after ${r.promoCode}`, `${m(r.listMinor, r.currency)} − ${m(r.promoMinor, r.currency)} = ${m(r.paidMinor ?? 0, r.currency)}`]] as [string, string][]) : []),
     ...(!up ? ([[`Paid leave unused${r.paidLeaveHours ? ` · ${r.paidLeaveLeftDays} ${r.paidLeaveLeftDays === 1 ? "day" : "days"}` : ""}`, r.paidLeaveHours ? `− ${h(r.paidLeaveHours)}` : "0 h"]] as [string, string][]) : []),
   ];
   return (
@@ -120,7 +121,7 @@ function Breakdown({ r }: { r: HoursRefundRow }) {
         <span className="nums text-base font-semibold">{m(r.refundMinor, r.currency)}</span>
       </div>
       <p className="px-3 pt-2 pb-2.5 text-xs text-text-subtle">
-        Rate = what was charged ÷ estimated hours.{up ? " Paid upfront: no paid leave counted." : ""}
+        Rate = what was paid{r.promoCode ? " after the promo code" : ""} ÷ estimated hours.{up ? " Paid upfront: no paid leave counted." : ""}
         {up && r.refundCapMinor < (r.paidMinor ?? 0) ? ` ${m((r.paidMinor ?? 0) - r.refundCapMinor, r.currency)} already given back.` : ""}
       </p>
     </section>
@@ -394,7 +395,7 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
       cell: (r) => (
         // The Stipend tab's Offer entry: the whole block opens the proposal exactly as the company sent it to the candidate.
         <ViewDocButton
-          view={{ label: "View offer", href: `/offer-preview/${encodeURIComponent(r.proposalId)}`, title: `Offer ${r.company} sent to ${r.candidate}` }}
+          view={{ label: "View offer", href: `/offer-preview/${encodeURIComponent(r.proposalId)}?as=employer`, title: `Offer ${r.company} sent to ${r.candidate}` }}
           className="group -m-1.5 block min-w-[8rem] max-w-[13rem] rounded-md p-1.5 text-left font-normal transition-colors hover:bg-[color:var(--admin-panel-2)] hover:no-underline motion-reduce:transition-none"
         >
           <span className="block truncate font-medium" title={r.role}>{r.role}</span>
@@ -426,9 +427,25 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
           <span className="text-text-subtle">Not paid</span>
         ) : (
           <div className="whitespace-nowrap">
-            <p className="nums">{m(r.paidMinor, r.currency)}</p>
+            <p className="nums">
+              {r.promoMinor > 0 && r.listMinor != null ? <s className="mr-1.5 text-text-subtle">{m(r.listMinor, r.currency)}</s> : null}
+              <span className={cn(r.promoMinor > 0 && "font-semibold")}>{m(r.paidMinor, r.currency)}</span>
+            </p>
             <p className="text-xs text-text-subtle nums">{r.plan === "upfront" ? `Upfront · ${r.months} ${r.months === 1 ? "month" : "months"}` : `Month ${r.month} of ${r.months}`}</p>
           </div>
+        ),
+    },
+    {
+      key: "promo", header: "Promo code", sortValue: (r) => r.promoMinor || null,
+      csv: (r) => (r.promoCode ? `${r.promoCode} −${r.currency} ${r.promoMinor / 100}` : ""),
+      cell: (r) =>
+        r.promoCode ? (
+          <div className="whitespace-nowrap">
+            <p className="font-mono text-sm font-medium">{r.promoCode}</p>
+            <p className="text-xs text-success nums">− {m(r.promoMinor, r.currency)} off the stipend</p>
+          </div>
+        ) : (
+          NONE
         ),
     },
     {
@@ -524,7 +541,7 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
         rowKey={(r) => r.proposalId}
         caption="Employer refunds for hours not worked"
         exportName="Employer refunds"
-        storageKey="emp-hours-refunds-v4"
+        storageKey="emp-hours-refunds-v5"
         pageSize={10}
         initialSort={[]}
         searchText={(r) => `${r.company} ${r.fpoc ?? ""} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate} ${r.role} ${r.band ?? ""}`}

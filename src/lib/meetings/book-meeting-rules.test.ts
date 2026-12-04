@@ -28,7 +28,9 @@ test("every Book meeting button reads hasOpenMeeting (candidate list and quick v
   assert.match(src("src/lib/employer-visibility.ts"), /meetingOpen: hasOpenMeeting\(/);
   assert.match(src("src/components/employer/candidate-card.tsx"), /meetingOpen=\{meetingOpen\}/);
   assert.match(src("src/components/employer/intern-detail/hire-rail.tsx"), /meetingOpen=\{Boolean\(relation\?\.meetingOpen\)\}/);
-  assert.match(src("src/app/employer/proposal/[id]/page.tsx"), /meetingOpen = hasOpenMeeting\(/);
+  // The proposal page loads it in its shared loader (view-data.ts, also the staff preview) and passes it to the button.
+  assert.match(src("src/app/employer/proposal/[id]/view-data.ts"), /meetingOpen = hasOpenMeeting\(/);
+  assert.match(src("src/app/employer/proposal/[id]/page.tsx"), /meetingOpen=\{meetingOpen\}/);
   assert.match(src("src/app/employer/cart/page.tsx"), /meetingOpen: hasOpenMeeting\(/);
   assert.match(src("src/app/employer/schedule/schedule-view.tsx"), /meetingOpen=\{meetingOpen\}/);
   assert.match(src("src/app/employer/orders/page.tsx"), /meetingOpen: hasOpenMeeting\(/);

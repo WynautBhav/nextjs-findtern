@@ -171,6 +171,7 @@ export const AUDIT_ACTIONS = {
   "export.proposals": "Exported offers (proposal tracker)",
   "export.proposal_pdf": "Downloaded a proposal as PDF",
   "view.offer_as_intern": "Opened an offer as the intern sees it",
+  "view.offer_as_employer": "Opened an offer as the employer sees it",
   "export.project_offers": "Exported a project's offers (Projects pop-up)",
   "export.intern_offers": "Exported a candidate's offers (Pipeline, By candidate pop-up)",
   "export.cgpa": "Exported the CGPA checks",

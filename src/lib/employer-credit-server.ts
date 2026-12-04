@@ -6,7 +6,7 @@ import { mailFindternAdmin } from "@/lib/college/mail";
 import { getDb, schema } from "@/lib/db";
 import { placementLedger } from "@/lib/dues";
 import { creditLabel, monthChargeMinor, orderCredits, monthIsPaid, monthsCompletedBy, orderForMonth, planConsume, planCreditUse, surplusFor, type CreditUse } from "@/lib/employer-credit";
-import { hoursRefundedOn, monthHours, WORK_DAYS } from "@/lib/admin/finance/employer-hours-refund";
+import { hoursRefundedOn, monthHours, paidForMonth, WORK_DAYS } from "@/lib/admin/finance/employer-hours-refund";
 import { DEFAULT_DAY_HOURS } from "@/lib/employer-timesheets";
 import { emails } from "@/lib/emails";
 import { formatMoney } from "@/lib/format";
@@ -59,7 +59,9 @@ export async function reconcileApprovedSheet(sheetId: string): Promise<number> {
       const allowance = Math.max(0, offer.paidLeavesPerMonth || 0);
       const unusedLeave = Math.max(0, allowance - Math.min(allowance, Math.ceil(hrs.leaveHours / DEFAULT_DAY_HOURS))) * DEFAULT_DAY_HOURS;
       const given = ledger.plan === "upfront" ? 0 : hrs.fixedOffHours + unusedLeave;
-      const s = surplusFor({ hoursPaid: offer.monthlyHours, hoursWorked: m.hours + given, monthChargeMinor: charge, currency: offer.currency });
+      // What the month really cost after a promo code, as on Refunds, so the credit and the refund stay one figure.
+      const paid = paidForMonth(charge, orderForMonth(proposal.id, m.k, settledOrders(orders))).paidMinor;
+      const s = surplusFor({ hoursPaid: offer.monthlyHours, hoursWorked: m.hours + given, monthChargeMinor: paid, currency: offer.currency });
       if (!s) continue;
       const [row] = await db
         .insert(schema.employerCredits)

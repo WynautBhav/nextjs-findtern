@@ -1,6 +1,7 @@
 import { FEE_BAND_LABEL, feeBandOfScore, type FeeBand } from "../../per-hire-fee.ts";
 import { isActiveHire } from "../../hire-status.ts";
-import { placementLedger } from "../../dues.ts";
+import { placementLedger, promoCodeOf, promoDiscountOf } from "../../dues.ts";
+import { orderNotes } from "../../billing-plan.ts";
 import { monthChargeMinor, monthIsPaid, orderForMonth } from "../../employer-credit.ts";
 import { postpaidAnchor } from "../../billing-plan.ts";
 import { dayDetails, DEFAULT_DAY_HOURS, engagementPeriods, uncoveredParts, type Period } from "../../employer-timesheets.ts";
@@ -89,6 +90,11 @@ export type HoursRefundRow = {
   timesheet: string;
   /** What the company paid for this month (upfront: the stipend of the whole contract); null when it has not. */
   paidMinor: number | null;
+  /** The price before a promo code (the month's charge, or the contract's stipend); equals `paidMinor` without a code. */
+  listMinor: number | null;
+  /** The promo code on the payment, and what it took off (0 without one). */
+  promoCode: string | null;
+  promoMinor: number;
   /** The most that can still be refunded: paid less what was already given back for this hire. */
   refundCapMinor: number;
   /** The order that paid it: the refund is recorded against it. */
@@ -122,6 +128,17 @@ const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** The refund key: one hours refund per hire-month, so a double click or a second admin records it once. */
 export const hoursRefundKey = (proposalId: string, month: number) => `hours_${proposalId}_${month}`;
+/**
+ * What a month really cost the company: its charge less the promo code on the order that paid it. A code never takes the
+ * hiring fee (checkout's rule), so it all comes off the stipend. Only a one-hire order can be pinned to its hire, as in the
+ * ledger; a code on a multi-hire order is left out.
+ */
+export function paidForMonth(chargeMinor: number, order: { raw: unknown } | null): { paidMinor: number; promoMinor: number; promoCode: string | null } {
+  if (!order || orderNotes(order.raw).ids.length > 1) return { paidMinor: chargeMinor, promoMinor: 0, promoCode: null };
+  const promoMinor = Math.min(chargeMinor, promoDiscountOf(order.raw));
+  return { paidMinor: chargeMinor - promoMinor, promoMinor, promoCode: promoMinor > 0 ? promoCodeOf(order.raw) : null };
+}
+
 /** Marks the upfront contract (not a month) in `hoursRefundedOn`. */
 export const UPFRONT = "upfront" as const;
 /** The one refund of an upfront contract's unworked hours. */
@@ -238,7 +255,10 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
       }
       const each = monthChargeMinor(lg) ?? 0;
       const paidMonths = Math.min(months, lg.monthsPaid);
-      return { months, paidMonths, paidInFull: false, totalMinor: each * months, receivedMinor: each * paidMonths, remainingMinor: each * (months - paidMonths) };
+      // Received is what was really paid: promo codes on this hire's orders come off it, so the book value does too.
+      const received = Math.max(0, each * paidMonths - Math.max(0, lg.promoMinor));
+      const remaining = each * (months - paidMonths);
+      return { months, paidMonths, paidInFull: false, totalMinor: received + remaining, receivedMinor: received, remainingMinor: remaining };
     })();
     const base = {
       cycle,
@@ -259,7 +279,7 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
       paidLeaveDays,
     };
     if (!cur) {
-      rows.push({ ...base, plan: lg.plan === "upfront" ? "upfront" : "monthly", month: null, period: null, timesheet: "Not started", paidMinor: null, refundCapMinor: 0, orderRowId: null, expectedHours, fixedOffHours: 0, weeklyOffDays: 0, workedHours: 0, paidLeaveHours: 0, paidLeaveLeftDays: paidLeaveDays, balanceHours: 0, rateMinor: 0, refundMinor: 0, state: "not_started" });
+      rows.push({ ...base, plan: lg.plan === "upfront" ? "upfront" : "monthly", month: null, period: null, timesheet: "Not started", paidMinor: null, listMinor: null, promoCode: null, promoMinor: 0, refundCapMinor: 0, orderRowId: null, expectedHours, fixedOffHours: 0, weeklyOffDays: 0, workedHours: 0, paidLeaveHours: 0, paidLeaveLeftDays: paidLeaveDays, balanceHours: 0, rateMinor: 0, refundMinor: 0, state: "not_started" });
       continue;
     }
     const ledger = lg;
@@ -290,6 +310,9 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
         period: whole,
         timesheet: pendingSheet ? hrs.label : mySheets.length ? "Approved so far" : "Not submitted",
         paidMinor: paid,
+        listMinor: paid == null ? null : paid + Math.max(0, ledger.promoMinor),
+        promoCode: ledger.promoMinor > 0 ? ledger.promoCode : null,
+        promoMinor: Math.max(0, ledger.promoMinor),
         refundCapMinor: cap,
         orderRowId: order?.id ?? null,
         expectedHours: totalHours,
@@ -308,8 +331,10 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
 
     const monthRow = (k: number): HoursRefundRow => {
       const period = periods[k - 1];
-      const paid = monthIsPaid(ledger, k) ? monthChargeMinor(ledger) : null;
-      const order = paid == null ? null : orderForMonth(h.proposalId, k, company);
+      const charge = monthIsPaid(ledger, k) ? monthChargeMinor(ledger) : null;
+      const order = charge == null ? null : orderForMonth(h.proposalId, k, company);
+      const promo = charge == null ? null : paidForMonth(charge, order);
+      const paid = promo ? promo.paidMinor : null;
       const hrs = monthHours(mySheets, period, workDays);
       // The paid leave still unused this month counts as hours (owner, 4 Dec): allowance less Absent / Leave days taken.
       const usedDays = Math.min(paidLeaveDays, Math.ceil(hrs.leaveHours / DEFAULT_DAY_HOURS));
@@ -331,6 +356,9 @@ export function hoursRefundRows(hires: readonly HoursHire[], sheets: readonly Ho
         period,
         timesheet: hrs.label,
         paidMinor: paid,
+        listMinor: charge,
+        promoCode: promo?.promoCode ?? null,
+        promoMinor: promo?.promoMinor ?? 0,
         refundCapMinor: paid ?? 0,
         orderRowId: order?.id ?? null,
         expectedHours,

@@ -48,6 +48,8 @@ export type ProposalViewProps = {
   sendNewHref: string | null;
   /** A "Book meeting" button for this candidate and project (the page builds it; null when the project is down). */
   bookMeeting?: React.ReactNode;
+  /** The "All proposals" link; null hides it (the staff preview has no employer list to go back to). */
+  backHref?: string | null;
 };
 
 /**
@@ -65,13 +67,15 @@ export function ProposalView(p: ProposalViewProps) {
 
   return (
     <div>
+      {p.backHref === null ? null : (
       <Link
-        href="/employer/proposals"
+        href={p.backHref ?? "/employer/proposals"}
         className="apple-spring mb-4 inline-flex min-h-11 items-center gap-1.5 rounded-apple-sm text-sm font-medium text-brand-700 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-brand-600"
       >
         <ArrowLeft className="size-4" aria-hidden />
         All proposals
       </Link>
+      )}
 
       {p.takedown ? <div className="mb-6">{p.takedown}</div> : null}
 

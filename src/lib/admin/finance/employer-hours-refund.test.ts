@@ -269,3 +269,31 @@ test("payment cycle: monthly shows months paid of the total; upfront is paid in 
   assert.equal(u.cycle.paidMonths, 3);
   assert.equal(u.cycle.remainingMinor, 0);
 });
+
+test("promo: the refund is worked on what was actually paid after the code; the code and its discount show on the row", () => {
+  // Month 1 charged ₹32,000 with SAVE20 taking ₹6,400 off → ₹25,600 paid for 160 h (₹160/h). 96 h worked, no leave
+  // allowance left (paidLeavesPerMonth 0) → 64 h × ₹160 = ₹10,240, not 64 h × ₹200.
+  const h = hire(1, {}, { paidLeavesPerMonth: 0 });
+  const o = monthOrder(h, { amountMinor: 2_560_000, raw: { notes: { proposalIds: ["p1"], paymentMode: "monthly" }, promo: { promoCode: "SAVE20", discountMinor: 640_000 } } });
+  const [row] = hoursRefundRows([h], [sheet(h, 12)], [o], [], TODAY);
+  assert.equal(row.promoCode, "SAVE20");
+  assert.equal(row.promoMinor, 640_000);
+  assert.equal(row.listMinor, 3_200_000);
+  assert.equal(row.paidMinor, 2_560_000);
+  assert.equal(row.refundCapMinor, 2_560_000);
+  assert.equal(row.rateMinor, 16_000);
+  assert.equal(row.refundMinor, 1_024_000);
+  // No code: list = paid, no promo.
+  const [plain] = hoursRefundRows([hire(2, {}, { paidLeavesPerMonth: 0 })], [sheet(hire(2), 12)], [monthOrder(hire(2))], [], TODAY);
+  assert.equal(plain.promoCode, null);
+  assert.equal(plain.promoMinor, 0);
+  assert.equal(plain.listMinor, plain.paidMinor);
+  // Upfront with a code: the stipend paid is after the code, and the code shows.
+  const u = hire(3);
+  const uo = upfrontOrder(u, { raw: { notes: { proposalIds: ["p3"], paymentMode: "total" }, promo: { promoCode: "BIG", discountMinor: 500_000 } } });
+  const [up] = hoursRefundRows([u], [sheet(u, 12)], [uo], [], TODAY);
+  const [upNoCode] = hoursRefundRows([u], [sheet(u, 12)], [upfrontOrder(u)], [], TODAY);
+  assert.equal(up.promoCode, "BIG");
+  assert.equal(up.paidMinor, upNoCode.paidMinor! - 500_000);
+  assert.equal(up.listMinor, upNoCode.paidMinor);
+});
