@@ -92,6 +92,13 @@ export const internTabPath = (tab: InternPage) => (tab === "dashboard" ? SECTION
 /** The tab that lists one kind of payment to candidates (the old Payments to candidates `?type=`). */
 export const PAYMENT_TYPE_TAB: Record<PaymentType, InternTab> = { stipend: "stipend", bonus: "bonus", refund: "refund", payroll: "payroll" };
 
+/**
+ * Billing & payments › Employers (owner sketches, 4 Dec 2026): the Dashboard (the money tree) is the section's landing
+ * page; the five views stay as they were (`?view=`), after it.
+ */
+export const EMPLOYER_PAGES = { dashboard: { label: "Dashboard", href: SECTION_PATH.employers } } as const;
+export const employerLeadTabs = () => Object.entries(EMPLOYER_PAGES).map(([key, p]) => ({ key, label: p.label, href: p.href }));
+
 /** Payments to candidates: `?type=` values (the strip's figures), each the kind of money paid out. */
 export const PAYMENT_TYPES = { stipend: "Stipends", bonus: "Completion bonuses", refund: "Refunds", payroll: "Payroll paid" } as const;
 export type PaymentType = keyof typeof PAYMENT_TYPES;
@@ -160,7 +167,7 @@ export type FinanceOverview = {
 export const LEGACY_FINANCE_ROUTES: { from: string; tab?: string; to: string }[] = [
   { from: "/admin/billing", to: FINANCE_BASE },
   { from: "/admin/billing", tab: "intern", to: financeHref("candidates") },
-  { from: "/admin/billing", tab: "employer", to: financeHref("employers") },
+  { from: "/admin/billing", tab: "employer", to: financeHref("employers", { view: "payments" }) },
   { from: "/admin/billing", tab: "college", to: financeHref("colleges") },
   { from: "/admin/payouts", to: financeHref("candidates", { view: "payouts" }) },
   { from: "/admin/payouts", tab: "payouts", to: financeHref("candidates", { view: "payouts" }) },

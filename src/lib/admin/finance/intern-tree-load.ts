@@ -43,7 +43,7 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
       .where(sql`${schema.collegeMemberships.leftAt} IS NULL`),
     getInternActivationFeeMinor().catch(() => NaN),
     db.execute<{ id: string; intern_id: string; employer_id: string; company_email: string | null; company_name: string | null; offer_details: unknown; currency: string | null; hired_at: string | Date | null }>(sql`
-      SELECT p.id, p.intern_id, p.employer_id, e.company_email, e.company_name, p.offer_details, p.currency, p.hired_at
+      SELECT p.id, p.intern_id, p.employer_id, e.company_email, e.company_name, p.offer_details, p.currency, (p.hired_at AT TIME ZONE 'UTC') AS hired_at
       FROM proposals p LEFT JOIN employers e ON e.id = p.employer_id
       WHERE ${hiredWhere("p")}`),
     db.select({ id: P.id, employerId: P.employerId, status: P.status, amountMinor: P.amountMinor, currency: P.currency, raw: P.raw, paidAt: P.paidAt }).from(P),
@@ -86,6 +86,47 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
     };
   });
 
+  const moneyOf = hireMoney(orders, links);
+
+  const hires: TreeHire[] = [];
+  for (const h of hireRows.rows) {
+    if (isTestEmployer({ id: h.employer_id, companyEmail: h.company_email })) continue;
+    const offer = parseOffer(h.offer_details, h.currency);
+    const track = isPayrollFullTime(offer) ? "payroll" : offer.fullTime !== null ? "fulltime" : "internship";
+    // The band comes from the score the offer was priced on, else the candidate's current Findtern Score.
+    const score = offerScore(h.offer_details) ?? scoreOf.get(h.intern_id) ?? null;
+    const ft = offer.fullTime;
+    const got = moneyOf({ id: h.id, employerId: h.employer_id, offer, hiredAt: h.hired_at, internship: track === "internship" });
+    hires.push({
+      proposalId: h.id,
+      internId: h.intern_id,
+      track,
+      band: score !== null ? bandIdForScore(score) : null,
+      fee: got.fee,
+      feeOnFile: got.feeOnFile,
+      payrollFee: got.payrollFee,
+      score,
+      company: h.company_name ?? "Company",
+      role: offer.roleTitle,
+      hiredAt: h.hired_at ? new Date(h.hired_at).toISOString() : null,
+      channel: ft ? (ft.driveId || ft.feeRate ? "campus" : "standard") : null,
+      feeRatePct: ft ? (ft.feeRate ? ft.feeRate * 100 : 8.33) : null,
+      ctc: ft?.annualCtcMinor ? addMoney(NO_MONEY, ft.annualCtcMinor, offer.currency) : NO_MONEY,
+      stipendReceived: got.stipend,
+    });
+  }
+
+  return { students, hires, stipendPaidInr: new Map(stipends.map((s) => [s.internId, Number(s.minor)])) };
+}
+
+type OrderRow = { id: string; employerId: string; status: string; amountMinor: number; currency: string; raw: unknown; paidAt: Date | null };
+
+/**
+ * What one hire brought in, from the employer's orders: the fee the first paid order took for it (hiring fee, or a full-time
+ * hire's consulting fee, in that order's currency), the stipend months the company paid (internship), and Findtern's fee on
+ * its paid payroll invoices. One rule for the Intern and the Employers dashboards, so their money agrees.
+ */
+export function hireMoney(orders: readonly OrderRow[], links: readonly { paymentId: string; proposalId: string }[]) {
   // Paid hire orders by the hires they name (link rows or the order's own notes; recordedFeeOf reads the notes).
   const paid = orders.filter((o) => RECEIVED_STATUSES.has(String(o.status).toLowerCase()) && obj(o.raw).kind !== MANUAL_INVOICE_KIND);
   const ordersOf = new Map<string, typeof paid>();
@@ -108,40 +149,18 @@ export async function loadInternTreeInput(): Promise<TreeInput> {
     const id = obj(o.raw).proposalId;
     if (typeof id === "string") payrollFeeOf.set(id, addMoney(payrollFeeOf.get(id) ?? NO_MONEY, revenueMinorOf(o), o.currency));
   }
-
-  const hires: TreeHire[] = [];
-  for (const h of hireRows.rows) {
-    if (isTestEmployer({ id: h.employer_id, companyEmail: h.company_email })) continue;
-    const offer = parseOffer(h.offer_details, h.currency);
-    const track = isPayrollFullTime(offer) ? "payroll" : offer.fullTime !== null ? "fulltime" : "internship";
-    // The band comes from the score the offer was priced on, else the candidate's current Findtern Score.
-    const score = offerScore(h.offer_details) ?? scoreOf.get(h.intern_id) ?? null;
-    const theirOrders = settledOrders(orders.filter((o) => o.employerId === h.employer_id));
-    const side = track === "internship" ? employerSide(h.id, offer, theirOrders, h.hired_at) : null;
-    const ft = offer.fullTime;
-    // The fee the first paid order took for this hire (hiring fee, or a full-time hire's consulting fee), in that order's currency.
+  return (h: { id: string; employerId: string; offer: ReturnType<typeof parseOffer>; hiredAt: string | Date | null; internship: boolean }) => {
+    const ft = h.offer.fullTime;
     const first = (ordersOf.get(h.id) ?? [])
       .slice()
       .sort((a, b) => (a.paidAt?.getTime() ?? 0) - (b.paidAt?.getTime() ?? 0))
       .find((o) => orderHireFee(o.raw, h.id, ft) !== null);
-    hires.push({
-      proposalId: h.id,
-      internId: h.intern_id,
-      track,
-      band: score !== null ? bandIdForScore(score) : null,
+    const side = h.internship ? employerSide(h.id, h.offer, settledOrders(orders.filter((o) => o.employerId === h.employerId)), h.hiredAt) : null;
+    return {
       fee: first ? addMoney(NO_MONEY, orderHireFee(first.raw, h.id, ft), first.currency) : NO_MONEY,
       feeOnFile: first !== undefined,
       payrollFee: payrollFeeOf.get(h.id) ?? NO_MONEY,
-      score,
-      company: h.company_name ?? "Company",
-      role: offer.roleTitle,
-      hiredAt: h.hired_at ? new Date(h.hired_at).toISOString() : null,
-      channel: ft ? (ft.driveId || ft.feeRate ? "campus" : "standard") : null,
-      feeRatePct: ft ? (ft.feeRate ? ft.feeRate * 100 : 8.33) : null,
-      ctc: ft?.annualCtcMinor ? addMoney(NO_MONEY, ft.annualCtcMinor, offer.currency) : NO_MONEY,
-      stipendReceived: side ? addMoney(NO_MONEY, side.paidInFull ? side.totalMinor : side.monthlyMinor * side.paidMonths, side.currency) : NO_MONEY,
-    });
-  }
-
-  return { students, hires, stipendPaidInr: new Map(stipends.map((s) => [s.internId, Number(s.minor)])) };
+      stipend: side ? addMoney(NO_MONEY, side.paidInFull ? side.totalMinor : side.monthlyMinor * side.paidMonths, side.currency) : NO_MONEY,
+    };
+  };
 }

@@ -22,6 +22,7 @@ const rows: DataRow[] = [
 test("a pop-up list exports the words the screen prints: ₹ with separators, the badge label, the band name", () => {
   assert.equal(dataCellText("money", 4406200), "₹44,062");
   assert.equal(dataCellText("money", 0), "₹0");
+  assert.equal(dataCellText("usd", 45000), "$450");
   assert.equal(dataCellText("number", 12000), "12,000");
   assert.equal(dataCellText("date", "2026-12-04"), "4 Dec 2026");
   assert.equal(dataCellText("badge", { label: "Paid", tone: "success" }), "Paid");

@@ -4,7 +4,8 @@ import { NONE, pillRow, SectionView, type PillRow, type WorkLink } from "@/compo
 import { StatusBadge } from "@/components/admin/status-badge";
 import type { Column } from "@/components/admin/data-table";
 import type { Money } from "@/lib/admin/billing/currency";
-import { VIEWS } from "@/lib/admin/finance/contract";
+import { employerLeadTabs, VIEWS } from "@/lib/admin/finance/contract";
+import { EmployerDashboard } from "./employer-dashboard";
 import { parseEmployerFilters, type CompanyRow, type PaymentRow } from "@/lib/admin/finance/employers";
 import { loadEmployerCompanies, loadEmployerPayments, loadEmployerPro, loadEmployerRefundsView, loadEmployerSurplus } from "@/lib/admin/finance/employers-load";
 import type { SurplusRow } from "@/lib/admin/employer-credits-load";
@@ -88,15 +89,18 @@ const COMPANIES: Column<CompanyRow>[] = [
   { header: "Left on contracts", numeric: true, cell: (r) => both(r.dues) },
 ];
 
-/** Employers: hiring payments, timesheet surplus, refunds, Findtern Pro and per-company money, ₹ and $ kept apart. */
+/** Employers: the Dashboard (no `view`), then hiring payments, timesheet surplus, refunds, Findtern Pro and per-company money, ₹ and $ kept apart. */
 export default async function FinanceEmployersPage({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
+  // No view and no filter: the Dashboard (owner sketch, 4 Dec 2026), the section's landing page as on Intern. An older link
+  // with filters but no view still opens the payments list it always did.
+  if (!params.view && !["q", "status", "type", "channel", "currency", "company"].some((k) => params[k])) return <EmployerDashboard />;
   const view: View = (VIEWS.employers as readonly string[]).includes(params.view) ? (params.view as View) : "payments";
   const f = parseEmployerFilters(params);
   const req = parsePageRequest(params);
   const page = <T,>(rows: T[]) => rows.slice(req.offset, req.offset + req.perPage);
   const fail = (e: unknown) => (console.error("[finance/employers] load", e), null);
-  const common = { section: "employers" as const, view, views: VIEWS.employers.map((k) => ({ key: k })), params, page: req.page, perPage: req.perPage, work: WORK[view] };
+  const common = { section: "employers" as const, lead: employerLeadTabs(), view, views: VIEWS.employers.map((k) => ({ key: k })), params, page: req.page, perPage: req.perPage, work: WORK[view] };
   const currency = (c?: Record<string, number>): PillRow => pillRow("currency", "Currency", c);
 
   if (view === "surplus") {

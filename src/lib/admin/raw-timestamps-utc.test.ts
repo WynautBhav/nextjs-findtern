@@ -31,6 +31,8 @@ const EXPECT: Record<string, string[]> = {
   "./reports/interns-load.ts": [
     `(created_at AT TIME ZONE 'UTC') AS created_at, (last_seen AT TIME ZONE 'UTC') AS last_seen`,
   ],
+  // The Intern dashboard's hire dates must match the Employers dashboard's (typed select, already UTC).
+  "./finance/intern-tree-load.ts": [`p.currency, (p.hired_at AT TIME ZONE 'UTC') AS hired_at`],
 };
 
 for (const [file, needles] of Object.entries(EXPECT)) {

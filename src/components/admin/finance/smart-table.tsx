@@ -313,6 +313,8 @@ function renderCell(kind: DataKind, v: DataCell): React.ReactNode {
   switch (kind) {
     case "money":
       return typeof v === "number" ? formatMoney(v, "INR", { zeroLabel: false }) : NONE;
+    case "usd":
+      return typeof v === "number" ? formatMoney(v, "USD", { zeroLabel: false }) : NONE;
     case "number":
       return typeof v === "number" ? v.toLocaleString("en-IN") : String(v);
     case "pct":
@@ -340,7 +342,7 @@ function sortOf(kind: DataKind, v: DataCell): SortValue {
 export function dataColumns(cols: DataColumn[]): SmartColumn<DataRow>[] {
   return cols.map((c) => {
     const kind = c.kind ?? "text";
-    const numeric = kind === "money" || kind === "number" || kind === "pct";
+    const numeric = kind === "money" || kind === "usd" || kind === "number" || kind === "pct";
     return {
       key: c.key,
       header: c.header,

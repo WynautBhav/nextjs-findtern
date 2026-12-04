@@ -26,6 +26,10 @@ export type TreeNode = {
   current?: boolean;
   /** The scope's root ("Paid"): drawn larger. */
   lead?: boolean;
+  /** Prefix of the pop-up's remembered column choices (default "intern-dash"). */
+  storage?: string;
+  /** An empty slot that keeps the next node on its parent's row (the Employers tree's last column). */
+  spacer?: boolean;
 };
 export type TreeEdge = { from: string; to: string; weight: number; lit?: boolean };
 
@@ -90,6 +94,7 @@ function useFlows(ref: React.RefObject<HTMLDivElement | null>, edges: TreeEdge[]
 }
 
 function Node({ n }: { n: TreeNode }) {
+  if (n.spacer) return <div aria-hidden className="invisible min-h-[5.5rem]" />;
   const body = (
     <>
       <span className={cn("block text-[13px] leading-snug", n.current ? "text-[color:var(--admin-deep)]" : soft)}>{n.label}</span>
@@ -110,7 +115,7 @@ function Node({ n }: { n: TreeNode }) {
       <BreakdownTrigger
         href={n.breakdown}
         label={`${n.label}: ${n.value}. Open the list`}
-        storageKey={`intern-dash-${n.id.split("-")[0]}`}
+        storageKey={n.storage ? `${n.storage}-${n.id}` : `intern-dash-${n.id.split("-")[0]}`}
         className={cn(box, "w-full text-left", FOCUS, !n.current && "hover:bg-[color:color-mix(in_srgb,var(--admin-deep-ink)_20%,var(--admin-deep))]")}
       >
         {body}
@@ -127,7 +132,7 @@ function Node({ n }: { n: TreeNode }) {
  * `columns`: the nodes, left to right, each column top to bottom. `edges`: who flows to whom, weighted by count.
  * `outline`: the phone list, each entry with its depth.
  */
-export function InternTreeDiagram({ columns, edges, outline, label }: { columns: TreeNode[][]; edges: TreeEdge[]; outline: (TreeNode & { depth: number })[]; label: string }) {
+export function InternTreeDiagram({ columns, edges, outline, label, grid }: { columns: TreeNode[][]; edges: TreeEdge[]; outline: (TreeNode & { depth: number })[]; label: string; /** Desktop column template (the Employers tree has seven). */ grid?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const maxWeight = Math.max(1, ...edges.map((e) => e.weight));
   const paths = useFlows(ref, edges, maxWeight);
@@ -136,7 +141,7 @@ export function InternTreeDiagram({ columns, edges, outline, label }: { columns:
 
   return (
     <>
-      <div ref={ref} role="group" aria-label={label} className="relative hidden lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.05fr)_minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-x-9">
+      <div ref={ref} role="group" aria-label={label} className={cn("relative hidden lg:grid", grid ?? "lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.05fr)_minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-x-9")}>
         <svg aria-hidden className="pointer-events-none absolute inset-0 size-full overflow-visible">
           {paths
             .slice()

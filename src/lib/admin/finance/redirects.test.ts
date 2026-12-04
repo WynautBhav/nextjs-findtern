@@ -26,3 +26,8 @@ test("a tab entry matches ?tab= on the query and sits before the generic entry o
   }
   assert.ok(out.findIndex((r) => !r.has) > out.map((r) => !!r.has).lastIndexOf(true), "all tab entries come first");
 });
+
+test("the old Billing › Employer tab still opens the payments list, not the new Employers dashboard", () => {
+  const row = LEGACY_FINANCE_ROUTES.find((r) => r.from === "/admin/billing" && r.tab === "employer");
+  assert.equal(row?.to, "/admin/finance/employers?view=payments");
+});

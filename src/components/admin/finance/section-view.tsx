@@ -50,6 +50,34 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
   );
 }
 
+export type ViewTab = { key: string; label: string; href: string; count?: number };
+
+/** A section's views (and pages) as a segmented track that scrolls sideways on a phone rather than wrapping into a second row. */
+export function ViewTabs({ label, active, items }: { label: string; active: string; items: ViewTab[] }) {
+  return (
+    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <nav aria-label={label} className="inline-flex gap-1 rounded-full bg-[color:var(--admin-panel-2)] p-1">
+        {items.map((v) => {
+          const on = v.key === active;
+          return (
+            <Link
+              key={v.key}
+              href={v.href}
+              aria-current={on ? "page" : undefined}
+              className={cn(SEG, on ? "bg-[color:var(--admin-panel)] font-medium text-foreground shadow-[0_1px_2px_rgb(15_30_25/0.08),0_2px_8px_-2px_rgb(15_30_25/0.12)]" : "text-text-subtle hover:text-foreground")}
+            >
+              {v.label}
+              {v.count !== undefined ? (
+                <span className={cn("nums rounded-full px-1.5 text-xs tabular-nums", on ? "bg-[color:var(--admin-tile)] text-[color:var(--admin-tile-ink)]" : "bg-[color:var(--admin-panel)] text-text-subtle")}>{v.count}</span>
+              ) : null}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
+
 /**
  * One Finance section screen: header (breadcrumbs, title, section tabs), the section's views as a segmented control,
  * what the list adds up to (the summary strip), one compact row of filters, the table, and the pages where the work on
@@ -73,6 +101,7 @@ export function SectionView<T>({
   work,
   failed,
   empty,
+  lead,
 }: {
   section: Exclude<FinanceSection, "overview">;
   view: string;
@@ -91,6 +120,8 @@ export function SectionView<T>({
   work?: WorkLink[];
   failed?: boolean;
   empty?: { title: string; body: string };
+  /** Tabs before the views (Employers: the Dashboard), each its own page. */
+  lead?: ViewTab[];
 }) {
   const filters = Object.fromEntries(pills.map((p) => [p.key, params[p.key]]).filter(([, v]) => v)) as Record<string, string>;
   const base = { view, ...filters, ...(params.q ? { q: params.q } : {}) };
@@ -106,27 +137,11 @@ export function SectionView<T>({
     <div className="container-page section-y space-y-[var(--admin-gap)]">
       <FinanceHeader section={section} view={view} filters={filters} />
 
-      {/* Views: a segmented track that scrolls sideways on a phone rather than wrapping into a second row. */}
-      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <nav aria-label={`${VIEW_LABEL[view] ?? view} views`} className="inline-flex gap-1 rounded-full bg-[color:var(--admin-panel-2)] p-1">
-          {views.map((v) => {
-            const on = v.key === view;
-            return (
-              <Link
-                key={v.key}
-                href={financeHref(section, { view: v.key })}
-                aria-current={on ? "page" : undefined}
-                className={cn(SEG, on ? "bg-[color:var(--admin-panel)] font-medium text-foreground shadow-[0_1px_2px_rgb(15_30_25/0.08),0_2px_8px_-2px_rgb(15_30_25/0.12)]" : "text-text-subtle hover:text-foreground")}
-              >
-                {VIEW_LABEL[v.key] ?? v.key}
-                {v.count !== undefined ? (
-                  <span className={cn("nums rounded-full px-1.5 text-xs tabular-nums", on ? "bg-[color:var(--admin-tile)] text-[color:var(--admin-tile-ink)]" : "bg-[color:var(--admin-panel)] text-text-subtle")}>{v.count}</span>
-                ) : null}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
+      <ViewTabs
+        label={`${VIEW_LABEL[view] ?? view} views`}
+        active={view}
+        items={[...(lead ?? []), ...views.map((v) => ({ key: v.key, label: VIEW_LABEL[v.key] ?? v.key, href: financeHref(section, { view: v.key }), count: v.count }))]}
+      />
 
       {!failed && stats?.length ? <StatStrip stats={stats} /> : null}
 

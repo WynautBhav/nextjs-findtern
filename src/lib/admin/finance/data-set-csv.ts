@@ -11,6 +11,8 @@ export function dataCellText(kind: DataKind, v: DataCell): string {
   switch (kind) {
     case "money":
       return typeof v === "number" ? formatMoney(v, "INR", { zeroLabel: false }) : "";
+    case "usd":
+      return typeof v === "number" ? formatMoney(v, "USD", { zeroLabel: false }) : "";
     case "number":
       return typeof v === "number" ? v.toLocaleString("en-IN") : String(v);
     case "pct":
