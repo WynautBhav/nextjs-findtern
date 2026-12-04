@@ -1,10 +1,11 @@
-import { and, count, eq, inArray, ne } from "drizzle-orm";
+import { and, count, eq, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { diffFields, recordAdminAudit } from "@/lib/admin/audit";
 import { normalizeCode } from "@/lib/admin/finance/employer-promo";
 import { endOfIstDay, promoExpiryDayProblem, promoInputSchema } from "@/lib/admin/finance/employer-promo-input";
-import { codeClashWhere, EMPLOYER_APPLIES_TO, forbidden, hasUnknownEmployers, mayWritePromos, PROMO_CODE_TAKEN, PROMO_NOT_FOUND } from "@/lib/admin/finance/employer-promo-write";
+import { employerCodeWhere } from "@/lib/admin/finance/employer-promo-load";
+import { appliesToFor, codeClashWhere, forbidden, hasUnknownEmployers, mayWritePromos, PROMO_CODE_TAKEN, PROMO_NOT_FOUND } from "@/lib/admin/finance/employer-promo-write";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { isUniqueViolation, openPromoOrders } from "@/lib/promo";
@@ -37,7 +38,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const [row] = await tx
         .select({ code: p.code, description: p.description, product: p.product, discountType: p.discountType, discountValue: p.discountValue, maxUsages: p.maxUsages, usedCount: p.usedCount, validUntil: p.validUntil, collegeId: p.collegeId, appliesTo: p.appliesTo })
         .from(p)
-        .where(and(eq(p.id, id), inArray(p.appliesTo, EMPLOYER_APPLIES_TO)))
+        .where(and(eq(p.id, id), employerCodeWhere()))
         .limit(1)
         .for("update");
       if (!row || row.collegeId) return { error: PROMO_NOT_FOUND, status: 404 };
@@ -55,7 +56,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       const [clash] = await tx.select({ id: p.id }).from(p).where(and(codeClashWhere(code), ne(p.id, id))).limit(1);
       if (clash) return { error: PROMO_CODE_TAKEN, status: 409 };
 
-      const next = { code, description: b.description, product: b.product, discountValue: b.discountPercent, maxUsages: b.maxUses, validUntil: endOfIstDay(b.expiresOn) };
+      // The product decides the audience: Pro -> subscription, else employer; a legacy 'both' code stays 'both' (interns still use it).
+      const appliesTo = b.product === "pro" ? "subscription" : row.appliesTo === "both" ? "both" : appliesToFor(b.product);
+      const next = { code, description: b.description, product: b.product, appliesTo, discountValue: b.discountPercent, maxUsages: b.maxUses, validUntil: endOfIstDay(b.expiresOn) };
       await tx.update(p).set({ ...next, updatedAt: new Date() }).where(eq(p.id, id));
       await tx.delete(schema.promoCodeEmployers).where(eq(schema.promoCodeEmployers.promoCodeId, id));
       if (employerIds.length) await tx.insert(schema.promoCodeEmployers).values(employerIds.map((employerId) => ({ promoCodeId: id, employerId })));

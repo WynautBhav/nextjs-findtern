@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { register } from "node:module";
 import test from "node:test";
 
+import { PgDialect } from "drizzle-orm/pg-core";
+
 import { endOfIstDay, istToday } from "../admin/finance/employer-promo-input.ts";
 
 /**
@@ -17,7 +19,8 @@ type Route = { POST: (r: Request, ctx?: Ctx) => Promise<Res>; PATCH: (r: Request
 
 register("../admin/test-support/route-hooks.mjs", import.meta.url);
 const fakes = (await import("../admin/test-support/route-fakes.mjs")) as unknown as { reset: () => void };
-const createRoute = (await import("../../app/api/admin/finance/employers/promo/route.ts")) as unknown as Route;
+const { employerCodeWhere } = (await import("../admin/finance/employer-promo-load.ts")) as { employerCodeWhere: () => import("drizzle-orm").SQL };
+const createRoute =(await import("../../app/api/admin/finance/employers/promo/route.ts")) as unknown as Route;
 const editRoute = (await import("../../app/api/admin/finance/employers/promo/[id]/route.ts")) as unknown as Route;
 const offRoute = (await import("../../app/api/admin/finance/employers/promo/[id]/deactivate/route.ts")) as unknown as Route;
 
@@ -178,7 +181,8 @@ test("edit: the max equal to the real redemptions is fine; the allow-list is rep
   assert.equal(F().sets[0].maxUsages, 5);
   assert.equal(F().sets[0].description, "New text");
   assert.equal(F().sets[0].isActive, undefined);
-  assert.equal(F().sets[0].appliesTo, undefined);
+  assert.equal(F().sets[0].appliesTo, "employer"); // derived from the product, never from the body
+  assert.equal(F().sets[0].collegeId, undefined);
   assert.equal(F().deletes, 1);
   const [allow, audit] = F().inserts;
   assert.deepEqual(allow, [{ promoCodeId: "p1", employerId: "e1" }]);
@@ -223,4 +227,30 @@ test("deactivate: a college code, an intern code or an unknown id is 404 and sta
   setup(WRITER, [[]]);
   assert.equal((await deactivate("intern-code")).status, 404);
   assert.equal(wrote(), 0);
+});
+
+test("applies_to follows the product: Findtern Pro is stored 'subscription' (what checkout accepts), every other product 'employer'", async () => {
+  for (const [product, appliesTo] of [["pro", "subscription"], ["hiring_fee", "employer"], ["stipend", "employer"], ["fulltime_conversion", "employer"]] as const) {
+    setup(WRITER, [[]]);
+    assert.equal((await create(body({ product }))).status, 201, product);
+    assert.equal(F().inserts[0].appliesTo, appliesTo, product);
+    assert.match(F().inserts[0].validUntil.toISOString(), /T18:29:59\.999Z$/);
+  }
+});
+
+test("edit: changing the product moves the audience with it (employer <-> subscription); a legacy 'both' code stays 'both' unless it becomes Pro", async () => {
+  for (const [from, product, appliesTo] of [["employer", "pro", "subscription"], ["subscription", "hiring_fee", "employer"], ["both", "stipend", "both"], ["both", "pro", "subscription"]] as const) {
+    setup(WRITER, [[existing({ appliesTo: from })], [{ n: 0 }], []]);
+    assert.equal((await edit(body({ product }))).status, 200, `${from} -> ${product}`);
+    assert.equal(F().sets[0].appliesTo, appliesTo, `${from} -> ${product}`);
+  }
+});
+
+test("the Employers selection (list, edit, deactivate) is: no college AND (a product OR applies_to employer/both), so Pro codes are listed", () => {
+  const q = new PgDialect().sqlToQuery(employerCodeWhere());
+  assert.match(q.sql, /"college_id" is null/);
+  assert.match(q.sql, /"product" is not null/);
+  assert.match(q.sql, /"applies_to" in \(\$1, \$2\)/);
+  assert.deepEqual(q.params, ["employer", "both"]);
+  assert.match(q.sql, / or /);
 });

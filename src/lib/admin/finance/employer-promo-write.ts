@@ -10,8 +10,8 @@ import { getDb, schema } from "@/lib/db";
 export const PROMO_CODE_TAKEN = "That code already exists.";
 export const PROMO_NOT_FOUND = "Promo code not found";
 
-/** appliesTo values an Employers code can have; a code with a college is never one. */
-export const EMPLOYER_APPLIES_TO = ["employer", "both"];
+/** A Findtern Pro code is stored applies_to 'subscription' (checkout accepts it nowhere else); every other product is 'employer'. */
+export const appliesToFor = (product: string) => (product === "pro" ? "subscription" : "employer");
 
 /** Writes here are Accounts' (transactions:write), the same bar as the other Billing money routes. */
 export const mayWritePromos = (permissions: readonly string[] | undefined) => allows(permissions, ["transactions:write"]);

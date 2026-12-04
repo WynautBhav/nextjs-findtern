@@ -1,8 +1,9 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
-import { EMPLOYER_APPLIES_TO, forbidden, mayWritePromos, PROMO_NOT_FOUND } from "@/lib/admin/finance/employer-promo-write";
+import { employerCodeWhere } from "@/lib/admin/finance/employer-promo-load";
+import { forbidden, mayWritePromos, PROMO_NOT_FOUND } from "@/lib/admin/finance/employer-promo-write";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 
@@ -21,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const [row] = await tx
       .select({ code: p.code, isActive: p.isActive, collegeId: p.collegeId })
       .from(p)
-      .where(and(eq(p.id, id), inArray(p.appliesTo, EMPLOYER_APPLIES_TO)))
+      .where(and(eq(p.id, id), employerCodeWhere()))
       .limit(1)
       .for("update");
     if (!row || row.collegeId) return false;

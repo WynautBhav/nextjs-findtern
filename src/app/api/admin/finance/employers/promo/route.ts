@@ -5,7 +5,7 @@ import { documentAccess } from "@/lib/admin/finance/documents";
 import { normalizeCode } from "@/lib/admin/finance/employer-promo";
 import { endOfIstDay, promoExpiryDayProblem, promoInputSchema } from "@/lib/admin/finance/employer-promo-input";
 import { loadEmployerPromos } from "@/lib/admin/finance/employer-promo-load";
-import { codeClashWhere, forbidden, hasUnknownEmployers, mayWritePromos, PROMO_CODE_TAKEN } from "@/lib/admin/finance/employer-promo-write";
+import { appliesToFor, codeClashWhere, forbidden, hasUnknownEmployers, mayWritePromos, PROMO_CODE_TAKEN } from "@/lib/admin/finance/employer-promo-write";
 import { getSession } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
@@ -58,7 +58,7 @@ export async function POST(req: Request) {
           discountValue: b.discountPercent,
           maxUsages: b.maxUses,
           product: b.product,
-          appliesTo: "employer",
+          appliesTo: appliesToFor(b.product),
           isActive: true,
           validFrom: new Date(),
           validUntil: endOfIstDay(b.expiresOn),
