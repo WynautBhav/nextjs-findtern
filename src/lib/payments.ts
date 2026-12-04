@@ -203,7 +203,9 @@ export async function settleEmployerOrder(input: {
       // The code's row is locked and every check repeated; a refusal rolls this whole claim back (the order stays unpaid, the code unspent).
       await redeemWaiverInTx(tx, { kind: "employer", paymentRowId: order.id, orderId: input.orderId, accountId: order.employerId, currency: order.currency, raw: order.raw });
     } else if (promo) {
-      await recordPromoUse({ code: promo.code, subjectId: order.employerId, orderId: input.orderId, discountMinor: promo.discountMinor }, tx);
+      // A ₹0 order (credit, test) with a product code is refused when its last use is gone; a paid order is never refused. Rolls the claim back.
+      const use = await recordPromoUse({ code: promo.code, subjectId: order.employerId, orderId: input.orderId, discountMinor: promo.discountMinor, enforceCap: order.amountMinor === 0, productOnly: true }, tx);
+      if (use.capped) throw new WaiverRefused(use.refused ?? "Promo code exhausted");
     }
 
     // Only the proposals this order paid for become hires. A month's instalment

@@ -4,7 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { isFullWaiver, waiverRowProblem } from "@/lib/full-waiver";
 import { chargePromoMiss, chargeWaiverRedeem, promoBlockedMessage, promoGuessBlock, waiverBlockedMessage, waiverRedeemBlock } from "@/lib/promo-throttle";
 import { clientIp } from "@/lib/security/rate-limit";
-import { INVALID_PROMO, collegeCodeMemberProblem, collegeCodeRetiredProblem, collegeCodeProblem, employerPromoTooLarge, promoAudienceProblem, promoDiscount, promoHoldProblem, PROMO_HOLD_MINUTES, promoProblem, seatFreeWhere, type PromoAudience } from "@/lib/promo-rules";
+import { INVALID_PROMO, productPromoProblem, withProductExpiry, type ProductMinor, collegeCodeMemberProblem, collegeCodeRetiredProblem, collegeCodeProblem, employerPromoTooLarge, promoAudienceProblem, promoDiscount, promoHoldProblem, PROMO_HOLD_MINUTES, promoProblem, seatFreeWhere, type PromoAudience } from "@/lib/promo-rules";
 
 /**
  * Promo codes against a real order: shared by the intern activation payment
@@ -31,6 +31,8 @@ export async function quotePromo(input: {
   audience?: PromoAudience;
   /** Part of the order no code may discount: the one-time hiring fee. */
   undiscountableMinor?: number;
+  /** What the checkout holds of each product (`checkoutProductMinor`; `{ pro }` for Findtern Pro). A code with a product discounts only that amount. */
+  productMinor?: ProductMinor;
 }): Promise<PromoQuote> {
   // Postgres refuses a NUL byte in text, which was an empty 500 instead of "Invalid promo code".
   if (input.code.includes("\u0000")) return INVALID_PROMO;
@@ -38,11 +40,18 @@ export async function quotePromo(input: {
   const [row] = await db
     .select()
     .from(schema.promoCodes)
-    .where(sql`upper(${schema.promoCodes.code}) = ${input.code.trim().toUpperCase()}`)
+    .where(sql`lower(btrim(${schema.promoCodes.code})) = ${input.code.trim().toLowerCase()}`)
     .limit(1);
   if (!row || !row.isActive) return INVALID_PROMO;
 
   const audience = input.audience ?? (await audienceOf(input.subjectId));
+  // A code with a product: only its picked employers (none picked = every employer), only on a checkout that holds that product.
+  const product = row.product;
+  if (product) {
+    const allowed = await db.select({ id: schema.promoCodeEmployers.employerId }).from(schema.promoCodeEmployers).where(eq(schema.promoCodeEmployers.promoCodeId, row.id));
+    const refused = productPromoProblem({ product }, { audience, subjectId: input.subjectId, allowedEmployerIds: allowed.map((a) => a.id), productMinor: input.productMinor ?? {} });
+    if (refused) return { ok: false, error: refused, status: 400 };
+  }
   const scopeProblem = promoAudienceProblem(row.appliesTo, audience);
   if (scopeProblem) return { ok: false, error: scopeProblem, status: 400 };
 
@@ -51,7 +60,7 @@ export async function quotePromo(input: {
 
   // A full waiver is the one code that takes the hiring fee too: the whole order is discountable.
   const waiver = isFullWaiver(row);
-  const discountableMinor = waiver ? input.orderMinor : input.orderMinor - (input.undiscountableMinor ?? 0);
+  const discountableMinor = product ? (input.productMinor?.[product as keyof ProductMinor] ?? 0) : waiver ? input.orderMinor : input.orderMinor - (input.undiscountableMinor ?? 0);
   if (discountableMinor <= 0) return waiver ? INVALID_PROMO : { ok: false, error: "Promo codes don't apply to the hiring fee", status: 400 };
   // A waiver row with no cap or no expiry (made by hand in SQL) is dead.
   const deadWaiver = waiverRowProblem(row);
@@ -72,7 +81,7 @@ export async function quotePromo(input: {
     }
   }
 
-  const problem = promoProblem(row, discountableMinor, input.currency);
+  const problem = promoProblem(withProductExpiry(row), discountableMinor, input.currency);
   if (problem) return { ok: false, error: problem, status: 400 };
 
   const [priorUse] = await db
@@ -83,7 +92,8 @@ export async function quotePromo(input: {
   if (priorUse && !row.reusable) return { ok: false, error: "You have already used this code", status: 400 };
 
   const discountMinor = promoDiscount(row, discountableMinor, input.currency);
-  if (audience === "employer" && !waiver && employerPromoTooLarge(discountMinor, discountableMinor)) {
+  // A hiring-fee code takes the whole fee at 100% and still leaves the stipend to pay; the others keep the "never the whole charge" rule.
+  if (audience === "employer" && !waiver && product !== "hiring_fee" && employerPromoTooLarge(discountMinor, discountableMinor)) {
     return { ok: false, error: "This code can't be used on a hire. A code can't cover the whole monthly charge.", status: 400 };
   }
   // A subscription code that would take the whole price is refused: free access is what a full-waiver code is for.
@@ -117,7 +127,7 @@ export async function isWaiverCode(code: string): Promise<boolean> {
   const [row] = await getDb()
     .select({ discountType: schema.promoCodes.discountType })
     .from(schema.promoCodes)
-    .where(sql`upper(${schema.promoCodes.code}) = ${code.trim().toUpperCase()}`)
+    .where(sql`lower(btrim(${schema.promoCodes.code})) = ${code.trim().toLowerCase()}`)
     .limit(1);
   return isFullWaiver(row);
 }
@@ -186,9 +196,11 @@ export async function recordPromoUse(input: {
   discountMinor: number;
   /** A ₹0 order has no money to protect: refuse it when the cap is full. A paid order is never refused. */
   enforceCap?: boolean;
+  /** With `enforceCap`: enforce it only for a code that has a product (employer settlement; older codes keep their unguarded count). */
+  productOnly?: boolean;
 }, db: Db | Tx = getDb()): Promise<{ capped: boolean; collegeId: string | null; refused?: string }> {
   const [promo] = await db
-    .select({ id: schema.promoCodes.id, collegeId: schema.promoCodes.collegeId, reusable: schema.promoCodes.reusable })
+    .select({ id: schema.promoCodes.id, collegeId: schema.promoCodes.collegeId, reusable: schema.promoCodes.reusable, product: schema.promoCodes.product })
     .from(schema.promoCodes)
     .where(eq(schema.promoCodes.code, input.code))
     .limit(1);
@@ -208,7 +220,8 @@ export async function recordPromoUse(input: {
   if (inserted.length === 0) return { capped: false, collegeId: null };
 
   // A ₹0 order has nothing to protect, so an inactive college refuses it; a paid order is never refused.
-  if (input.enforceCap && promo.collegeId) {
+  const enforceCap = input.enforceCap && (!input.productOnly || promo.product !== null);
+  if (enforceCap && promo.collegeId) {
     const [college] = await db.select({ isActive: schema.colleges.isActive, isPartner: schema.colleges.isPartner }).from(schema.colleges).where(eq(schema.colleges.id, promo.collegeId)).limit(1);
     const refused = collegeCodeProblem(college ?? null);
     if (refused) return { capped: true, collegeId: promo.collegeId, refused };
@@ -217,7 +230,7 @@ export async function recordPromoUse(input: {
   const bump = db
     .update(schema.promoCodes)
     .set({ usedCount: sql`${schema.promoCodes.usedCount} + 1`, updatedAt: new Date() });
-  if (!input.enforceCap) {
+  if (!enforceCap) {
     await bump.where(eq(schema.promoCodes.id, promo.id));
     return { capped: false, collegeId: promo.collegeId };
   }

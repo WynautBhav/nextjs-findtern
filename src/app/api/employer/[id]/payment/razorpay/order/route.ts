@@ -18,6 +18,7 @@ import { expireStaleEmployerOrders, legacyOrderRaw, OPEN_ORDER_MINUTES, orderPro
 import { TAKEDOWN_BLOCKS, takedownCheckedLineIds } from "@/lib/projects/takedown";
 import { isFullWaiver, WAIVER_GATEWAY, waiverPromoRaw } from "@/lib/full-waiver";
 import { orderModeProblem } from "@/lib/order-mode";
+import { checkoutProductMinor } from "@/lib/promo-rules";
 import { isWaiverCode, promoHoldRefusal, promoRefusal, quotePromoGuarded } from "@/lib/promo";
 import { createOrder, paymentsAreFree, razorpayKeyId, testPayEnabled } from "@/lib/razorpay";
 
@@ -228,7 +229,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (parsed.data.promoCode) {
     // The one-time hiring fee is never discounted by an ordinary code (bug sheet 23 Oct); a full-waiver code takes it too.
     const feeMinor = paying.reduce((s, l) => s + l.charge.perHireMinor, 0);
-    const quote = await quotePromoGuarded(req, id, { code: parsed.data.promoCode, subjectId: id, orderMinor: amountMinor, currency, audience: "employer", undiscountableMinor: feeMinor }, { redeem: true });
+    const quote = await quotePromoGuarded(req, id, { code: parsed.data.promoCode, subjectId: id, orderMinor: amountMinor, currency, audience: "employer", undiscountableMinor: feeMinor, productMinor: checkoutProductMinor(paying) }, { redeem: true });
     if (!quote.ok) return promoRefusal(quote);
     promo = { promoCode: quote.promo.code, discountMinor: quote.discountMinor };
     if (isFullWaiver(quote.promo)) waiver = waiverPromoRaw({ code: quote.promo.code, promoCodeId: quote.promo.id, waivedMinor: quote.discountMinor });

@@ -7,7 +7,7 @@ import { requireMutation } from "@/lib/guards-mutation";
 import { assertProposalActionable } from "@/lib/projects/takedown-guard-server";
 import { isFullWaiver } from "@/lib/full-waiver";
 import { isWaiverCode, promoRefusal, quotePromoGuarded } from "@/lib/promo";
-import { promoModeProblem } from "@/lib/promo-rules";
+import { checkoutProductMinor, promoModeProblem } from "@/lib/promo-rules";
 
 const bodySchema = z.object({
   code: z.string().trim().min(1),
@@ -44,7 +44,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const feeMinor = paying.reduce((s, l) => s + l.charge.perHireMinor, 0);
   if (orderMinor <= 0) return NextResponse.json({ error: "There is nothing to pay on this offer right now. Refresh the page." }, { status: 400 });
 
-  const quote = await quotePromoGuarded(req, id, { code: parsed.data.code, subjectId: id, orderMinor, currency: parsed.data.currency, audience: "employer", undiscountableMinor: feeMinor });
+  const quote = await quotePromoGuarded(req, id, { code: parsed.data.code, subjectId: id, orderMinor, currency: parsed.data.currency, audience: "employer", undiscountableMinor: feeMinor, productMinor: checkoutProductMinor(paying) });
   if (!quote.ok) return promoRefusal(quote);
   return NextResponse.json({ code: quote.promo.code, discountMinor: quote.discountMinor, payableMinor: quote.payableMinor, ...(isFullWaiver(quote.promo) ? { fullWaiver: true } : {}) });
 }

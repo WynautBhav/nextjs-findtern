@@ -7,6 +7,7 @@
  */
 import { sql } from "drizzle-orm";
 
+import { PROMO_PRODUCT_LABEL, type PromoProduct } from "./admin/finance/employer-promo.ts";
 import { inrMinorToUsdMinor } from "./currency.ts";
 import { FULL_WAIVER_TYPE } from "./full-waiver.ts";
 import { formatMoney } from "./format.ts";
@@ -151,6 +152,54 @@ export function seatCapProblem(cap: number, usedCount: number, paidSeats?: numbe
  */
 export function seatFreeWhere(promoId: string) {
   return sql`id = ${promoId} AND (max_usages IS NULL OR used_count < max_usages)`;
+}
+
+/** Shown to an employer a limited code was not made for. One line, and it says nothing about the code. */
+export const PROMO_NOT_FOR_ACCOUNT = "This code isn't available for your account.";
+
+/** What a checkout holds of each product, in minor units. A product code discounts only its own amount. */
+export type ProductMinor = Partial<Record<PromoProduct, number>>;
+
+/**
+ * Split a checkout's payable lines by product: a full-time offer is a conversion fee; any other line is its one-time hiring
+ * fee plus its stipend (the rest of the charge). Pass the lines in the order's currency.
+ */
+export function checkoutProductMinor(lines: readonly { fullTime: boolean; charge: { totalMinor: number; perHireMinor: number } }[]): ProductMinor {
+  const out: Record<PromoProduct, number> = { hiring_fee: 0, stipend: 0, fulltime_conversion: 0, pro: 0 };
+  for (const l of lines) {
+    if (l.fullTime) out.fulltime_conversion += l.charge.totalMinor;
+    else {
+      out.hiring_fee += l.charge.perHireMinor;
+      out.stipend += l.charge.totalMinor - l.charge.perHireMinor;
+    }
+  }
+  return out;
+}
+
+const IST_MS = 19_800_000;
+const DAY_MS = 86_400_000;
+/** The last millisecond of the IST day `d` falls in: an employer code expires at the end of its expiry day, not at the stored instant. */
+export function istDayEnd(d: Date): Date {
+  return new Date(Math.floor((d.getTime() + IST_MS) / DAY_MS) * DAY_MS + DAY_MS - IST_MS - 1);
+}
+
+/** A code with a product works to the end of its expiry IST day; an older code keeps its stored instant. */
+export function withProductExpiry<T extends { product?: string | null; validUntil: Date | null }>(row: T): T {
+  return row.product && row.validUntil ? { ...row, validUntil: istDayEnd(row.validUntil) } : row;
+}
+
+/**
+ * Who may use a code that has a product, and on what. `allowedEmployerIds` are the `promo_code_employers` rows: none = open to
+ * every employer. Only an employer (hiring checkout) or a Pro purchase can use one. Inactive, expiry and max uses are `promoProblem`'s.
+ */
+export function productPromoProblem(
+  row: { product: string },
+  ctx: { audience: PromoAudience; subjectId: string; allowedEmployerIds: readonly string[]; productMinor: ProductMinor },
+): string | null {
+  if (ctx.audience === "intern") return PROMO_NOT_FOR_ACCOUNT;
+  if (ctx.allowedEmployerIds.length > 0 && !ctx.allowedEmployerIds.includes(ctx.subjectId)) return PROMO_NOT_FOR_ACCOUNT;
+  if (!((ctx.productMinor[row.product as PromoProduct] ?? 0) > 0)) return `This code is for ${PROMO_PRODUCT_LABEL[row.product as PromoProduct] ?? "another product"}.`;
+  return null;
 }
 
 /** Why this code cannot be used on this order, or null when it can. */

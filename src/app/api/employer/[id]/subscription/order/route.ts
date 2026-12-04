@@ -116,7 +116,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   let promo: { promoCode: string; discountMinor: number } | null = null;
   let waiver: ReturnType<typeof waiverPromoRaw> | null = null;
   if (promoCode) {
-    const quote = await quotePromoGuarded(req, id, { code: promoCode, subjectId: id, orderMinor: listMinor, currency, audience: "subscription" }, { redeem: !preview });
+    const quote = await quotePromoGuarded(req, id, { code: promoCode, subjectId: id, orderMinor: listMinor, currency, audience: "subscription", productMinor: { pro: listMinor } }, { redeem: !preview });
     if (!quote.ok) return promoRefusal(quote);
     promo = { promoCode: quote.promo.code, discountMinor: quote.discountMinor };
     if (isFullWaiver(quote.promo)) waiver = waiverPromoRaw({ code: quote.promo.code, promoCodeId: quote.promo.id, waivedMinor: quote.discountMinor });
