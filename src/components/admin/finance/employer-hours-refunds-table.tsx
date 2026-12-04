@@ -369,8 +369,13 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
     {
       key: "offer", header: "Offer letter", sortValue: (r) => r.role, csv: (r) => r.role,
       cell: (r) => (
-        <ViewDocButton view={{ label: r.role, href: `/offer-preview/${encodeURIComponent(r.proposalId)}`, title: `Offer ${r.company} sent to ${r.candidate}` }} className="block max-w-[12rem] truncate text-left whitespace-nowrap">
-          <span className="block max-w-[12rem] truncate" title={r.role}>{r.role}</span>
+        // The Stipend tab's Offer entry: the whole block opens the proposal exactly as the company sent it to the candidate.
+        <ViewDocButton
+          view={{ label: "View offer", href: `/offer-preview/${encodeURIComponent(r.proposalId)}`, title: `Offer ${r.company} sent to ${r.candidate}` }}
+          className="group -m-1.5 block min-w-[8rem] max-w-[13rem] rounded-md p-1.5 text-left font-normal transition-colors hover:bg-[color:var(--admin-panel-2)] hover:no-underline motion-reduce:transition-none"
+        >
+          <span className="block truncate font-medium" title={r.role}>{r.role}</span>
+          <span className="mt-0.5 block text-xs font-medium whitespace-nowrap underline-offset-4 group-hover:underline">View offer</span>
         </ViewDocButton>
       ),
     },
