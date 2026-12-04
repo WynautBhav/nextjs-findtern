@@ -23,7 +23,7 @@ const field =
 type Company = { id: string; name: string };
 
 const NOTICE_EVENT = "subscriptions:notice";
-const announce = (text: string) => window.dispatchEvent(new CustomEvent(NOTICE_EVENT, { detail: text }));
+export const announce = (text: string) => window.dispatchEvent(new CustomEvent(NOTICE_EVENT, { detail: text }));
 
 /** The page's one live region: what the last grant or revoke did. Stays until the next action or a reload. */
 export function SubscriptionNotice() {
@@ -51,9 +51,14 @@ async function post(path: string, body: unknown): Promise<{ ok: true; unchanged:
   }
 }
 
-export function GrantDialog({ company, open, onOpenChange, onDone }: { company: Company | null; open: boolean; onOpenChange: (o: boolean) => void; onDone: (text: string) => void }) {
+/**
+ * `extendFrom` (YYYY-MM-DD, Employers › Findtern Pro's Extend): the presets count from that day (the current end) instead of
+ * today, and the dialog says Extend. The same grant route and rules either way.
+ */
+export function GrantDialog({ company, open, onOpenChange, onDone, extendFrom }: { company: Company | null; open: boolean; onOpenChange: (o: boolean) => void; onDone: (text: string) => void; extendFrom?: string }) {
   const today = istToday();
-  const [until, setUntil] = useState(() => addIstDays(today, 365));
+  const base = extendFrom && extendFrom > today ? extendFrom : today;
+  const [until, setUntil] = useState(() => addIstDays(base, extendFrom ? 30 : 365));
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -72,14 +77,14 @@ export function GrantDialog({ company, open, onOpenChange, onDone }: { company: 
     if (!r.ok) return setError(r.error);
     onOpenChange(false);
     setNote("");
-    onDone(r.unchanged ? `${company.name} already has access until that day. Nothing changed.` : `Access granted to ${company.name}. No payment was taken.`);
+    onDone(r.unchanged ? `${company.name} already has access until that day. Nothing changed.` : extendFrom ? `${company.name}'s Findtern Pro extended. No payment was taken.` : `Access granted to ${company.name}. No payment was taken.`);
   }
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Grant Findtern Pro access</DialogTitle>
+          <DialogTitle>{extendFrom ? "Extend Findtern Pro" : "Grant Findtern Pro access"}</DialogTitle>
           <DialogDescription>
             {company ? `${company.name} gets the CGPA filter and the college filter and sort until the last day you choose. ` : ""}
             No payment is taken and no invoice is made.
@@ -93,9 +98,9 @@ export function GrantDialog({ company, open, onOpenChange, onDone }: { company: 
               {until ? `Access ends at the end of ${new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${until}T00:00:00Z`))}, India time.` : "Pick the last day of access."}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {[{ l: "30 days from today", d: 30 }, { l: "90 days from today", d: 90 }, { l: "1 year from today", d: 365 }].map((p) => (
-                <button key={p.d} type="button" onClick={() => setUntil(addIstDays(today, p.d))} className={buttonClass({ variant: "outline", size: "sm", className: "min-h-11 rounded-full" })}>
-                  {p.l}
+              {[{ l: "30 days", d: 30 }, { l: "90 days", d: 90 }, { l: "1 year", d: 365 }].map((p) => (
+                <button key={p.d} type="button" onClick={() => setUntil(addIstDays(base, p.d))} className={buttonClass({ variant: "outline", size: "sm", className: "min-h-11 rounded-full" })}>
+                  {base === today ? `${p.l} from today` : `+${p.l}`}
                 </button>
               ))}
             </div>
@@ -109,7 +114,7 @@ export function GrantDialog({ company, open, onOpenChange, onDone }: { company: 
             <button type="button" onClick={() => onOpenChange(false)} disabled={busy} className={buttonClass({ variant: "ghost", size: "md" })}>Cancel</button>
             <button type="submit" disabled={busy || !company || note.trim().length < 3} className={buttonClass({ variant: "primary", size: "md" })}>
               {busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : null}
-              Grant access
+              {extendFrom ? "Extend" : "Grant access"}
             </button>
           </DialogFooter>
         </form>

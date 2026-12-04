@@ -10,10 +10,11 @@ import { EmployerRefunds } from "./employer-refunds";
 import { EmployerStipend } from "./employer-stipend";
 import { EmployerInvoices } from "./employer-invoices";
 import { EmployerPromo } from "./employer-promo";
+import { EmployerPro } from "./employer-pro";
 import { EmployerPayroll } from "./employer-payroll";
 import { EmployerConversion } from "./employer-conversion";
 import { parseEmployerFilters, type CompanyRow, type PaymentRow } from "@/lib/admin/finance/employers";
-import { loadEmployerCompanies, loadEmployerPayments, loadEmployerPro, loadEmployerSurplus } from "@/lib/admin/finance/employers-load";
+import { loadEmployerCompanies, loadEmployerPayments, loadEmployerSurplus } from "@/lib/admin/finance/employers-load";
 import type { SurplusRow } from "@/lib/admin/employer-credits-load";
 import { flattenParams, parsePageRequest, type RawSearchParams } from "@/lib/admin/params";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -36,7 +37,6 @@ const TYPE = { internship: "Internship", fulltime: "Full-time", mixed: "Both", o
 const CHANNEL = { drive: "Drive", normal: "Normal", mixed: "Mixed" } as const;
 const PAY_STATUS = { pending: "Pending", completed: "Paid" };
 const SURPLUS_STATUS = { pending: "To decide", rolled_over: "Rolled over" };
-const PRO_STATUS = { active: "Active", expiring: "Expiring", renewals: "Renewal due", expired: "Expired" };
 const gstText = (g: { cgstMinor: number; sgstMinor: number; igstMinor: number }, cur: string) =>
   cur === "USD" ? "Export, no GST" : g.igstMinor ? `IGST ${m(g.igstMinor, cur)}` : g.cgstMinor ? `CGST+SGST ${m(g.cgstMinor + g.sgstMinor, cur)}` : NONE;
 
@@ -72,15 +72,6 @@ const SURPLUS: Column<SurplusRow>[] = [
   { header: "Surplus", numeric: true, cell: (r) => m(r.amountMinor, r.currency) },
   { header: "GST inside", numeric: true, cell: (r) => m(r.gstMinor, r.currency) },
   { header: "Status", cell: (r) => <StatusBadge tone={r.status === "pending" ? "warning" : "neutral"} label={SURPLUS_STATUS[r.status]} /> },
-];
-type ProRow = Awaited<ReturnType<typeof loadEmployerPro>>["rows"][number];
-const PRO: Column<ProRow>[] = [
-  { header: "Company", cell: (r) => who(r.company, r.email) },
-  { header: "Status", cell: (r) => (r.renewal ? <StatusBadge tone="warning" label="Renewal due" /> : r.active ? <StatusBadge tone="success" label="Active" /> : r.status === "expiring" ? <StatusBadge tone="warning" label="Expiring" /> : <StatusBadge tone="danger" label="Expired" />) },
-  { header: "Ends", cell: (r) => formatDate(r.endsAt) },
-  { header: "Days left", numeric: true, cell: (r) => (r.daysLeft ?? NONE) },
-  { header: "Paid (no GST)", numeric: true, cell: (r) => (r.feeExGstMinor == null ? "Granted" : m(r.feeExGstMinor, r.currency ?? "INR")) },
-  { header: "GST", numeric: true, cell: (r) => (r.gstMinor ? m(r.gstMinor, r.currency ?? "INR") : NONE) },
 ];
 const COMPANIES: Column<CompanyRow>[] = [
   { header: "Company", cell: (r) => who(r.company, `${r.orders} ${r.orders === 1 ? "order" : "orders"}`) },
@@ -129,22 +120,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
   if (view === "promo") return <EmployerPromo />;
   if (view === "payroll") return <EmployerPayroll />;
   if (view === "conversion") return <EmployerConversion />;
-  if (view === "pro") {
-    const r = await loadEmployerPro(f).catch(fail);
-    return (
-      <SectionView
-        {...common}
-        failed={!r}
-        pills={[pillRow("status", "Status", r?.facets.status, PRO_STATUS), currency(r?.facets.currency)]}
-        stats={r ? [{ label: "Active", value: r.summary.active.toLocaleString("en-IN") }, { label: "Renewals due", value: r.summary.renewals.toLocaleString("en-IN"), attention: r.summary.renewals > 0 }, { label: "Expired", value: r.summary.expired.toLocaleString("en-IN") }, { label: "Paid (no GST)", value: both(r.summary.paid) }] : undefined}
-        noun="subscriptions"
-        columns={PRO}
-        rows={page(r?.rows ?? [])}
-        total={r?.total ?? 0}
-        rowKey={(x) => x.employerId}
-      />
-    );
-  }
+  if (view === "pro") return <EmployerPro />;
   if (view === "companies") {
     const r = await loadEmployerCompanies(f).catch(fail);
     return (

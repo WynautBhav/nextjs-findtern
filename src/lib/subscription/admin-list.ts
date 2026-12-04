@@ -72,6 +72,11 @@ export type SubscriptionRow = {
   orderRef: string | null;
   note: string;
   revokedAt: string | null;
+  /**
+   * The newest Pro payment as it was charged, kept even when a later manual grant sets the end date (the fields above then
+   * read "manual"): Billing › Employers › Findtern Pro shows its GST and currency on every row. Null with no payment.
+   */
+  lastPayment?: { amountMinor: number; exGstMinor: number; gstMinor: number; cgstMinor: number; sgstMinor: number; igstMinor: number; currency: string } | null;
 };
 
 const isWaived = (p: { gateway: string | null }) => p.gateway === "promo_full_waiver";
@@ -120,6 +125,7 @@ export function buildSubscriptionRows(i: {
     const startedMs = counting[0]?.paidAt?.getTime() ?? (grantInForce && override?.grantedAt ? Date.parse(override.grantedAt) : null);
     const e = employerOf.get(employerId);
     const fee = source === "manual" || !latest ? null : paymentExGst(latest, e);
+    const lastFee = latest ? paymentExGst(latest, e) : null;
     const promo = source === "manual" || !latest ? null : paymentPromo(latest.raw, undefined, latest.amountMinor);
     const audit = latest && promo ? promoAudit({ code: promo.code, discountMinor: promo.discountMinor, amountMinor: latest.amountMinor }) : null;
     rows.push({
@@ -146,6 +152,10 @@ export function buildSubscriptionRows(i: {
       orderRef: latest?.orderId ?? null,
       note: override?.note ?? "",
       revokedAt: override?.revokedAt ?? null,
+      lastPayment:
+        latest && lastFee
+          ? { amountMinor: latest.amountMinor, exGstMinor: lastFee.exGstMinor, gstMinor: lastFee.gstMinor ?? 0, cgstMinor: lastFee.cgstMinor ?? 0, sgstMinor: lastFee.sgstMinor ?? 0, igstMinor: lastFee.igstMinor ?? 0, currency: latest.currency }
+          : null,
     });
   }
   // Soonest to end first among the live ones, then the rest by company: what needs a look is on top.
