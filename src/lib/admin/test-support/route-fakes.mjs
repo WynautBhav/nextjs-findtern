@@ -13,6 +13,8 @@ export const reset = () => {
     drive: new Map(), // fileId -> file as Drive would return it
     calls: [], // ordered log: { op, ... }
     inserts: [], // every row passed to .values(...)
+    sets: [], // every object passed to .set(...) (an update)
+    deletes: 0, // how many delete(...) calls
     attached: new Map(), // internId -> { link, meta }
     liveFile: new Map(), // internId -> driveFileId currently attached
     attachError: null,
@@ -28,6 +30,9 @@ export const NextResponse = {
 
 // guards-mutation: an admin, unless a test sets `__fake.guard` (another session, or a refusal as the real guard returns it)
 export const requireMutation = async () => g.__fake.guard ?? { ok: true, session: { uid: "admin-1", role: "admin" } };
+
+// auth: the session a GET route reads, set by `__fake.session` (none = signed out)
+export const getSession = async () => g.__fake.session ?? null;
 
 // db/pg-tx: one "transaction" on the test's fake client (`__fake.pg`)
 export const withPgTransaction = async (fn) => {
@@ -50,12 +55,32 @@ export const getDb = () => {
     {
       get: (_t, prop) => {
         // Rows handed to insert().values(...), in order, so a test can read what a route wrote.
-        if (prop === "values") return (v) => (g.__fake.inserts?.push(v), chain);
+        // `failInsertWith`: the query after the next insert().values(...) throws this error once (a unique_violation).
+        if (prop === "values") return (v) => (g.__fake.inserts?.push(v), g.__fake.failInsertWith && ((g.__fake.failNext = g.__fake.failInsertWith), (g.__fake.failInsertWith = null)), chain);
+        if (prop === "set") return (v) => (g.__fake.sets?.push(v), chain);
+        if (prop === "delete") return () => ((g.__fake.deletes = (g.__fake.deletes ?? 0) + 1), chain);
+        // db.transaction(fn): run fn on the same chain (no real rollback; tests read what was written).
+        if (prop === "transaction") return (fn) => fn(chain);
+        // db.execute(sql): answers { rows } from `executeRows` (an opt-in, for raw-SQL helpers).
+        if (prop === "execute" && g.__fake.executeRows) return () => ({ then: (resolve) => resolve({ rows: g.__fake.executeRows }) });
         // With echoInsert, .returning() answers with the row just inserted (plus an id), as Postgres would.
         if (prop === "returning" && g.__fake.echoInsert) {
-          return () => ({ then: (resolve) => resolve([{ id: "promo-new", ...g.__fake.inserts[g.__fake.inserts.length - 1] }]) });
+          return () => ({
+            then: (resolve, reject) => {
+              if (!g.__fake.failNext) return resolve([{ id: "promo-new", ...g.__fake.inserts[g.__fake.inserts.length - 1] }]);
+              const err = g.__fake.failNext;
+              g.__fake.failNext = null;
+              return reject(err);
+            },
+          });
         }
         if (prop === "then") {
+          // `failNext`: the next awaited query throws this error once (e.g. a unique_violation on insert).
+          if (g.__fake.failNext) {
+            const err = g.__fake.failNext;
+            g.__fake.failNext = null;
+            return (_resolve, reject) => reject(err);
+          }
           const q = g.__fake.queue;
           const rows = q && q.length ? q.shift() : (() => {
             const row = g.__fake.interns.get(g.__fake.lookupId);

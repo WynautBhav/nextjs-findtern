@@ -14,6 +14,7 @@ const FAKED = new Set([
   "@/lib/google-drive",
   "@/lib/google",
   "@/lib/guards-mutation",
+  "@/lib/auth",
   "@/lib/admin/ai-report-link",
   "@/lib/db/pg-tx",
   "next/server",
