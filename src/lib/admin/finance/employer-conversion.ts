@@ -3,6 +3,7 @@ import { orderNotes } from "../../billing-plan.ts";
 import { isHiredProposal } from "../../hire-status.ts";
 import { parseOffer } from "../../offer.ts";
 import { settledOrders } from "../../refund-accounting.ts";
+import { paymentPromo } from "../payment-promo.ts";
 import { isPpoOffer } from "../dashboard-board-pure.ts";
 import { addMoney, NO_MONEY, type Money } from "../billing/currency.ts";
 
@@ -29,11 +30,21 @@ export type ConversionOffer = {
   company: string;
   fpoc: string | null;
   candidate: string;
+  /** The candidate's user id, for their profile. */
+  internId: string | null;
   offerDetails: unknown;
   currency: string | null;
   sentAt: string | null;
 };
-export type ConversionOrder = { id: string; employerId: string; status: string; amountMinor: number; currency: string; raw: unknown; paidAt: string | null };
+/** `invoiceNumber`: the number the Invoices tab shows for this order (`displayNumber ?? invoiceNumber`). */
+export type ConversionOrder = { id: string; employerId: string; status: string; amountMinor: number; currency: string; raw: unknown; paidAt: string | null; invoiceNumber?: string | null };
+
+/** Fee rate with the account type it belongs to: 1% college-associated (drive), 8.33% individual. */
+export function rateKind(rate: number): "college" | "individual" | "custom" {
+  if (Math.abs(rate - 0.01) < 1e-9) return "college";
+  if (Math.abs(rate - 0.0833) < 1e-9) return "individual";
+  return "custom";
+}
 
 export type ConversionRow = {
   proposalId: string;
@@ -41,16 +52,24 @@ export type ConversionRow = {
   company: string;
   fpoc: string | null;
   candidate: string;
+  internId: string | null;
   role: string;
   currency: "INR" | "USD";
   ctcMinor: number | null;
   /** e.g. 0.0833; the rate checkout charges for this offer. */
   rate: number;
   feeMinor: number;
+  /** The code on the paid order, when that order paid for this one offer only. */
+  promoCode: string | null;
+  /** What the code took off the fee (never more than the fee). */
+  promoMinor: number;
+  /** Fee − promo: what the company owes, or paid. */
+  totalMinor: number;
   status: ConversionStatus;
   /** The paid order that carried the fee, for its invoice. */
   orderRowId: string | null;
   paidAt: string | null;
+  invoiceNumber: string | null;
   sentAt: string | null;
 };
 
@@ -73,6 +92,10 @@ export function conversionRows(offers: readonly ConversionOffer[], orders: reado
     const ctc = offer.fullTime.annualCtcMinor;
     const paid = paidOf.get(p.proposalId) ?? null;
     const st = (p.status ?? "").toLowerCase();
+    const feeMinor = fullTimeFeeMinor(ctc ?? 0, rate);
+    // A promo is pinned to this offer only when its order paid for this one offer (as the placement ledger does).
+    const promo = paid && orderNotes(paid.raw).ids.length <= 1 ? paymentPromo(paid.raw, undefined, paid.amountMinor) : null;
+    const promoMinor = Math.min(feeMinor, promo?.discountMinor ?? 0);
     const status: ConversionStatus = paid ? "paid" : isHiredProposal(p) ? "unpaid_hire" : AWAITING.has(st) ? "awaiting" : OFFERED.has(st) ? "offered" : "closed";
     out.push({
       proposalId: p.proposalId,
@@ -80,14 +103,19 @@ export function conversionRows(offers: readonly ConversionOffer[], orders: reado
       company: p.company,
       fpoc: p.fpoc,
       candidate: p.candidate,
+      internId: p.internId,
       role: offer.roleTitle || "Full-time role",
       currency: offer.currency === "USD" ? "USD" : "INR",
       ctcMinor: ctc,
       rate,
-      feeMinor: fullTimeFeeMinor(ctc ?? 0, rate),
+      feeMinor,
+      promoCode: promo?.code ?? null,
+      promoMinor,
+      totalMinor: feeMinor - promoMinor,
       status,
       orderRowId: paid?.id ?? null,
       paidAt: paid?.paidAt ?? null,
+      invoiceNumber: paid?.invoiceNumber?.trim() || null,
       sentAt: p.sentAt,
     });
   }
@@ -102,8 +130,8 @@ export function conversionSummary(rows: readonly ConversionRow[]): { paid: Money
   const counts: Record<ConversionStatus, number> = { offered: 0, awaiting: 0, paid: 0, unpaid_hire: 0, closed: 0 };
   for (const r of rows) {
     counts[r.status] += 1;
-    if (r.status === "paid") paid = addMoney(paid, r.feeMinor, r.currency);
-    else if (r.status === "awaiting" || r.status === "unpaid_hire") due = addMoney(due, r.feeMinor, r.currency);
+    if (r.status === "paid") paid = addMoney(paid, r.totalMinor, r.currency);
+    else if (r.status === "awaiting" || r.status === "unpaid_hire") due = addMoney(due, r.totalMinor, r.currency);
   }
   return { paid, due, counts };
 }

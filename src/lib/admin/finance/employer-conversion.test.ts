@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { conversionRows, conversionSummary, type ConversionOffer, type ConversionOrder } from "./employer-conversion.ts";
+import { conversionRows, conversionSummary, rateKind, type ConversionOffer, type ConversionOrder } from "./employer-conversion.ts";
 
 const ppo = (ctc: number, extra: Record<string, unknown> = {}) => ({ currency: "INR", roleTitle: "Engineer", fullTimeOffer: { annualCtc: ctc, jobTitle: "Engineer", baseProposalId: "base", ...extra } });
 const offer = (i: number, status: string, details: unknown = ppo(600_000), over: Partial<ConversionOffer> = {}): ConversionOffer => ({
-  proposalId: `p${i}`, status, hiredAt: null, employerId: `e${i % 5}`, company: `Co ${i % 5}`, fpoc: `Ravi ${i % 5}`, candidate: `Asha ${i}`, offerDetails: details, currency: "INR", sentAt: `2026-11-${String((i % 28) + 1).padStart(2, "0")}T05:00:00Z`, ...over,
+  proposalId: `p${i}`, status, hiredAt: null, employerId: `e${i % 5}`, company: `Co ${i % 5}`, fpoc: `Ravi ${i % 5}`, candidate: `Asha ${i}`, internId: `u${i}`, offerDetails: details, currency: "INR", sentAt: `2026-11-${String((i % 28) + 1).padStart(2, "0")}T05:00:00Z`, ...over,
 });
 const paidFor = (i: number, over: Partial<ConversionOrder> = {}): ConversionOrder => ({ id: `o${i}`, employerId: `e${i % 5}`, status: "paid", amountMinor: 0, currency: "INR", raw: { notes: { proposalIds: [`p${i}`] } }, paidAt: "2026-11-30T05:00:00Z", ...over });
 
@@ -56,8 +56,41 @@ test("24 offers over 5 companies: summary keeps ₹ and $ apart and counts each 
   assert.equal(s.counts.paid, 3);
   assert.equal(s.counts.unpaid_hire, 3);
   assert.equal(s.counts.awaiting, 6);
-  const fee = (r: (typeof rows)[number]) => r.feeMinor;
+  const fee = (r: (typeof rows)[number]) => r.totalMinor;
   assert.equal(s.paid.inr + s.paid.usd, rows.filter((r) => r.status === "paid").reduce((a, r) => a + fee(r), 0));
   assert.equal(s.due.usd, rows.filter((r) => r.currency === "USD" && (r.status === "awaiting" || r.status === "unpaid_hire")).reduce((a, r) => a + fee(r), 0));
   assert.ok(s.due.usd > 0 && s.due.inr > 0);
+});
+
+test("promo on a one-offer order comes off the fee; total = fee − promo; invoice number and profile carried", () => {
+  const rows = conversionRows(
+    [offer(1, "hired", ppo(600_000), { hiredAt: "2026-11-30T05:00:00Z" }), offer(2, "hired", ppo(600_000), { hiredAt: "2026-11-30T05:00:00Z" }), offer(3, "hired", ppo(600_000), { hiredAt: "2026-11-30T05:00:00Z" }), offer(4, "accepted")],
+    [
+      paidFor(1, { raw: { notes: { proposalIds: ["p1"] }, promo: { promoCode: "FT10", discountMinor: 499_800 } }, invoiceNumber: "041226-01" }),
+      // Two offers on one order: the code is not pinned to either.
+      { ...paidFor(2), raw: { notes: { proposalIds: ["p2", "p3"] }, promo: { promoCode: "TWO", discountMinor: 100_000 } } },
+      // A code bigger than the fee never makes the total negative.
+      paidFor(3, { id: "o3b", raw: { notes: { proposalIds: ["p3"] }, promo: { promoCode: "ALL", discountMinor: 9_999_999 } }, paidAt: "2026-11-01T05:00:00Z" }),
+    ],
+  );
+  const by = Object.fromEntries(rows.map((r) => [r.proposalId, r]));
+  assert.equal(by.p1.promoCode, "FT10");
+  assert.equal(by.p1.promoMinor, 499_800);
+  assert.equal(by.p1.totalMinor, 4_998_000 - 499_800);
+  assert.equal(by.p1.invoiceNumber, "041226-01");
+  assert.equal(by.p1.internId, "u1");
+  assert.equal(by.p2.promoCode, null);
+  assert.equal(by.p2.totalMinor, 4_998_000);
+  assert.equal(by.p3.totalMinor, 0); // earliest paid order (full waiver) wins
+  assert.equal(by.p4.promoCode, null);
+  assert.equal(by.p4.invoiceNumber, null);
+  assert.equal(by.p4.totalMinor, by.p4.feeMinor);
+  // The header counts what was really paid.
+  assert.equal(conversionSummary([by.p1]).paid.inr, 4_998_000 - 499_800);
+});
+
+test("rate kind: 1% college-associated, 8.33% individual", () => {
+  assert.equal(rateKind(0.01), "college");
+  assert.equal(rateKind(0.0833), "individual");
+  assert.equal(rateKind(0.05), "custom");
 });

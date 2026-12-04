@@ -130,8 +130,9 @@ test("scan: every file that builds an invoice is on the explicit list", () => {
   const found = all.filter((f) => GENERATOR_MARKERS.some((m) => m.test(read(f)))).map(rel).sort();
   // pdf-lib is used by the AI-report redactor, which is not an invoice: it is excluded by name, not by pattern.
   // Billing › Employers › Invoices is a list on screen whose CSV mirrors it column for column (owner sketch, 4 Dec 2026); every
-  // invoice it links to prints LUT_NUMBER, and so does the Invoices & billing CSV (lib/admin/invoice-csv.ts).
-  const unlisted = found.filter((f) => !(f in GENERATORS) && f !== "lib/admin/ai-report/redact.ts" && f !== "lib/admin/finance/employer-invoices.ts");
+  // invoice it links to prints LUT_NUMBER, and so does the Invoices & billing CSV (lib/admin/invoice-csv.ts). Employers › Full-time
+  // conversion likewise only shows each paid fee's invoice number and opens that same invoice.
+  const unlisted = found.filter((f) => !(f in GENERATORS) && f !== "lib/admin/ai-report/redact.ts" && f !== "lib/admin/finance/employer-invoices.ts" && f !== "components/admin/finance/employer-conversion-table.tsx");
   assert.deepEqual(unlisted, [], `New invoice generator(s) not in GENERATORS: ${unlisted.join(", ")}. Add them there and print LUT_NUMBER.`);
   for (const f of Object.keys(GENERATORS)) assert.ok(found.includes(f), `${f} is listed but no longer looks like a generator; update the list`);
 });
