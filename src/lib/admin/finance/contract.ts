@@ -33,8 +33,9 @@ export const SECTION_LABEL: Record<FinanceSection, string> = {
 /** `?view=` per section; the first is the default. */
 export const VIEWS = {
   candidates: ["fees", "payouts", "bonuses", "guarantee", "refunds"],
-  // Owner sketches 4 Dec 2026: Stipend, Invoices, Promo codes after the Dashboard; the older lists follow. `payments` stays the default view.
-  employers: ["stipend", "invoices", "promo", "payments", "surplus", "refunds", "pro", "companies"],
+  // Every `?view=` that opens a page. The tab bar is EMPLOYER_TABS (owner, 4 Dec 2026); payments, surplus and companies left it
+  // but still open from older links (overview cards, dashboard queues, emails). `payments` stays the default view.
+  employers: ["invoices", "promo", "stipend", "payroll", "refunds", "pro", "conversion", "payments", "surplus", "companies"],
   colleges: ["orders", "bonuses", "requests"],
   invoices: ["all", "manual", "credit-notes"],
 } as const satisfies Record<Exclude<FinanceSection, "overview">, readonly string[]>;
@@ -53,6 +54,8 @@ export const VIEW_LABEL: Record<string, string> = {
   stipend: "Stipend",
   invoices: "Invoices",
   promo: "Promo codes",
+  payroll: "Payroll",
+  conversion: "Full-time conversion",
   orders: "Seat orders",
   requests: "Rollover & withdrawals",
   all: "All documents",
@@ -102,6 +105,11 @@ export const PAYMENT_TYPE_TAB: Record<PaymentType, InternTab> = { stipend: "stip
  */
 export const EMPLOYER_PAGES = { dashboard: { label: "Dashboard", href: SECTION_PATH.employers } } as const;
 export const employerLeadTabs = () => Object.entries(EMPLOYER_PAGES).map(([key, p]) => ({ key, label: p.label, href: p.href }));
+
+/** Billing & payments › Employers tab bar (owner, 4 Dec 2026), after Dashboard: exactly these, in this order. */
+export const EMPLOYER_TABS = ["invoices", "promo", "stipend", "payroll", "refunds", "pro", "conversion"] as const satisfies readonly (typeof VIEWS.employers)[number][];
+/** The whole bar, Dashboard first: every Employers page draws its tabs from this one list. */
+export const employerTabItems = () => [...employerLeadTabs(), ...EMPLOYER_TABS.map((v) => ({ key: v as string, label: VIEW_LABEL[v] ?? v, href: financeHref("employers", { view: v }) }))];
 
 /** Payments to candidates: `?type=` values (the strip's figures), each the kind of money paid out. */
 export const PAYMENT_TYPES = { stipend: "Stipends", bonus: "Completion bonuses", refund: "Refunds", payroll: "Payroll paid" } as const;

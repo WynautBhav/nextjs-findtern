@@ -1,4 +1,4 @@
-import { PROMO_PRODUCTS, promoStatus, type PromoProduct, type PromoRow } from "./employer-promo.ts";
+import { PROMO_PRODUCTS, promoStatus, type PromoProduct, type PromoRow, type PromoUse } from "./employer-promo.ts";
 
 /** The promo_codes columns a list row is built from. */
 export type PromoSource = {
@@ -27,7 +27,17 @@ const percentOf = (p: Pick<PromoSource, "discountType" | "discountValue">) => (p
  * The Employers promo list, newest first. `usedCounts` is promo_code_usages counted per code (the real redemptions);
  * the cached `used_count` column is never read. A code with no allow-list rows is open to every employer.
  */
-export function buildEmployerPromoRows(promos: readonly PromoSource[], usedCounts: ReadonlyMap<string, number>, allowed: readonly PromoAllowed[], now: Date = new Date()): PromoRow[] {
+/** One promo_code_usages row joined to its employer (and the order's currency when known). */
+export type PromoUseSource = { promoCodeId: string; employerId: string; company: string | null; at: Date | null; discountMinor: number; currency: string | null; orderId: string | null };
+
+export function buildEmployerPromoRows(promos: readonly PromoSource[], usedCounts: ReadonlyMap<string, number>, allowed: readonly PromoAllowed[], now: Date = new Date(), uses: readonly PromoUseSource[] = []): PromoRow[] {
+  const usesOf = new Map<string, PromoUse[]>();
+  for (const u of uses) {
+    usesOf.set(u.promoCodeId, [
+      ...(usesOf.get(u.promoCodeId) ?? []),
+      { employerId: u.employerId, company: u.company?.trim() || "Unknown employer", at: u.at?.toISOString() ?? null, discountMinor: Math.max(0, u.discountMinor), currency: String(u.currency ?? "INR").toUpperCase() === "USD" ? "USD" : "INR", orderId: u.orderId },
+    ]);
+  }
   const byCode = new Map<string, { id: string; name: string }[]>();
   for (const a of allowed) byCode.set(a.promoCodeId, [...(byCode.get(a.promoCodeId) ?? []), { id: a.employerId, name: a.name?.trim() || "Unnamed company" }]);
   return [...promos]
@@ -44,5 +54,6 @@ export function buildEmployerPromoRows(promos: readonly PromoSource[], usedCount
       issuedAt: (p.validFrom ?? p.createdAt)?.toISOString() ?? null,
       expiresAt: p.validUntil?.toISOString() ?? null,
       employers: (byCode.get(p.id) ?? []).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+      usedBy: (usesOf.get(p.id) ?? []).sort((a, b) => String(b.at ?? "").localeCompare(String(a.at ?? "")) || a.company.localeCompare(b.company)),
     }));
 }

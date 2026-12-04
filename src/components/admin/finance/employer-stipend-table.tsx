@@ -2,18 +2,22 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
 import { buttonClass } from "@/components/ui/button";
 import { HeatMark } from "@/components/admin/heat/heat-mark";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
-import { SmartTable, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { StipendSheetsWindow } from "@/components/admin/finance/stipend-sheets-window";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { agoLabel } from "@/components/admin/triage/format";
 import { STIPEND_HEADER, STIPEND_STATUSES, STIPEND_STATUS_LABEL, stipendCsv, stipendNudge, type StipendRow, type StipendStatus } from "@/lib/admin/finance/employer-stipend";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/app/use-confirm";
+import { useReturnFocus } from "@/components/ui/return-focus";
 
 const NONE = <span className="text-text-subtle">—</span>;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -74,11 +78,73 @@ function NudgeCell({ r, nudgedLabel, onSent }: { r: StipendRow; nudgedLabel: str
   );
 }
 
+/** Latest timesheet line, and every sheet day by day in a window over the list (the Intern stipend tab's window). */
+function SheetsCell({ r }: { r: StipendRow }) {
+  const [open, setOpen] = useState(false);
+  const focus = useReturnFocus();
+  return (
+    <div className="flex min-w-max flex-col items-start gap-1">
+      <span className={cn("block whitespace-nowrap", r.timesheet === "None yet" && "text-text-subtle")}>{r.timesheet}</span>
+      {r.sheets.length ? (
+        <button type="button" onClick={() => { focus.remember(); setOpen(true); }} className={cn("rounded-sm text-xs font-medium whitespace-nowrap underline-offset-4 hover:underline", FOCUS)}>
+          View timesheets <span className="nums text-text-subtle">{r.sheets.length}</span>
+        </button>
+      ) : null}
+      {open ? (
+        <Dialog open onOpenChange={(o) => { setOpen(o); if (!o) focus.restore(); }}>
+          <DialogContent showCloseButton={false} className="border-0 bg-transparent p-2 shadow-none sm:max-w-2xl">
+            <DialogTitle className="sr-only">Timesheets of {r.candidate}</DialogTitle>
+            <StipendSheetsWindow person={{ name: `${r.candidate} · ${r.company}`, email: r.email, phone: r.phone }} sheets={r.sheets} closeLabel="Close" />
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}
+
+/** Roll the hire's pending timesheet credits over: they come off the company's next payment (the checkout's own rule). */
+function RollOver({ r }: { r: StipendRow }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { ask, dialog } = useConfirm();
+  const total = r.credit.pending.reduce((a, c) => a + c.amountMinor, 0);
+  if (!r.credit.pending.length) return null;
+  async function go() {
+    const months = r.credit.pending.map((c) => c.month).join(", ");
+    if (!(await ask({ title: `Roll over ${m(total, r.currency)}?`, body: `Hours not worked in month ${months}. It comes off ${r.company}'s next payment.`, confirmLabel: "Roll over", destructive: false }))) return;
+    setBusy(true);
+    setError(null);
+    for (const c of r.credit.pending) {
+      const res = await csrfFetch(`/api/admin/billing/credits/${encodeURIComponent(c.id)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "rollover" }) }).catch(() => null);
+      if (!res?.ok) {
+        const out = (await res?.json().catch(() => null)) as { error?: string } | null;
+        setBusy(false);
+        setError(!res ? "Couldn't reach the server. Try again." : res.status === 403 ? "You need permission to change transactions." : (out?.error ?? "Could not roll over."));
+        router.refresh();
+        return;
+      }
+    }
+    setBusy(false);
+    router.refresh();
+  }
+  return (
+    <>
+      {dialog}
+      <button type="button" onClick={() => void go()} disabled={busy} className={cn(buttonClass({ variant: "primary", size: "sm" }), "whitespace-nowrap")}>
+        {busy ? <Loader2 aria-hidden className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+        Roll over {m(total, r.currency)}
+      </button>
+      <p role="alert" className={error ? "max-w-[12rem] text-xs text-danger" : "sr-only"}>{error}</p>
+    </>
+  );
+}
+
 /**
  * Billing › Employers › Stipend: the stipend months companies still owe, one row per running internship. `nowMs` is the
  * server's clock, so "Nudged 2 h ago" is the same on the server render and in the browser.
  */
-export function EmployerStipendTable({ rows, lastNudge, nowMs }: { rows: StipendRow[]; lastNudge: Record<string, string>; nowMs: number }) {
+export function EmployerStipendTable({ rows, lastNudge, nowMs, canWrite = false }: { rows: StipendRow[]; lastNudge: Record<string, string>; nowMs: number; canWrite?: boolean }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [sentAt, setSentAt] = useState<Record<string, number>>({});
   const counts = useMemo(() => {
@@ -102,21 +168,30 @@ export function EmployerStipendTable({ rows, lastNudge, nowMs }: { rows: Stipend
         </div>
       ),
     },
+    { key: "fpoc", header: H.fpoc, sortValue: (r) => r.fpoc, csv: (r) => csv(r, "fpoc"), cell: (r) => (r.fpoc ? <span className="block max-w-[10rem] truncate" title={r.fpoc}>{r.fpoc}</span> : NONE) },
     { key: "heat", header: H.heat, sortValue: (r) => r.heat.score, csv: (r) => csv(r, "heat"), cell: (r) => <HeatMark heat={r.heat} id={r.proposalId} compact /> },
     {
       key: "offer", header: H.offer, sortValue: (r) => r.candidate, csv: (r) => csv(r, "offer"),
       cell: (r) => (
-        <div className="min-w-[8rem]">
-          <p className="max-w-[12rem] truncate" title={r.candidate}>{r.candidate}</p>
+        <div className="min-w-[8rem] max-w-[13rem]">
+          <p className="truncate font-medium" title={r.role}>{r.role}</p>
+          <p className="truncate text-xs" title={r.candidate}>{r.candidate}</p>
           <p className="text-xs text-text-subtle">{r.band ?? "No score yet"}</p>
+          <ViewDocButton view={{ label: "View offer", href: `/api/admin/proposals/${encodeURIComponent(r.proposalId)}/pdf?inline=1`, title: `Offer · ${r.candidate} · ${r.company}` }} className="whitespace-nowrap text-xs" />
         </div>
       ),
     },
     {
       key: "upcoming", header: H.upcoming, sortValue: (r) => r.nextDueOn ?? "9999-12-31", csv: (r) => csv(r, "upcoming"),
       cell: (r) => (
-        <div className="whitespace-nowrap">
-          <p className="nums">{m(r.monthlyMinor, r.currency)}</p>
+        <div className="min-w-max whitespace-nowrap">
+          {r.nextMonth ? <p className="text-xs font-medium nums">Month {r.nextMonth.k} of {r.months} · {formatDate(r.nextMonth.start)} to {formatDate(r.nextMonth.end)}</p> : null}
+          <p className="nums">
+            {r.nextNetMinor < r.monthlyMinor ? <s className="mr-1.5 text-text-subtle">{m(r.monthlyMinor, r.currency)}</s> : null}
+            <span className={cn(r.nextNetMinor < r.monthlyMinor && "font-semibold")}>{m(r.nextNetMinor, r.currency)}</span>
+          </p>
+          {r.nextNetMinor < r.monthlyMinor ? <p className="text-xs text-success nums">{m(r.monthlyMinor - r.nextNetMinor, r.currency)} credit rolled over</p> : null}
+          {r.credit.pending.length ? <p className="text-xs text-warning nums">{m(r.credit.pending.reduce((a, c) => a + c.amountMinor, 0), r.currency)} short hours to decide</p> : null}
           <p className="text-xs text-text-subtle nums">{r.nextDueOn ? `Due ${formatDate(r.nextDueOn)}` : "Not set"}</p>
         </div>
       ),
@@ -128,19 +203,24 @@ export function EmployerStipendTable({ rows, lastNudge, nowMs }: { rows: Stipend
       key: "last", header: H.last, sortValue: (r) => r.lastPaid?.paidAt ?? null, csv: (r) => csv(r, "last"),
       cell: (r) =>
         r.lastPaid ? (
-          <div className="whitespace-nowrap">
+          <div className="min-w-max whitespace-nowrap">
             <p className="nums">{m(r.lastPaid.amountMinor, r.lastPaid.currency)}</p>
-            <p className="text-xs text-text-subtle nums">{r.lastPaid.paidAt ? formatDate(r.lastPaid.paidAt) : ""}</p>
+            <p className="text-xs text-text-subtle nums">{[r.lastPaidFor, r.lastPaid.paidAt ? formatDate(r.lastPaid.paidAt) : ""].filter(Boolean).join(" · ")}</p>
           </div>
         ) : (
           NONE
         ),
     },
-    { key: "timesheet", header: H.timesheet, sortValue: (r) => r.timesheet, csv: (r) => csv(r, "timesheet"), cell: (r) => <span className={cn("block max-w-[12rem]", r.timesheet === "None yet" && "text-text-subtle")}>{r.timesheet}</span> },
+    { key: "timesheet", header: H.timesheet, sortValue: (r) => r.timesheet, csv: (r) => csv(r, "timesheet"), cell: (r) => <SheetsCell r={r} /> },
     {
       key: "action", header: H.action, fixed: true,
       className: "sticky right-0 z-[1] bg-[color:var(--admin-panel)] shadow-[inset_1px_0_0_var(--admin-rule)]",
-      cell: (r) => <NudgeCell r={r} nudgedLabel={nudged(r.employerId)} onSent={() => setSentAt((s) => ({ ...s, [r.employerId]: Date.now() }))} />,
+      cell: (r) => (
+        <div className="flex flex-col items-start gap-1.5">
+          {canWrite ? <RollOver r={r} /> : null}
+          <NudgeCell r={r} nudgedLabel={nudged(r.employerId)} onSent={() => setSentAt((s) => ({ ...s, [r.employerId]: Date.now() }))} />
+        </div>
+      ),
     },
   ];
 

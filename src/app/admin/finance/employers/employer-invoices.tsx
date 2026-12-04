@@ -3,7 +3,7 @@ import { FinanceHeader } from "@/components/admin/finance/finance-header";
 import { ViewTabs } from "@/components/admin/finance/section-view";
 import { AdminLoadError, Panel } from "@/components/admin/panel";
 import { formatMoneyTotal } from "@/lib/admin/billing/currency";
-import { employerLeadTabs, financeHref, VIEW_LABEL, VIEWS } from "@/lib/admin/finance/contract";
+import { employerTabItems, financeHref } from "@/lib/admin/finance/contract";
 import { invoiceTotals, type EmployerInvoiceRow } from "@/lib/admin/finance/employer-invoices";
 import { loadEmployerInvoices } from "@/lib/admin/finance/employer-invoices-load";
 
@@ -22,7 +22,7 @@ export async function EmployerInvoices() {
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
       <FinanceHeader section="employers" subtitle={rows ? finding(rows) : undefined} />
-      <ViewTabs label="Employer billing" active="invoices" items={[...employerLeadTabs(), ...VIEWS.employers.map((v) => ({ key: v, label: VIEW_LABEL[v] ?? v, href: financeHref("employers", { view: v }) }))]} />
+      <ViewTabs label="Employer billing" active="invoices" items={employerTabItems()} />
       {rows ? (
         <EmployerInvoicesTable rows={rows} />
       ) : (

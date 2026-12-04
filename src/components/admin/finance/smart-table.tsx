@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, ExternalLink, Search } from "lucide-react";
 
@@ -292,15 +292,21 @@ const NONE = <span className="text-text-subtle">—</span>;
 /** A PDF or page opened over the list, never a new page (owner spec: zero redirects). */
 export function ViewDocButton({ view, className }: { view: CellView; className?: string }) {
   const [open, setOpen] = useState(false);
+  // Opened from state, so focus is handed back to this button when the window closes (Escape inside the PDF included).
+  const btn = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    window.setTimeout(() => btn.current?.focus(), 0);
+  };
   // An admin page opens as the page alone (AdminShell's embed mode); "Open in a new tab" keeps the full console.
   const frameSrc = view.href.startsWith("/admin/") ? `${view.href}${view.href.includes("?") ? "&" : "?"}embed=1` : view.href;
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={cn("rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline", FOCUS, className)}>
+      <button ref={btn} type="button" onClick={() => setOpen(true)} className={cn("rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline", FOCUS, className)}>
         {view.label}
       </button>
       {open ? (
-        <Dialog open onOpenChange={setOpen}>
+        <Dialog open onOpenChange={(o) => (o ? setOpen(true) : close())}>
           <DialogContent className="flex h-[min(88dvh,60rem)] flex-col gap-3 p-4 sm:max-w-4xl">
             <DialogHeader className="pr-10">
               <DialogTitle className="text-base">{view.title}</DialogTitle>
@@ -318,7 +324,7 @@ export function ViewDocButton({ view, className }: { view: CellView; className?:
               // Same-origin document: listen inside it; a cross-origin one throws and keeps the Close button only.
               onLoad={(e) => {
                 try {
-                  e.currentTarget.contentWindow?.addEventListener("keydown", (k) => (k.key === "Escape" ? setOpen(false) : undefined));
+                  e.currentTarget.contentWindow?.addEventListener("keydown", (k) => (k.key === "Escape" ? close() : undefined));
                 } catch {}
               }}
             />

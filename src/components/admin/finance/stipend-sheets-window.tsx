@@ -16,7 +16,7 @@ const periodText = (s: SheetView) => `${formatDate(s.start)} – ${formatDate(s.
  * The second window beside Log a payment: the student's timesheets, every period with each day's status and hours.
  * It sits inside the payment dialog's content (one focus trap, one Escape), after the payment window in tab order.
  */
-export function StipendSheetsWindow({ person, sheets }: { person: SheetPerson; sheets: SheetView[] }) {
+export function StipendSheetsWindow({ person, sheets, closeLabel = "Close both windows" }: { person: SheetPerson; sheets: SheetView[]; closeLabel?: string }) {
   const approved = approvedTotals(sheets);
   return (
     <section aria-label={`Timesheets of ${person.name}`} className="relative flex w-full min-w-0 flex-col rounded-lg border bg-background shadow-lg xl:sticky xl:top-0 xl:max-h-[calc(100dvh-3rem)] xl:flex-1">
@@ -29,7 +29,7 @@ export function StipendSheetsWindow({ person, sheets }: { person: SheetPerson; s
           <DialogExport name={`timesheets-${person.name}`} rows={sheetCsvRows(person, sheets)} columns={SHEET_CSV_COLUMNS} />
           <DialogClose className="grid size-9 place-items-center rounded-md text-ink-600 transition-colors hover:bg-ink-100 hover:text-ink-900 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden touch:size-11">
             <X aria-hidden className="size-4" />
-            <span className="sr-only">Close both windows</span>
+            <span className="sr-only">{closeLabel}</span>
           </DialogClose>
         </div>
       </header>

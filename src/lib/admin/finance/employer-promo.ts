@@ -34,7 +34,11 @@ export type PromoRow = {
   expiresAt: string | null;
   /** Empty = open to every employer. */
   employers: { id: string; name: string }[];
+  /** Every real use, newest first: which employer, when, the discount it gave and the order (owner, 4 Dec 2026: "Used" opens this list). */
+  usedBy?: PromoUse[];
 };
+
+export type PromoUse = { employerId: string; company: string; at: string | null; discountMinor: number; currency: "INR" | "USD"; orderId: string | null };
 
 /** The create / edit body (sketch B). Edit sends the same shape. */
 export type PromoInput = {

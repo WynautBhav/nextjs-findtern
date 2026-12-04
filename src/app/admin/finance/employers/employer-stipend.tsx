@@ -3,9 +3,11 @@ import { EmployerStipendTable } from "@/components/admin/finance/employer-stipen
 import { ViewTabs } from "@/components/admin/finance/section-view";
 import { AdminLoadError, Panel } from "@/components/admin/panel";
 import { formatMoneyTotal } from "@/lib/admin/billing/currency";
-import { employerLeadTabs, financeHref, VIEW_LABEL, VIEWS } from "@/lib/admin/finance/contract";
+import { employerTabItems, financeHref } from "@/lib/admin/finance/contract";
 import { stipendSummary } from "@/lib/admin/finance/employer-stipend";
 import { loadEmployerStipend, type EmployerStipend } from "@/lib/admin/finance/employer-stipend-load";
+import { allows } from "@/lib/admin/permissions";
+import { getSession } from "@/lib/auth";
 
 /** The header's one line: what is still to come in (₹ and $ apart) and how much of it is late. */
 function finding(rows: EmployerStipend["rows"]): string {
@@ -16,13 +18,13 @@ function finding(rows: EmployerStipend["rows"]): string {
 
 /** Billing › Employers › Stipend: the stipend months companies still owe Findtern on running internships. */
 export async function EmployerStipend() {
-  const data = await loadEmployerStipend().catch((e) => (console.error("[finance/employers] stipend load", e), null));
+  const [data, session] = await Promise.all([loadEmployerStipend().catch((e) => (console.error("[finance/employers] stipend load", e), null)), getSession()]);
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
       <FinanceHeader section="employers" subtitle={data ? finding(data.rows) : undefined} />
-      <ViewTabs label="Employer billing" active="stipend" items={[...employerLeadTabs(), ...VIEWS.employers.map((v) => ({ key: v, label: VIEW_LABEL[v] ?? v, href: financeHref("employers", { view: v }) }))]} />
+      <ViewTabs label="Employer billing" active="stipend" items={employerTabItems()} />
       {data ? (
-        <EmployerStipendTable rows={data.rows} lastNudge={data.lastNudge} nowMs={data.nowMs} />
+        <EmployerStipendTable rows={data.rows} lastNudge={data.lastNudge} nowMs={data.nowMs} canWrite={allows(session?.permissions, ["transactions:write"])} />
       ) : (
         <Panel>
           <AdminLoadError what="the stipend" retryHref={financeHref("employers", { view: "stipend" })} />

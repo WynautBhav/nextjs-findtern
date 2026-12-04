@@ -4,12 +4,14 @@ import { NONE, pillRow, SectionView, type PillRow, type WorkLink } from "@/compo
 import { StatusBadge } from "@/components/admin/status-badge";
 import type { Column } from "@/components/admin/data-table";
 import type { Money } from "@/lib/admin/billing/currency";
-import { employerLeadTabs, VIEWS } from "@/lib/admin/finance/contract";
+import { EMPLOYER_TABS, employerLeadTabs, VIEWS } from "@/lib/admin/finance/contract";
 import { EmployerDashboard } from "./employer-dashboard";
 import { EmployerRefunds } from "./employer-refunds";
 import { EmployerStipend } from "./employer-stipend";
 import { EmployerInvoices } from "./employer-invoices";
 import { EmployerPromo } from "./employer-promo";
+import { EmployerPayroll } from "./employer-payroll";
+import { EmployerConversion } from "./employer-conversion";
 import { parseEmployerFilters, type CompanyRow, type PaymentRow } from "@/lib/admin/finance/employers";
 import { loadEmployerCompanies, loadEmployerPayments, loadEmployerPro, loadEmployerSurplus } from "@/lib/admin/finance/employers-load";
 import type { SurplusRow } from "@/lib/admin/employer-credits-load";
@@ -42,6 +44,8 @@ const WORK: Record<View, WorkLink[]> = {
   stipend: [],
   invoices: [],
   promo: [],
+  payroll: [],
+  conversion: [],
   payments: [{ label: "Orders and refunds", href: "/admin/orders" }],
   surplus: [{ label: "Roll over or refund", href: "/admin/billing?tab=employer" }],
   refunds: [],
@@ -98,7 +102,7 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
   const req = parsePageRequest(params);
   const page = <T,>(rows: T[]) => rows.slice(req.offset, req.offset + req.perPage);
   const fail = (e: unknown) => (console.error("[finance/employers] load", e), null);
-  const common = { section: "employers" as const, lead: employerLeadTabs(), view, views: VIEWS.employers.map((k) => ({ key: k })), params, page: req.page, perPage: req.perPage, work: WORK[view] };
+  const common = { section: "employers" as const, lead: employerLeadTabs(), view, views: EMPLOYER_TABS.map((k) => ({ key: k })), params, page: req.page, perPage: req.perPage, work: WORK[view] };
   const currency = (c?: Record<string, number>): PillRow => pillRow("currency", "Currency", c);
 
   if (view === "surplus") {
@@ -123,6 +127,8 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
   if (view === "stipend") return <EmployerStipend />;
   if (view === "invoices") return <EmployerInvoices />;
   if (view === "promo") return <EmployerPromo />;
+  if (view === "payroll") return <EmployerPayroll />;
+  if (view === "conversion") return <EmployerConversion />;
   if (view === "pro") {
     const r = await loadEmployerPro(f).catch(fail);
     return (

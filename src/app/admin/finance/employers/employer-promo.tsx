@@ -4,7 +4,7 @@ import { EmployerPromoTable } from "@/components/admin/finance/employer-promo-ta
 import { FinanceHeader } from "@/components/admin/finance/finance-header";
 import { ViewTabs } from "@/components/admin/finance/section-view";
 import { AdminLoadError, Panel } from "@/components/admin/panel";
-import { employerLeadTabs, financeHref, VIEW_LABEL, VIEWS } from "@/lib/admin/finance/contract";
+import { employerTabItems, financeHref } from "@/lib/admin/finance/contract";
 import { loadEmployerPromos } from "@/lib/admin/finance/employer-promo-load";
 import { allows } from "@/lib/admin/permissions";
 import { realEmployers } from "@/lib/admin/scope";
@@ -33,7 +33,7 @@ export async function EmployerPromo() {
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
       <FinanceHeader section="employers" subtitle={rows ? finding(active, rows.length - active) : undefined} />
-      <ViewTabs label="Employer billing" active="promo" items={[...employerLeadTabs(), ...VIEWS.employers.map((v) => ({ key: v, label: VIEW_LABEL[v] ?? v, href: financeHref("employers", { view: v }) }))]} />
+      <ViewTabs label="Employer billing" active="promo" items={employerTabItems()} />
       {rows ? (
         <EmployerPromoTable rows={rows} employers={employers} canWrite={mayWrite} today={todayIst()} />
       ) : (

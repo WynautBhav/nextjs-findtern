@@ -182,7 +182,7 @@ test("no due date: the hire still owes, shows Upcoming with no date and the no-d
   assert.equal(r.receivedMinor, 0);
   assert.match(r.heat.why, /No pay date/);
   assert.equal(r.lastPaid, null);
-  assert.equal(stipendCsv(r).upcoming, "₹16,000 due Not set");
+  assert.equal(stipendCsv(r).upcoming, "Month 1 (2026-11-04 to 2026-12-03): ₹16,000 due Not set");
 });
 
 test("last paid: the order's own amount when it paid for this hire alone, the monthly amount when it paid for several", () => {
@@ -244,7 +244,7 @@ test("timesheet line: status and period, or None yet", () => {
 test("the CSV has one column for each column on screen, in the owner's order, with the same headers", () => {
   assert.deepEqual(
     STIPEND_COLUMNS.map((c) => c.header),
-    ["Employer / company", "Heat", "Offer", "Upcoming receipt", "Total received", "Cycle", "Status", "Last paid", "Timesheet", "Action"],
+    ["Employer / company", "FPOC name", "Heat", "Offer", "Upcoming receipt", "Total received", "Cycle", "Status", "Last paid", "Timesheet", "Action"],
   );
   const { hires, orders } = fixture();
   const r = stipendRows(hires, orders, TODAY)[0];
@@ -253,11 +253,11 @@ test("the CSV has one column for each column on screen, in the owner's order, wi
     Object.keys(csv).map((k) => STIPEND_HEADER[k as keyof typeof STIPEND_HEADER]),
     STIPEND_COLUMNS.filter((c) => c.key !== "action").map((c) => c.header),
   );
-  assert.equal(csv.offer, "Asha 1 · Cappuccino");
+  assert.equal(csv.offer, "Designer · Asha 1 · Cappuccino");
   assert.equal(csv.cycle, "6 months / ₹96,000 / ₹80,000");
   assert.equal(csv.received, "₹16,000");
   assert.equal(csv.status, "Overdue");
-  assert.equal(csv.last, "₹16,000 on 2026-11-05");
+  assert.equal(csv.last, "₹16,000 for Month 1 on 2026-11-05");
 });
 
 test("the nudge names the month, the candidate and the due day; no due day, no date", () => {
@@ -267,4 +267,59 @@ test("the nudge names the month, the candidate and the due day; no due day, no d
   assert.deepEqual(stipendNudge(r), { title: "Stipend payment due", message: "Month 2 for Asha 1 is due on 1 Nov 2026." });
   const none = stipendRows([hire(70, "2026-11-04")], [], TODAY)[0];
   assert.equal(stipendNudge(none).message, "Month 1 for Asha 70 is due.");
+});
+
+test("which month: the next payment names its month and days; the last payment the month(s) it covered", () => {
+  const h = hire(1, "2026-11-04", { fpoc: "Ravi Mehta" });
+  const o1 = monthOne(h, { paidAt: "2026-11-04T05:00:00.000Z" });
+  const o2 = order(h.employerId, { proposalIds: [h.proposalId], paymentMode: "monthly" }, { paidAt: "2026-12-03T05:00:00.000Z" });
+  const [r] = stipendRows([h], [o1, o2], TODAY);
+  assert.equal(r.fpoc, "Ravi Mehta");
+  assert.equal(r.role, "Designer");
+  assert.equal(r.paidMonths, 2);
+  assert.deepEqual(r.nextMonth, { k: 3, start: "2027-01-04", end: "2027-02-03" });
+  assert.equal(r.lastPaidFor, "Month 2");
+  assert.match(stipendCsv(r).upcoming, /^Month 3 \(2027-01-04 to 2027-02-03\)/);
+  assert.match(stipendCsv(r).last, /for Month 2 on 2026-12-03/);
+  assert.equal(stipendCsv(r).fpoc, "Ravi Mehta");
+});
+
+test("roll over: a rolled credit of this hire takes the next payment down; pending ones wait; another currency or a used credit never counts", () => {
+  const h = hire(1, "2026-11-04", {
+    credits: [
+      { id: "c1", monthIndex: 1, status: "rolled_over", amountMinor: 300_000, currency: "INR", appliedPaymentId: null },
+      { id: "c2", monthIndex: 2, status: "rolled_over", amountMinor: 100_000, currency: "INR", appliedPaymentId: "o9" }, // already used
+      { id: "c3", monthIndex: 2, status: "pending", amountMinor: 50_000, currency: "INR", appliedPaymentId: null },
+      { id: "c4", monthIndex: 1, status: "rolled_over", amountMinor: 999, currency: "USD", appliedPaymentId: null },
+      { id: "c5", monthIndex: 1, status: "dismissed", amountMinor: 70_000, currency: "INR", appliedPaymentId: null },
+    ],
+  });
+  const [r] = stipendRows([h], [monthOne(h)], TODAY);
+  assert.equal(r.monthlyMinor, 1_600_000);
+  assert.equal(r.credit.rolledMinor, 300_000);
+  assert.deepEqual(r.credit.pending, [{ id: "c3", month: 2, amountMinor: 50_000 }]);
+  assert.equal(r.nextNetMinor, 1_300_000);
+  assert.match(stipendCsv(r).upcoming, /₹13,000 after ₹3,000 credit/);
+  // The checkout's own rule: a credit covers the month whole (nothing to pay), or leaves at least ₹1 for the card.
+  const big = hire(2, "2026-11-04", { credits: [{ id: "c9", monthIndex: 1, status: "rolled_over", amountMinor: 5_000_000, currency: "INR", appliedPaymentId: null }] });
+  assert.equal(stipendRows([big], [monthOne(big)], TODAY)[0].nextNetMinor, 0);
+  const near = hire(3, "2026-11-04", { credits: [{ id: "c8", monthIndex: 1, status: "rolled_over", amountMinor: 1_599_950, currency: "INR", appliedPaymentId: null }] });
+  assert.equal(stipendRows([near], [monthOne(near)], TODAY)[0].nextNetMinor, 100);
+});
+
+test("24 hires: every row carries its own sheets, credits and month (not 1-of-1)", () => {
+  const { hires, orders } = fixture();
+  hires.forEach((h, i) => {
+    h.sheets = Array.from({ length: i % 3 }, (_, k) => ({ id: `s${i}-${k}`, start: "2026-11-04", end: "2026-11-10", status: "approved", days: [] }));
+    h.credits = i % 4 === 0 ? [{ id: `c${i}`, monthIndex: 1, status: "rolled_over", amountMinor: 10_000 * (i + 1), currency: "INR", appliedPaymentId: null }] : [];
+  });
+  const rows = stipendRows(hires, orders, TODAY);
+  assert.equal(rows.length, 24);
+  for (const r of rows) {
+    const i = Number(r.proposalId.slice(1)) - 1;
+    assert.equal(r.sheets.length, i % 3);
+    assert.equal(r.monthlyMinor - r.nextNetMinor, i % 4 === 0 ? 10_000 * (i + 1) : 0);
+    assert.equal(r.nextMonth?.k, 2);
+    assert.equal(r.lastPaidFor, "Month 1");
+  }
 });

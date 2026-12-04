@@ -3,7 +3,7 @@ import { InternTreeDiagram, type TreeEdge, type TreeNode } from "@/components/ad
 import { ViewTabs } from "@/components/admin/finance/section-view";
 import { AdminLoadError } from "@/components/admin/panel";
 import { formatMoneyTotal, type Money } from "@/lib/admin/billing/currency";
-import { employerLeadTabs, financeHref, SECTION_PATH, VIEW_LABEL, VIEWS } from "@/lib/admin/finance/contract";
+import { employerTabItems, SECTION_PATH } from "@/lib/admin/finance/contract";
 import { BRANCH_LABEL, BRANCHES, employerTree, MONEY_HEADER, NODE_TITLE, type Branch, type EmployerTree, type EmpTreeNode, type NodeStat } from "@/lib/admin/finance/employer-tree";
 import { loadEmployerTreeInput } from "@/lib/admin/finance/employer-tree-load";
 
@@ -96,7 +96,7 @@ export async function EmployerDashboard() {
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
       <FinanceHeader section="employers" subtitle={subtitle} />
-      <ViewTabs label="Employer billing" active="dashboard" items={[...employerLeadTabs(), ...VIEWS.employers.map((v) => ({ key: v, label: VIEW_LABEL[v] ?? v, href: financeHref("employers", { view: v }) }))]} />
+      <ViewTabs label="Employer billing" active="dashboard" items={employerTabItems()} />
       {t && view ? (
         <section aria-labelledby="emp-tree-title" className="overflow-hidden rounded-[var(--radius-admin-card)] bg-[color:var(--admin-deep)] p-5 text-[color:var(--admin-deep-ink)] sm:p-7">
           <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3">

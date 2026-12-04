@@ -1,6 +1,9 @@
 import { FEE_BAND_LABEL, feeBandOfScore } from "../../per-hire-fee.ts";
 import { isActiveHire } from "../../hire-status.ts";
-import { paysMonthOf } from "../../billing-plan.ts";
+import { paysMonthOf, postpaidAnchor } from "../../billing-plan.ts";
+import { engagementPeriods } from "../../employer-timesheets.ts";
+import { orderForMonth, planCreditUse } from "../../employer-credit.ts";
+import type { SheetView } from "./stipend-sheets.ts";
 import { settledOrders } from "../../refund-accounting.ts";
 import type { Offer } from "../../offer.ts";
 import { addMoney, consolidateInr, NO_MONEY, type Money } from "../billing/currency.ts";
@@ -33,7 +36,15 @@ export type StipendHire = {
   hiredAt: string | null;
   /** The hire's latest timesheet (by period end), if any. */
   timesheet: { status: string; periodStart: string; periodEnd: string } | null;
+  /** The company's first point of contact. */
+  fpoc?: string | null;
+  /** Every timesheet of the hire, oldest first, for View timesheets. */
+  sheets?: SheetView[];
+  /** The hire's timesheet credits (employer_credits): what the company gets back for hours not worked. */
+  credits?: StipendCredit[];
 };
+
+export type StipendCredit = { id: string; monthIndex: number; status: string; amountMinor: number; currency: string; appliedPaymentId: string | null };
 
 export type StipendRow = {
   proposalId: string;
@@ -61,6 +72,17 @@ export type StipendRow = {
   lastPaid: { amountMinor: number; currency: string; paidAt: string | null } | null;
   /** "Approved · 1 Nov to 30 Nov", or "None yet". */
   timesheet: string;
+  fpoc: string | null;
+  role: string;
+  sheets: SheetView[];
+  /** The month the next payment is for, with its days; null when not known. */
+  nextMonth: { k: number; start: string; end: string } | null;
+  /** Which month(s) the last payment covered: "Month 2", "Months 1–3". */
+  lastPaidFor: string | null;
+  /** Credits from this hire's short months: pending ones wait for Roll over (or a refund); rolled ones come off the next payment. */
+  credit: { pending: { id: string; month: number; amountMinor: number }[]; rolledMinor: number };
+  /** The next payment after the rolled-over credit comes off (the checkout's own rule, planCreditUse). */
+  nextNetMinor: number;
 };
 
 const DAY = 86_400_000;
@@ -136,6 +158,15 @@ export function stipendRows(hires: readonly StipendHire[], orders: readonly Stip
     const score = h.offer.candidateScore;
     const band = feeBandOfScore(score);
 
+    const periods = engagementPeriods(postpaidAnchor(h.offer.startDate, h.hiredAt) ?? "", side.months);
+    const nextP = side.paidMonths < side.months ? periods[side.paidMonths] : undefined;
+    // The months the last payment covered: the same month-to-order rule the refunds and credits use.
+    const lastKs = last ? Array.from({ length: side.paidMonths }, (_, i) => i + 1).filter((k) => orderForMonth(h.proposalId, k, mine)?.id === last.id) : [];
+    const lastPaidFor = lastKs.length === 0 ? null : lastKs.length === 1 ? `Month ${lastKs[0]}` : `Months ${lastKs[0]}–${lastKs[lastKs.length - 1]}`;
+    const credits = (h.credits ?? []).filter((c) => c.currency.toUpperCase() === side.currency);
+    const rolled = credits.filter((c) => c.status === "rolled_over" && !c.appliedPaymentId);
+    const rolledMinor = rolled.reduce((a, c) => a + c.amountMinor, 0);
+
     out.push({
       proposalId: h.proposalId,
       employerId: h.employerId,
@@ -156,6 +187,13 @@ export function stipendRows(hires: readonly StipendHire[], orders: readonly Stip
       heat: payoutHeat({ open: true, dueDay: side.nextDueOn, amountInrMinor: consolidateInr(moneyOf(side.monthlyMinor, side.currency)).minor }, today)!,
       lastPaid: last && lastPays ? { amountMinor: lastPays.onlyThis ? last.amountMinor : side.monthlyMinor, currency: lastPays.onlyThis ? last.currency : side.currency, paidAt: last.paidAt } : null,
       timesheet: timesheetLine(h.timesheet),
+      fpoc: h.fpoc ?? null,
+      role: h.offer.roleTitle || "Internship",
+      sheets: h.sheets ?? [],
+      nextMonth: nextP ? { k: side.paidMonths + 1, start: nextP.start, end: nextP.end } : null,
+      lastPaidFor,
+      credit: { pending: credits.filter((c) => c.status === "pending").map((c) => ({ id: c.id, month: c.monthIndex, amountMinor: c.amountMinor })), rolledMinor },
+      nextNetMinor: side.monthlyMinor - planCreditUse(rolled.map((c) => ({ id: c.id, amountMinor: c.amountMinor })), side.monthlyMinor).appliedMinor,
     });
   }
   return out;
@@ -190,6 +228,7 @@ export function stipendSummary(rows: readonly StipendRow[]): StipendSummary {
  */
 export const STIPEND_COLUMNS = [
   { key: "company", header: "Employer / company" },
+  { key: "fpoc", header: "FPOC name" },
   { key: "heat", header: "Heat" },
   { key: "offer", header: "Offer" },
   { key: "upcoming", header: "Upcoming receipt" },
@@ -209,13 +248,14 @@ const plain = (minor: number, currency: string) => `${currency === "USD" ? "$" :
 export function stipendCsv(r: StipendRow): Record<Exclude<StipendColumnKey, "action">, string> {
   return {
     company: [r.company, r.email, r.phone].filter(Boolean).join(" · "),
+    fpoc: r.fpoc ?? "",
     heat: `${r.heat.level} ${r.heat.score}`,
-    offer: [r.candidate, r.band].filter(Boolean).join(" · "),
-    upcoming: `${plain(r.monthlyMinor, r.currency)} due ${r.nextDueOn ?? "Not set"}`,
+    offer: [r.role, r.candidate, r.band].filter(Boolean).join(" · "),
+    upcoming: `${r.nextMonth ? `Month ${r.nextMonth.k} (${r.nextMonth.start} to ${r.nextMonth.end}): ` : ""}${plain(r.nextNetMinor, r.currency)}${r.nextNetMinor < r.monthlyMinor ? ` after ${plain(r.monthlyMinor - r.nextNetMinor, r.currency)} credit` : ""} due ${r.nextDueOn ?? "Not set"}`,
     received: plain(r.receivedMinor, r.currency),
     cycle: `${r.months} ${r.months === 1 ? "month" : "months"} / ${plain(r.totalMinor, r.currency)} / ${plain(r.remainingMinor, r.currency)}`,
     status: STIPEND_STATUS_LABEL[r.status],
-    last: r.lastPaid ? `${plain(r.lastPaid.amountMinor, r.lastPaid.currency)} on ${r.lastPaid.paidAt ? istDay(r.lastPaid.paidAt) : "unknown date"}` : "",
+    last: r.lastPaid ? `${plain(r.lastPaid.amountMinor, r.lastPaid.currency)}${r.lastPaidFor ? ` for ${r.lastPaidFor}` : ""} on ${r.lastPaid.paidAt ? istDay(r.lastPaid.paidAt) : "unknown date"}` : "",
     timesheet: r.timesheet,
   };
 }

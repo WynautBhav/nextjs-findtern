@@ -4,7 +4,7 @@ import { EmployerRefundsTable } from "@/components/admin/finance/employer-refund
 import { ViewTabs } from "@/components/admin/finance/section-view";
 import { AdminLoadError, Panel } from "@/components/admin/panel";
 import { addMoney, formatMoneyTotal, NO_MONEY } from "@/lib/admin/billing/currency";
-import { employerLeadTabs, financeHref, VIEW_LABEL, VIEWS } from "@/lib/admin/finance/contract";
+import { employerTabItems, financeHref } from "@/lib/admin/finance/contract";
 import type { HoursRefundRow } from "@/lib/admin/finance/employer-hours-refund";
 import { loadEmployerHoursRefunds } from "@/lib/admin/finance/employer-hours-refund-load";
 import { loadEmployerRefundCases } from "@/lib/admin/finance/employer-refund-cases-load";
@@ -35,7 +35,7 @@ export async function EmployerRefunds() {
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
       <FinanceHeader section="employers" subtitle={hours ? finding(hours.rows) : undefined} />
-      <ViewTabs label="Employer billing" active="refunds" items={[...employerLeadTabs(), ...VIEWS.employers.map((v) => ({ key: v, label: VIEW_LABEL[v] ?? v, href: financeHref("employers", { view: v }) }))]} />
+      <ViewTabs label="Employer billing" active="refunds" items={employerTabItems()} />
       {hours ? (
         <EmployerHoursRefundsTable rows={hours.rows} canWrite={mayWrite} />
       ) : (

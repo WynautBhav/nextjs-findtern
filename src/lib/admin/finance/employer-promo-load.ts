@@ -24,13 +24,22 @@ export async function loadEmployerPromos(now: Date = new Date()): Promise<PromoR
   if (!promos.length) return [];
   const ids = promos.map((x) => x.id);
   const u = schema.promoCodeUsages;
-  const [used, allowed] = await Promise.all([
+  const P = schema.employerPayments;
+  const [used, allowed, uses] = await Promise.all([
     db.select({ promoCodeId: u.promoCodeId, n: count() }).from(u).where(inArray(u.promoCodeId, ids)).groupBy(u.promoCodeId),
     db
       .select({ promoCodeId: schema.promoCodeEmployers.promoCodeId, employerId: schema.promoCodeEmployers.employerId, name: schema.employers.companyName })
       .from(schema.promoCodeEmployers)
       .innerJoin(schema.employers, eq(schema.employers.id, schema.promoCodeEmployers.employerId))
       .where(inArray(schema.promoCodeEmployers.promoCodeId, ids)),
+    // Who used each code: the usage's subject is the employer (checkout records subjectId = employer id), and the order
+    // it went on gives the currency of the discount.
+    db
+      .select({ promoCodeId: u.promoCodeId, employerId: u.userId, company: schema.employers.companyName, at: u.createdAt, discountMinor: u.discountAppliedMinor, currency: P.currency, orderId: u.orderId })
+      .from(u)
+      .leftJoin(schema.employers, eq(schema.employers.id, u.userId))
+      .leftJoin(P, eq(P.orderId, u.orderId))
+      .where(inArray(u.promoCodeId, ids)),
   ]);
-  return buildEmployerPromoRows(promos, new Map(used.map((r) => [r.promoCodeId, Number(r.n)])), allowed, now);
+  return buildEmployerPromoRows(promos, new Map(used.map((r) => [r.promoCodeId, Number(r.n)])), allowed, now, uses);
 }

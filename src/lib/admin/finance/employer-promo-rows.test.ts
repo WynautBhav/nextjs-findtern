@@ -85,3 +85,22 @@ test("the body schema accepts the sketch's shape and refuses impossible dates wi
   assert.equal(parsed.data.code, "spring-10");
   for (const expiresOn of ["2027-02-30", "2027-13-01", "9999-99-99", "2027-1-1", ""]) assert.equal(promoInputSchema.safeParse({ ...ok, expiresOn }).success, false, expiresOn);
 });
+
+test("Used opens who used it: each use with its employer, date, discount and currency, newest first, per code", () => {
+  const promos = Array.from({ length: 22 }, (_, i) => code(i));
+  const uses = promos.flatMap((p, i) =>
+    Array.from({ length: i % 4 }, (_, k) => ({ promoCodeId: p.id, employerId: `e${k}`, company: k === 2 ? null : `Co ${k}`, at: new Date(NOW.getTime() - (k + 1) * DAY), discountMinor: 1000 * (k + 1), currency: k === 1 ? "usd" : null, orderId: `order_${i}_${k}` })),
+  );
+  const rows = buildEmployerPromoRows(promos, new Map(), [], NOW, uses);
+  assert.equal(rows.length, 22);
+  for (const r of rows) {
+    const i = Number(r.id.replace(/\D/g, ""));
+    assert.equal(r.usedBy?.length, i % 4, r.id);
+    // Newest first, and only this code's uses.
+    assert.deepEqual(r.usedBy?.map((u) => u.orderId), Array.from({ length: i % 4 }, (_, k) => `order_${i}_${k}`));
+  }
+  const three = rows.find((r) => r.usedBy?.length === 3)!;
+  assert.deepEqual(three.usedBy!.map((u) => [u.company, u.currency, u.discountMinor]), [["Co 0", "INR", 1000], ["Co 1", "USD", 2000], ["Unknown employer", "INR", 3000]]);
+  // No uses passed (older callers): an empty list, never undefined.
+  assert.deepEqual(buildEmployerPromoRows([code(0)], new Map(), [], NOW)[0].usedBy, []);
+});

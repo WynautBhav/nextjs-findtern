@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 import { Download } from "lucide-react";
 
+import { DateInput } from "@/components/admin/date-input";
+
 import { StatusBadge } from "@/components/admin/status-badge";
 import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
 import { NEW_TAB_ATTRS, NEW_TAB_HINT } from "@/components/ui/new-tab";
@@ -24,6 +26,7 @@ import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+const DATE = "h-9 rounded-md border border-ink-300 bg-transparent px-2 text-sm nums outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 touch:h-11";
 /** The grey dash of `NONE` in section-view.tsx (same markup; that module is server-side). */
 const NONE = (
   <span className="text-text-subtle">
@@ -49,6 +52,7 @@ const CELLS: Record<InvoiceColumnKey, Cell> = {
   email: { cell: (r) => text(r.email), sortValue: (r) => r.email.toLowerCase() },
   promo: { cell: (r) => text(r.promoCode ?? ""), sortValue: (r) => r.promoCode?.toLowerCase() ?? null },
   category: { cell: (r) => <span className="whitespace-nowrap">{CATEGORY_LABEL[r.category]}</span>, sortValue: (r) => INVOICE_CATEGORIES.indexOf(r.category) },
+  cycle: { cell: (r) => (r.cycle ? <span className="nums whitespace-nowrap">{r.cycle}</span> : NONE), sortValue: (r) => r.cycle },
   hiring_fee: amountIn("hiring_fee"),
   hiring_fee_stipend: amountIn("hiring_fee_stipend"),
   stipend: amountIn("stipend"),
@@ -95,7 +99,7 @@ const COLUMNS: SmartColumn<EmployerInvoiceRow>[] = INVOICE_COLUMNS.map((c) => ({
   fixed: c.key === "company",
 }));
 
-const GROUPS: { key: keyof InvoiceFilters; label: string; options: { value: string; label: string }[] }[] = [
+const GROUPS: { key: "category" | "channel" | "status" | "currency"; label: string; options: { value: string; label: string }[] }[] = [
   { key: "category", label: "Category", options: INVOICE_CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABEL[c] })) },
   { key: "channel", label: "Channel", options: [{ value: "drive", label: "Drive" }, { value: "normal", label: "Normal" }] },
   { key: "status", label: "Status", options: [{ value: "paid", label: "Paid" }, { value: "pending", label: "Pending" }] },
@@ -123,6 +127,21 @@ export function EmployerInvoicesTable({ rows }: { rows: EmployerInvoiceRow[] }) 
       empty="No employer invoices match."
       toolbar={
         <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+          <div role="group" aria-label="Invoice date" className="inline-flex flex-wrap items-center gap-2 text-sm">
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-text-subtle">From</span>
+              <DateInput value={f.from} max={f.to || undefined} onChange={(e) => pick("from", e.target.value)} aria-label="Invoice date from" className={DATE} />
+            </label>
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-text-subtle">To</span>
+              <DateInput value={f.to} min={f.from || undefined} onChange={(e) => pick("to", e.target.value)} aria-label="Invoice date to" className={DATE} />
+            </label>
+            {f.from || f.to ? (
+              <button type="button" onClick={() => setF((prev) => ({ ...prev, from: "", to: "" }))} className={cn("min-h-8 rounded px-2 text-text-subtle underline-offset-4 hover:text-foreground hover:underline touch:min-h-11", FOCUS)}>
+                Clear dates
+              </button>
+            ) : null}
+          </div>
           {GROUPS.map((g) => {
             const pill = (value: string, label: string) => (
               <button

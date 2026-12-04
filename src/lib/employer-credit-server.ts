@@ -6,7 +6,8 @@ import { mailFindternAdmin } from "@/lib/college/mail";
 import { getDb, schema } from "@/lib/db";
 import { placementLedger } from "@/lib/dues";
 import { creditLabel, monthChargeMinor, orderCredits, monthIsPaid, monthsCompletedBy, orderForMonth, planConsume, planCreditUse, surplusFor, type CreditUse } from "@/lib/employer-credit";
-import { hoursRefundedOn } from "@/lib/admin/finance/employer-hours-refund";
+import { hoursRefundedOn, monthHours } from "@/lib/admin/finance/employer-hours-refund";
+import { DEFAULT_DAY_HOURS } from "@/lib/employer-timesheets";
 import { emails } from "@/lib/emails";
 import { formatMoney } from "@/lib/format";
 import { parseOffer } from "@/lib/offer";
@@ -52,7 +53,11 @@ export async function reconcileApprovedSheet(sheetId: string): Promise<number> {
       if (!monthIsPaid(ledger, m.k) || charge == null) continue;
       // Already refunded for hours on Billing › Employers › Refunds: never a second credit for the same month.
       if (hoursRefundedOn(orderForMonth(proposal.id, m.k, settledOrders(orders)), proposal.id, m.k)) continue;
-      const s = surplusFor({ hoursPaid: offer.monthlyHours, hoursWorked: m.hours, monthChargeMinor: charge, currency: offer.currency });
+      // Paid leave counts as hours given (owner sketch, 4 Dec 2026), as on Billing › Employers › Refunds: Absent / Leave days
+      // up to the offer's paid leaves a month, 8 h each. So the credit and the refund for one month are the same amount.
+      const leave = monthHours(approved.map((x) => ({ proposalId: x.proposalId, status: x.status, periodStart: x.periodStart.toISOString(), periodEnd: x.periodEnd.toISOString(), entries: x.entries })), { start: m.start, end: m.end }).leaveHours;
+      const paidLeave = Math.min(leave, Math.max(0, offer.paidLeavesPerMonth || 0) * DEFAULT_DAY_HOURS);
+      const s = surplusFor({ hoursPaid: offer.monthlyHours, hoursWorked: m.hours + paidLeave, monthChargeMinor: charge, currency: offer.currency });
       if (!s) continue;
       const [row] = await db
         .insert(schema.employerCredits)

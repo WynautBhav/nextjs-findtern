@@ -14,7 +14,10 @@ import {
   INVOICE_CSV,
   INVOICE_VALUE,
   invoiceCategory,
+  invoiceCycle,
+  invoiceDay,
   invoiceDocHref,
+  pendingCycle,
   invoiceFacets,
   invoiceTotals,
   NO_FILTERS,
@@ -26,7 +29,7 @@ import {
 } from "./employer-invoices.ts";
 
 const HEADERS = [
-  "Company name", "FPOC name", "Phone", "Email", "Promo", "Category", "Hiring fees", "Hiring fees + stipend", "Stipend", "Full-time conversion fee",
+  "Company name", "FPOC name", "Phone", "Email", "Promo", "Category", "Cycle", "Hiring fees", "Hiring fees + stipend", "Stipend", "Full-time conversion fee",
   "Findtern Pro", "Promo discount", "Total", "Currency", "GST type", "GST amount", "Invoice number", "View + Download", "Invoice date", "Channel", "Status",
 ];
 const CAT_COLS = ["hiring_fee", "hiring_fee_stipend", "stipend", "ft_conversion", "pro"] as const;
@@ -183,7 +186,7 @@ test("filters: category, channel (a mixed order is under both), status and curre
   assert.equal(filterInvoices(rows, { ...NO_FILTERS, currency: "USD" }).length, rows.filter((r) => r.currency === "USD").length);
   assert.equal(filterInvoices(rows, { ...NO_FILTERS, category: "pro" }).length, rows.filter((r) => r.category === "pro").length);
   // Filters combine.
-  const both = filterInvoices(rows, { category: "hiring_fee_stipend", channel: "drive", status: "paid", currency: "INR" });
+  const both = filterInvoices(rows, { ...NO_FILTERS, category: "hiring_fee_stipend", channel: "drive", status: "paid", currency: "INR" });
   assert.ok(both.length > 0 && both.every((r) => r.category === "hiring_fee_stipend" && r.state === "paid" && r.currency === "INR" && inChannelOk(r)));
   assert.equal(filterInvoices(rows, NO_FILTERS).length, rows.length);
 });
@@ -241,4 +244,40 @@ test("CSV rows carry the values the screen shows, dash cells blank", () => {
   assert.equal(INVOICE_VALUE.channel(usdPro), "");
   assert.equal(INVOICE_VALUE.channel({ ...r, channel: "mixed" }), "Drive + Normal");
   assert.equal(INVOICE_VALUE.status(pendingRows[0]), "Pending");
+});
+
+test("cycle: which month(s) each payment was for, per the same month-to-order rule as Stipend and Refunds", () => {
+  const h = hires(["a", internship()], ["b", internship()], ["f", fullTime()]);
+  const up = { id: "u1", status: "paid", paidAt: "2026-10-01T05:00:00Z", raw: raw({ proposalIds: ["a"], paymentMode: "total" }) };
+  // Monthly hire b: three orders, one month each, oldest first.
+  const m1 = { id: "m1", status: "paid", paidAt: "2026-10-02T05:00:00Z", raw: raw({ proposalIds: ["b"], paymentMode: "monthly" }) };
+  const m2 = { id: "m2", status: "paid", paidAt: "2026-11-02T05:00:00Z", raw: raw({ proposalIds: ["b"], paymentMode: "monthly" }) };
+  const m3 = { id: "m3", status: "paid", paidAt: "2026-12-02T05:00:00Z", raw: raw({ proposalIds: ["b"], paymentMode: "monthly" }) };
+  const all = [up, m1, m2, m3];
+  assert.equal(invoiceCycle(up, h, all), "Months 1–3 of 3");
+  assert.equal(invoiceCycle(m1, h, all), "Month 1 of 3");
+  assert.equal(invoiceCycle(m2, h, all), "Month 2 of 3");
+  assert.equal(invoiceCycle(m3, h, all), "Month 3 of 3");
+  // Two hires on one upfront order, same months: one label and the count.
+  const two = { id: "t", status: "paid", paidAt: "2026-10-03T05:00:00Z", raw: raw({ proposalIds: ["a", "b"], paymentMode: "total" }) };
+  assert.equal(invoiceCycle(two, h, [two]), "Months 1–3 of 3 · 2 hires");
+  // Full-time and Pro have no months.
+  assert.equal(invoiceCycle({ id: "f1", status: "paid", raw: raw({ proposalIds: ["f"] }) }, h, []), null);
+  assert.equal(invoiceCycle({ id: "p1", status: "paid", raw: { notes: { purpose: "employer_subscription" }, subscription: { plan: "pro" } } }, h, []), null);
+  assert.equal(pendingCycle({ fullTime: null, months: 2 }), "Months 1–2 of 2");
+  assert.equal(pendingCycle({ fullTime: {}, months: 0 }), null);
+});
+
+test("date filter: From and To are India days, both included; an open end is open", () => {
+  const rows = [...paidRows, ...pendingRows];
+  const days = rows.map(invoiceDay).filter(Boolean).sort();
+  const mid = days[Math.floor(days.length / 2)];
+  const from = filterInvoices(rows, { ...NO_FILTERS, from: mid });
+  const to = filterInvoices(rows, { ...NO_FILTERS, to: mid });
+  assert.equal(from.length, days.filter((d) => d >= mid).length);
+  assert.equal(to.length, days.filter((d) => d <= mid).length);
+  assert.equal(filterInvoices(rows, { ...NO_FILTERS, from: mid, to: mid }).length, days.filter((d) => d === mid).length);
+  assert.ok(rows.length >= 20, "tested with 20+ rows");
+  // Dates combine with the pills.
+  assert.ok(filterInvoices(rows, { ...NO_FILTERS, from: mid, status: "paid" }).every((r) => r.state === "paid" && invoiceDay(r) >= mid));
 });
