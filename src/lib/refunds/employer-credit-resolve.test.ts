@@ -117,3 +117,18 @@ test("a row already decided is not decided again (double click, two admins)", as
 test("an unknown credit is not found", async () => {
   assert.equal((await resolveEmployerCredit(fake([], orders()), base({}))).kind, "not_found");
 });
+
+test("a month already refunded for hours (Employers › Refunds) is never rolled over or refunded again as a credit", async () => {
+  for (const action of ["rollover", "refund"] as const) {
+    const os = orders();
+    // h1's month 2 was paid by o2 and refunded there for hours.
+    os[1].raw = { ...os[1].raw, refunds: [{ id: "manual_hours_h1_2", amountMinor: 400_000, status: "processed", source: "manual" }] };
+    const c = fake([credit()], os);
+    const input = (action === "rollover" ? { creditId: "c1", actorId: "a1", action } : { creditId: "c1", actorId: "a1", action, referenceId: "UTR9", refundedOn: "2026-11-30" }) as ResolveInput;
+    const out = await resolveEmployerCredit(c, input);
+    assert.equal(out.kind, "refused", action);
+    assert.match(out.kind === "refused" ? out.error : "", /refunded for hours/, action);
+    assert.equal(c.credits[0].status, "pending", action);
+    assert.equal(c.audits.length, 0, action);
+  }
+});

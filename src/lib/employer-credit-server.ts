@@ -5,11 +5,12 @@ import { recordAdminAudit } from "@/lib/admin/audit";
 import { mailFindternAdmin } from "@/lib/college/mail";
 import { getDb, schema } from "@/lib/db";
 import { placementLedger } from "@/lib/dues";
-import { creditLabel, monthChargeMinor, orderCredits, monthIsPaid, monthsCompletedBy, planConsume, planCreditUse, surplusFor, type CreditUse } from "@/lib/employer-credit";
+import { creditLabel, monthChargeMinor, orderCredits, monthIsPaid, monthsCompletedBy, orderForMonth, planConsume, planCreditUse, surplusFor, type CreditUse } from "@/lib/employer-credit";
+import { hoursRefundedOn } from "@/lib/admin/finance/employer-hours-refund";
 import { emails } from "@/lib/emails";
 import { formatMoney } from "@/lib/format";
 import { parseOffer } from "@/lib/offer";
-import { refundGstMinor } from "@/lib/refund-accounting";
+import { refundGstMinor, settledOrders } from "@/lib/refund-accounting";
 
 /** Who wrote a row nobody clicked for (the audit log's actor). */
 export const SURPLUS_ACTOR = "system:timesheet-surplus";
@@ -49,6 +50,8 @@ export async function reconcileApprovedSheet(sheetId: string): Promise<number> {
     let created = 0;
     for (const m of done) {
       if (!monthIsPaid(ledger, m.k) || charge == null) continue;
+      // Already refunded for hours on Billing › Employers › Refunds: never a second credit for the same month.
+      if (hoursRefundedOn(orderForMonth(proposal.id, m.k, settledOrders(orders)), proposal.id, m.k)) continue;
       const s = surplusFor({ hoursPaid: offer.monthlyHours, hoursWorked: m.hours, monthChargeMinor: charge, currency: offer.currency });
       if (!s) continue;
       const [row] = await db

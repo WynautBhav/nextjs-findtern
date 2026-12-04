@@ -1,5 +1,6 @@
 // Admin decides a timesheet surplus (lib/employer-credit.ts): roll over, refund, or dismiss. Pure SQL over a pg client, so it tests with a fake.
 import { orderForMonth } from "../employer-credit.ts";
+import { hoursRefundedOn } from "../admin/finance/employer-hours-refund.ts";
 import { settledOrders } from "../refund-accounting.ts";
 import { AUDIT_SQL, recordManualEmployerRefund, type QueryClient } from "./employer-refund.ts";
 
@@ -20,6 +21,7 @@ const REFUSAL: Record<string, string> = {
   invalid: "A bank reference and a refund date (not in the future) are required.",
   duplicate: "This surplus was already refunded.",
   not_found: "The order that paid this month was not found.",
+  hours: "This month was already refunded for hours not worked (Billing › Employers › Refunds).",
 };
 
 /**
@@ -46,6 +48,20 @@ export async function resolveEmployerCredit(c: QueryClient, input: ResolveInput)
   let reason: string | null = null;
   let referenceId: string | null = null;
 
+  // Roll over and refund both give the month back: lock the company's orders (the hours-refund path takes the same
+  // locks, credits then orders) and refuse a month Billing › Employers › Refunds already refunded for hours.
+  let paidBy: { id: string } | null = null;
+  if (input.action !== "dismiss") {
+    const list = await c.query(
+      `SELECT id, status, amount_minor, currency, raw, paid_at FROM employer_payments WHERE employer_id = $1 AND status IN ('paid', 'refunded', 'partially_refunded') ORDER BY id FOR UPDATE`,
+      [row.employer_id],
+    );
+    const orders = settledOrders(list.rows.map((o) => ({ id: String(o.id), status: String(o.status), amountMinor: Number(o.amount_minor), currency: String(o.currency), raw: o.raw, paidAt: o.paid_at as Date | null })));
+    const month = orderForMonth(String(row.proposal_id), Number(row.month_index), orders);
+    if (hoursRefundedOn(month, String(row.proposal_id), Number(row.month_index))) return { kind: "refused", error: REFUSAL.hours };
+    paidBy = month;
+  }
+
   if (input.action === "dismiss") {
     status = "dismissed";
     reason = input.reason.trim();
@@ -53,12 +69,6 @@ export async function resolveEmployerCredit(c: QueryClient, input: ResolveInput)
     status = "refunded";
     referenceId = input.referenceId.trim();
     reason = input.reason?.trim() || `Timesheet surplus, month ${row.month_index}`;
-    const list = await c.query(
-      `SELECT id, status, amount_minor, currency, raw, paid_at FROM employer_payments WHERE employer_id = $1 AND status IN ('paid', 'refunded', 'partially_refunded')`,
-      [row.employer_id],
-    );
-    const orders = settledOrders(list.rows.map((o) => ({ id: String(o.id), status: String(o.status), amountMinor: Number(o.amount_minor), currency: String(o.currency), raw: o.raw, paidAt: o.paid_at as Date | null })));
-    const paidBy = orderForMonth(String(row.proposal_id), Number(row.month_index), orders);
     if (!paidBy) return { kind: "refused", error: REFUSAL.not_found };
     const out = await recordManualEmployerRefund(
       c,
