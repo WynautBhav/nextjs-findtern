@@ -1536,3 +1536,4 @@ export * from "./schema-leave-requests.ts";
 export * from "./schema-strikes.ts";
 export * from "./schema-meeting-transcripts.ts";
 export * from "./schema-meeting-gate.ts";
+export * from "./schema-payroll.ts";

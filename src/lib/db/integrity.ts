@@ -49,6 +49,11 @@ export const FOREIGN_KEYS: ForeignKey[] = [
   fk("employer_payments", "employer_id", "employers"),
   fk("employer_payment_proposals", "payment_id", "employer_payments", "cascade"),
   fk("employer_payment_proposals", "proposal_id", "proposals"),
+  // Payroll (drizzle/0069).
+  fk("payrolls", "employer_id", "employers"),
+  fk("payrolls", "candidate_id", "users"),
+  fk("payroll_months", "payroll_id", "payrolls"),
+  fk("payroll_months", "invoice_payment_id", "employer_payments", "set null"),
   fk("meeting_gate_acceptances", "interview_id", "interviews"),
   fk("meeting_transcripts", "interview_id", "interviews"),
   fk("meeting_transcripts", "strike_id", "account_strikes"),
