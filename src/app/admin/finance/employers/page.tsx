@@ -7,6 +7,9 @@ import type { Money } from "@/lib/admin/billing/currency";
 import { employerLeadTabs, VIEWS } from "@/lib/admin/finance/contract";
 import { EmployerDashboard } from "./employer-dashboard";
 import { EmployerRefunds } from "./employer-refunds";
+import { EmployerStipend } from "./employer-stipend";
+import { EmployerInvoices } from "./employer-invoices";
+import { EmployerPromo } from "./employer-promo";
 import { parseEmployerFilters, type CompanyRow, type PaymentRow } from "@/lib/admin/finance/employers";
 import { loadEmployerCompanies, loadEmployerPayments, loadEmployerPro, loadEmployerSurplus } from "@/lib/admin/finance/employers-load";
 import type { SurplusRow } from "@/lib/admin/employer-credits-load";
@@ -116,6 +119,10 @@ export default async function FinanceEmployersPage({ searchParams }: { searchPar
   }
   // Refunds (owner, 4 Dec 2026): every case where money could go back, worked out from the system, with Record refund.
   if (view === "refunds") return <EmployerRefunds />;
+  // Owner sketches 4 Dec 2026: each is its own page under the same tabs.
+  if (view === "stipend") return <EmployerStipend />;
+  if (view === "invoices") return <EmployerInvoices />;
+  if (view === "promo") return <EmployerPromo />;
   if (view === "pro") {
     const r = await loadEmployerPro(f).catch(fail);
     return (
