@@ -15,6 +15,7 @@ import { EMP_REFUND_KIND_LABEL, EMP_REFUND_STATUS_LABEL, REFUND_STATUSES, type E
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useReturnFocus } from "@/components/ui/return-focus";
 
 const NONE = <span className="text-text-subtle">—</span>;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -164,6 +165,7 @@ export function EmployerRefundsTable({ rows, canWrite, today }: { rows: RefundCa
   const [open, setOpen] = useState<RefundCase | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
+  const focus = useReturnFocus();
   const counts = useMemo(() => {
     const c: Record<Filter, number> = { all: rows.length, to_refund: 0, check: 0, refunded: 0, credited: 0, not_refundable: 0 };
     for (const r of rows) c[r.status] += 1;
@@ -188,7 +190,7 @@ export function EmployerRefundsTable({ rows, canWrite, today }: { rows: RefundCa
     {
       key: "case", header: "Case", sortValue: (r) => EMP_REFUND_KIND_LABEL[r.kind], csv: (r) => `${EMP_REFUND_KIND_LABEL[r.kind]}: ${r.why}`,
       cell: (r) => (
-        <div className="max-w-[15rem]">
+        <div className="w-[15rem]">
           <p className="font-medium">{EMP_REFUND_KIND_LABEL[r.kind]}</p>
           <p className="text-xs text-text-subtle">{r.why}</p>
         </div>
@@ -227,7 +229,7 @@ export function EmployerRefundsTable({ rows, canWrite, today }: { rows: RefundCa
       cell: (r) => {
         const ref = r.refunds.findLast((x) => x.reference)?.reference;
         const button = canWrite && r.action ? (
-          <button type="button" onClick={() => { setSaved(null); setOpen(r); }} className={cn(buttonClass({ variant: r.status === "to_refund" || r.status === "check" ? "primary" : "outline", size: "sm" }), "whitespace-nowrap")}>
+          <button type="button" onClick={() => { focus.remember(); setSaved(null); setOpen(r); }} className={cn(buttonClass({ variant: r.status === "to_refund" || r.status === "check" ? "primary" : "outline", size: "sm" }), "whitespace-nowrap")}>
             Record refund
           </button>
         ) : null;
@@ -276,10 +278,11 @@ export function EmployerRefundsTable({ rows, canWrite, today }: { rows: RefundCa
         <RecordDialog
           r={open}
           today={today}
-          onClose={() => setOpen(null)}
+          onClose={() => { setOpen(null); focus.restore(); }}
           onSaved={(text) => {
             const k = open.key;
             setOpen(null);
+            focus.restore();
             setSaved(text);
             setFlash(k);
             window.setTimeout(() => setFlash((f) => (f === k ? null : f)), 1400);

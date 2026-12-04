@@ -27,7 +27,7 @@ function CycleCell({ r }: { r: StipendRow }) {
   const whole = Math.max(1, r.totalMinor, r.receivedMinor + r.remainingMinor);
   const seg = (v: number) => `${(Math.max(0, v) / whole) * 100}%`;
   return (
-    <div className="min-w-[13.5rem]">
+    <div className="min-w-max">
       <p className="nums whitespace-nowrap tabular-nums">
         <span className="text-text-subtle">{r.months} {r.months === 1 ? "month" : "months"} / </span>
         <span title="Book value of the engagement">{m(r.totalMinor, r.currency)}</span>

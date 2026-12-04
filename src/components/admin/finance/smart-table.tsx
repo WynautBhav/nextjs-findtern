@@ -310,7 +310,18 @@ export function ViewDocButton({ view, className }: { view: CellView; className?:
                 </a>
               </DialogDescription>
             </DialogHeader>
-            <iframe src={frameSrc} title={view.title} className="min-h-0 w-full flex-1 rounded-md border border-[color:var(--admin-rule)] bg-white" />
+            <iframe
+              src={frameSrc}
+              title={view.title}
+              className="min-h-0 w-full flex-1 rounded-md border border-[color:var(--admin-rule)] bg-white"
+              // Keys pressed inside the document never reach the dialog, so Escape there closed nothing (browser pass, 4 Dec).
+              // Same-origin document: listen inside it; a cross-origin one throws and keeps the Close button only.
+              onLoad={(e) => {
+                try {
+                  e.currentTarget.contentWindow?.addEventListener("keydown", (k) => (k.key === "Escape" ? setOpen(false) : undefined));
+                } catch {}
+              }}
+            />
           </DialogContent>
         </Dialog>
       ) : null}

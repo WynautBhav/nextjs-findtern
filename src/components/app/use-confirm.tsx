@@ -4,6 +4,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useReturnFocus } from "@/components/ui/return-focus";
 
 type Ask = {
   title: string;
@@ -24,20 +25,23 @@ type Ask = {
  * component.
  */
 export function useConfirm() {
+  const focus = useReturnFocus();
   const [current, setCurrent] = useState<Ask | null>(null);
   const resolver = useRef<((ok: boolean) => void) | null>(null);
 
   const ask = useCallback((a: Ask) => {
+    focus.remember();
     setCurrent(a);
     return new Promise<boolean>((resolve) => {
       resolver.current = resolve;
     });
-  }, []);
+  }, [focus]);
 
   const settle = (ok: boolean) => {
     resolver.current?.(ok);
     resolver.current = null;
     setCurrent(null);
+    focus.restore();
   };
 
   const dialog = (

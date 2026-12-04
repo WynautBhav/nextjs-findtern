@@ -14,6 +14,7 @@ import { audienceLabel, splitPromos } from "@/lib/admin/finance/employer-promo-f
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useReturnFocus } from "@/components/ui/return-focus";
 
 const n = (x: number) => x.toLocaleString("en-IN");
 const NONE = <span className="text-text-subtle">—</span>;
@@ -35,6 +36,9 @@ export function EmployerPromoTable({ rows, employers, canWrite, today }: { rows:
   const [create, setCreate] = useState(false);
   const [editing, setEditing] = useState<PromoRow | null>(null);
   const [editOpen, setEditOpen] = useState(false);
+  const focus = useReturnFocus();
+  // Each dialog: remember the button on open, give focus back on close.
+  const openWith = (set: (v: boolean) => void) => (v: boolean) => { if (v) focus.remember(); set(v); if (!v) focus.restore(); };
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const { active, past } = useMemo(() => splitPromos(rows), [rows]);
@@ -113,12 +117,13 @@ export function EmployerPromoTable({ rows, employers, canWrite, today }: { rows:
         key: "action",
         header: "Action",
         fixed: true,
-        className: "text-right",
+        // Pinned right, as on Refunds: at 1440 the nine columns ran it off the card ("Deac…", browser pass 4 Dec).
+        className: "sticky right-0 z-[1] whitespace-nowrap bg-[color:var(--admin-panel)] text-right shadow-[inset_1px_0_0_var(--admin-rule)]",
         cell: (r) =>
           r.status === "active" ? (
             <div className="flex flex-col items-end">
               <div className="flex items-center justify-end gap-1">
-                <button type="button" className={TEXT_ACTION} onClick={() => { setEditing(r); setEditOpen(true); }} aria-label={`Edit ${r.code}`}>
+                <button type="button" className={TEXT_ACTION} onClick={() => { focus.remember(); setEditing(r); setEditOpen(true); }} aria-label={`Edit ${r.code}`}>
                   Edit
                 </button>
                 <button type="button" className={TEXT_ACTION} disabled={busy === r.id} onClick={() => void deactivate(r)} aria-label={`Deactivate ${r.code}`}>
@@ -162,7 +167,7 @@ export function EmployerPromoTable({ rows, employers, canWrite, today }: { rows:
           {tab("past", "Past promo", past.length)}
         </div>
         {canWrite ? (
-          <button type="button" className={buttonClass({ variant: "primary", size: "md" })} onClick={() => setCreate(true)}>
+          <button type="button" className={buttonClass({ variant: "primary", size: "md" })} onClick={() => { focus.remember(); setCreate(true); }}>
             <Plus className="size-4" aria-hidden />
             Create new promo
           </button>
@@ -182,8 +187,8 @@ export function EmployerPromoTable({ rows, employers, canWrite, today }: { rows:
         pageSize={10}
         empty={view === "active" ? "No active promo codes. Create a promo to give a company a discount." : "No past promo codes. A code lands here when it expires or is switched off."}
       />
-      <EmployerPromoDialog open={create} onOpenChange={setCreate} editing={null} employers={employers} today={today} />
-      <EmployerPromoDialog open={editOpen} onOpenChange={setEditOpen} editing={editing} employers={employers} today={today} />
+      <EmployerPromoDialog open={create} onOpenChange={openWith(setCreate)} editing={null} employers={employers} today={today} />
+      <EmployerPromoDialog open={editOpen} onOpenChange={openWith(setEditOpen)} editing={editing} employers={employers} today={today} />
       {dialog}
     </div>
   );
