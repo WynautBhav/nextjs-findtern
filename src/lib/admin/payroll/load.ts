@@ -45,7 +45,7 @@ async function loadAll(db: Db, today: string, id?: string): Promise<PayrollDto[]
   }
 
   return rows.map(({ p, companyName, companyEmail, first, last, email }) => {
-    const active = p.status === "active";
+    const active = p.status !== "inactive";
     const end = active ? today : (istDay(p.deactivatedAt) ?? today);
     const rowsByMonth = byPayroll.get(p.id);
     const months: PayrollMonthDto[] = monthsBetween(p.startDate, end)
@@ -86,7 +86,7 @@ async function loadAll(db: Db, today: string, id?: string): Promise<PayrollDto[]
 /** Everything the Payroll screen shows: active and past engagements, the alert feed and the timesheet SLA counts. */
 export async function loadPayrollOverview(today: string): Promise<PayrollOverview> {
   const all = await loadAll(getDb(), today);
-  const active = all.filter((p) => p.status === "active").sort((a, b) => a.employerName.localeCompare(b.employerName) || a.candidateName.localeCompare(b.candidateName));
+  const active = all.filter((p) => p.status !== "inactive").sort((a, b) => a.employerName.localeCompare(b.employerName) || a.candidateName.localeCompare(b.candidateName));
   const past = all.filter((p) => p.status === "inactive").sort((a, b) => (b.deactivatedAt ?? "").localeCompare(a.deactivatedAt ?? ""));
   const sla = (list: PayrollDto[]) => summarizeSla(list.flatMap((p) => p.months));
   return {

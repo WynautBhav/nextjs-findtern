@@ -39,10 +39,9 @@ function BillingFigure({ minor }: { minor: Record<PayrollCurrency, number> }) {
   const used = (["INR", "USD"] as const).filter((c) => minor[c] > 0);
   if (used.length === 0) return <>{whole(0, "INR")}</>;
   return (
-    <span className="flex flex-wrap items-baseline gap-x-1.5 text-xl">
-      {used.map((c, i) => (
+    <span className="flex flex-col text-xl leading-snug">
+      {used.map((c) => (
         <span key={c} className="whitespace-nowrap">
-          {i > 0 ? <span aria-hidden className="mr-1.5 font-normal text-text-subtle">·</span> : null}
           {whole(minor[c], c)}
         </span>
       ))}
@@ -110,8 +109,8 @@ function Alerts({ alerts }: { alerts: PayrollAlert[] }) {
   return (
     <Panel role="status" aria-labelledby="payroll-due-soon" className={alerts.length === 0 ? "pb-4" : undefined}>
       <PanelHeader
-        title={<span id="payroll-due-soon">Due soon</span>}
-        description={alerts.length === 0 ? "Nothing due in the next 3 days" : undefined}
+        title={<span id="payroll-due-soon">Due soon and overdue</span>}
+        description={alerts.length === 0 ? "Nothing overdue or due in the next 3 days" : undefined}
         action={alerts.length > 0 ? <span className="nums text-sm tabular-nums text-text-subtle">{n(alerts.length)}</span> : undefined}
       />
       {alerts.length > 0 ? (

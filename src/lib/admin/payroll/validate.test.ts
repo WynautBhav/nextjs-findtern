@@ -14,7 +14,8 @@ test("create accepts 12.5 % = 1250 and a valid body", () => {
   assert.equal(r.data.feeBps, 1250);
 });
 test("create: startDate optional, but must be a real day", () => {
-  const { startDate: _s, ...rest } = ok;
+  const rest: Partial<typeof ok> = { ...ok };
+  delete rest.startDate;
   assert.ok(createPayrollSchema.safeParse(rest).success);
   assert.ok(!createPayrollSchema.safeParse({ ...ok, startDate: "2026-02-30" }).success);
   assert.ok(!createPayrollSchema.safeParse({ ...ok, startDate: "12/01/2026" }).success);
@@ -31,7 +32,8 @@ test("create rejects fee over 100 %, negative fee, zero/negative/huge/fractional
   assert.ok(!createPayrollSchema.safeParse({ ...ok, feeBps: -1 }).success);
   assert.ok(!createPayrollSchema.safeParse({ ...ok, annualCtcMinor: -5 }).success);
   assert.ok(!createPayrollSchema.safeParse({ ...ok, annualCtcMinor: 0 }).success);
-  assert.ok(!createPayrollSchema.safeParse({ ...ok, annualCtcMinor: 1_000_000_000_001 }).success);
+  assert.ok(!createPayrollSchema.safeParse({ ...ok, annualCtcMinor: 12_000_000_001 }).success);
+  assert.ok(createPayrollSchema.safeParse({ ...ok, annualCtcMinor: 12_000_000_000, feeBps: 10_000 }).success);
   assert.ok(!createPayrollSchema.safeParse({ ...ok, annualCtcMinor: 10.5 }).success);
   assert.ok(!createPayrollSchema.safeParse({ ...ok, currency: "EUR" }).success);
 });

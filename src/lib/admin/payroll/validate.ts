@@ -3,7 +3,8 @@ import { z } from "zod";
 /** Request-body schemas for Billing › Employers › Payroll (routes under /api/admin/finance/employers/payroll). Pure, so unit-testable. */
 
 const currency = z.enum(["INR", "USD"]);
-const ctc = z.number().int().min(1).max(1_000_000_000_000);
+/** 12_000_000_000 a year = 1_000_000_000 a month: with a 100 % fee the monthly invoice (2_000_000_000) still fits employer_payments.amount_minor (int32). */
+const ctc = z.number().int().min(1).max(12_000_000_000);
 const feeBps = z.number().int().min(0).max(10_000);
 const dayOfMonth = z.number().int().min(1).max(31);
 const id = z.string().trim().min(1).max(64);

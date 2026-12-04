@@ -24,6 +24,9 @@ import { sendSmtpMail } from "@/lib/mailer";
 import { todayIst } from "@/lib/offer";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
 
+/** employer_payments.amount_minor is a 32-bit integer. */
+const INT32_MAX = 2_147_483_647;
+
 type Params = { params: Promise<{ id: string; month: string }> };
 type Payroll = typeof schema.payrolls.$inferSelect;
 
@@ -133,6 +136,7 @@ export async function POST(req: Request, { params }: Params) {
     if (!employer) return { error: "The company of this payroll no longer exists", status: 409 } as const;
 
     const breakdown = monthlyBreakdown(payroll.annualCtcMinor, payroll.feeBps);
+    if (breakdown.totalMinor > INT32_MAX) return { error: "This month's total is too large for one invoice.", status: 400 } as const;
     const lines = invoiceLines(breakdown, payroll.feeBps, month);
     const period = monthPeriod(month);
     const dueOn = dueDate(month, payroll.employerTransferDay);
@@ -208,10 +212,10 @@ export async function POST(req: Request, { params }: Params) {
     error = "The email could not be sent.";
   }
   if (error) {
-    // Not sent: do not leave "sent" on the month.
+    // Not sent: do not leave "sent" on the month, and free the reminder (which then acts as "resend") from the 10-minute wait.
     await getDb()
       .update(schema.payrollMonths)
-      .set({ invoiceSentAt: null, updatedAt: new Date() })
+      .set({ invoiceSentAt: null, lastFollowUpAt: null, updatedAt: new Date() })
       .where(and(eq(schema.payrollMonths.payrollId, id), eq(schema.payrollMonths.month, month)))
       .catch((err) => console.error("[admin/payroll] could not clear invoice_sent_at", err));
   }

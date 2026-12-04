@@ -65,6 +65,10 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       }
     }
     if (Object.keys(after).length === 0) return { ok: true } as const;
+    if ("currency" in after || "startDate" in after) {
+      const [recorded] = await tx.select({ id: schema.payrollMonths.id }).from(schema.payrollMonths).where(eq(schema.payrollMonths.payrollId, id)).limit(1);
+      if (recorded) return { error: "Currency and start month are locked once months are recorded.", status: 409 } as const;
+    }
     await tx.update(P).set({ ...after, updatedAt: now }).where(eq(P.id, id));
     await audit("payroll.updated", { before, after });
     return { ok: true } as const;

@@ -246,7 +246,10 @@ function FormDialog(props: Props & { onClose: () => void }) {
     let body: Record<string, unknown> = { employerId: employer?.id, candidateId: candidate?.id, ...terms };
     if (payroll) {
       const changed: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(terms)) if (v !== (payroll as unknown as Record<string, unknown>)[k]) changed[k] = v;
+      for (const [k, v] of Object.entries(terms)) {
+        const was = k === "startDate" ? payroll.startDate.slice(0, 7) : (payroll as unknown as Record<string, unknown>)[k];
+        if ((k === "startDate" ? month : v) !== was) changed[k] = v;
+      }
       if (!Object.keys(changed).length) return setFormError("Nothing has changed.");
       url = `${PAYROLL_API}/${payroll.id}`;
       method = "PATCH";
@@ -286,6 +289,7 @@ function FormDialog(props: Props & { onClose: () => void }) {
   }
 
   const inactive = payroll?.status === "inactive";
+  const locked = !!payroll?.months.some((m) => m.timesheetSubmittedOn || m.employerReceivedOn || m.candidatePaidOn || m.salaryPaidMinor != null || m.invoice);
   const disabled = busy !== null;
   const err = (k: string) => (errors[k] ? <p id={`${uid}-${k}-err`} className={ERR}>{errors[k]}</p> : null);
   const invalid = (k: string) => ({ "aria-invalid": errors[k] ? true : undefined, "aria-describedby": errors[k] ? `${uid}-${k}-err` : undefined });
@@ -498,7 +502,7 @@ function FormDialog(props: Props & { onClose: () => void }) {
                           currency === c ? "bg-background font-medium shadow-xs" : "text-text-subtle hover:text-foreground",
                         )}
                       >
-                        <input type="radio" name={`${uid}-currency`} value={c} checked={currency === c} onChange={() => setCurrency(c)} disabled={disabled} className="sr-only" />
+                        <input type="radio" name={`${uid}-currency`} value={c} checked={currency === c} onChange={() => setCurrency(c)} disabled={disabled || locked} className="sr-only" />
                         {c} {CURRENCY_SYMBOL[c]}
                       </label>
                     ))}
@@ -548,9 +552,10 @@ function FormDialog(props: Props & { onClose: () => void }) {
               <p className="text-xs text-text-subtle">Day of every month. Days past 28 use the last day of shorter months.</p>
               <div className="sm:max-w-[12rem]">
                 <label htmlFor={`${uid}-month`} className={cn(LABEL, "pt-2")}>Start month</label>
-                <input id={`${uid}-month`} type="month" value={month} onChange={(e) => setMonth(e.target.value)} disabled={disabled} className={cn(FIELD, "nums")} {...invalid("month")} />
+                <input id={`${uid}-month`} type="month" value={month} onChange={(e) => setMonth(e.target.value)} disabled={disabled || locked} className={cn(FIELD, "nums")} {...invalid("month")} />
                 {err("month")}
               </div>
+              {locked ? <p className="text-xs text-text-subtle">Locked once months are recorded</p> : null}
             </fieldset>
 
             <p role="alert" className={formError ? "text-sm font-medium text-danger" : "sr-only"}>{formError}</p>

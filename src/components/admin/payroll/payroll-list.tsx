@@ -27,11 +27,26 @@ function currentMonth(p: PayrollDto, today: string): PayrollMonthDto | null {
   return p.months.find((m) => m.month === `${today.slice(0, 7)}-01`) ?? p.months[0] ?? null;
 }
 
-function Leg({ status, day, doneOn, doneLabel, pendingLabel }: { status: LegStatus; day: number; doneOn: string | null; doneLabel: string; pendingLabel: string }) {
+const monthName = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+
+/**
+ * One leg of the money. Same rule as the Overdue tiles (`payrollInsightNumbers`): any overdue month, current or earlier, shows
+ * Overdue with the oldest such month named; otherwise this month's state.
+ */
+function Leg({ p, today, leg }: { p: PayrollDto; today: string; leg: "employer" | "candidate" }) {
+  const emp = leg === "employer";
+  const status = (m: PayrollMonthDto) => (emp ? m.employerStatus : m.candidateStatus);
+  const day = emp ? p.employerTransferDay : p.candidatePayoutDay;
+  const overdue = [...p.months].reverse().find((m) => status(m) === "overdue"); // months are newest first: the last match is the oldest
+  const m = overdue ?? currentMonth(p, today);
+  if (!m) return <span className="text-text-subtle">—</span>;
+  const st = status(m);
+  const doneOn = emp ? m.employerReceivedOn : m.candidatePaidOn;
+  const pending = emp ? "Not received yet" : "Not paid yet";
   return (
     <div className="min-w-0 max-lg:flex max-lg:flex-col max-lg:items-end">
-      <StatusBadge tone={LEG_TONE[status]} label={status === "paid" ? doneLabel : status === "overdue" ? "Overdue" : "Pending"} />
-      <p className="nums mt-1.5 text-sm text-foreground">{doneOn ? formatDate(doneOn) : pendingLabel}</p>
+      <StatusBadge tone={LEG_TONE[st]} label={st === "paid" ? (emp ? "Received" : "Paid") : st === "overdue" ? "Overdue" : "Pending"} />
+      <p className="nums mt-1.5 text-sm text-foreground">{overdue ? `${monthName(m.month)} overdue` : doneOn ? formatDate(doneOn) : pending}</p>
       <p className="nums text-xs text-text-subtle">Due {ordinal(day)} monthly</p>
     </div>
   );
@@ -73,14 +88,15 @@ export function PayrollList({ payrolls, mode, canWrite, today }: { payrolls: Pay
           </TableHeader>
           <TableBody>
             {payrolls.map((p) => {
-              const m = active ? currentMonth(p, today) : null;
               const last = p.lastSalaryPaid;
               return (
                 <TableRow key={p.id} className="border-[color:var(--admin-rule)] hover:bg-[color:var(--admin-panel-2)]">
                   <TableCell data-title="" className={CELL}>
-                    <p className="truncate font-medium">{p.employerName}</p>
-                    <p className="truncate">{p.candidateName}</p>
-                    <p className="truncate text-xs text-text-subtle">{p.candidateEmail}</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{p.employerName}</p>
+                      <p className="truncate">{p.candidateName}</p>
+                      <p className="truncate text-xs text-text-subtle">{p.candidateEmail}</p>
+                    </div>
                   </TableCell>
                   <TableCell data-label="Terms" className={CELL}>
                     <div className="min-w-0 max-lg:text-right">
@@ -96,10 +112,10 @@ export function PayrollList({ payrolls, mode, canWrite, today }: { payrolls: Pay
                   {active ? (
                     <>
                       <TableCell data-label="Employer → us" className={CELL}>
-                        {m ? <Leg status={m.employerStatus} day={p.employerTransferDay} doneOn={m.employerReceivedOn} doneLabel="Received" pendingLabel="Not received yet" /> : <span className="text-text-subtle">—</span>}
+                        <Leg p={p} today={today} leg="employer" />
                       </TableCell>
                       <TableCell data-label="Us → candidate" className={CELL}>
-                        {m ? <Leg status={m.candidateStatus} day={p.candidatePayoutDay} doneOn={m.candidatePaidOn} doneLabel="Paid" pendingLabel="Not paid yet" /> : <span className="text-text-subtle">—</span>}
+                        <Leg p={p} today={today} leg="candidate" />
                       </TableCell>
                     </>
                   ) : (
@@ -115,7 +131,7 @@ export function PayrollList({ payrolls, mode, canWrite, today }: { payrolls: Pay
                   </TableCell>
                   <TableCell className={cn(CELL, "lg:text-right")}>
                     <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                      {active && canWrite ? <PayrollFormDialog mode="edit" payroll={p} /> : null}
+                      {canWrite ? <PayrollFormDialog mode="edit" payroll={p} /> : null}
                       <PayrollMonthsDrawer payroll={p} canWrite={canWrite && active} today={today} />
                     </div>
                   </TableCell>

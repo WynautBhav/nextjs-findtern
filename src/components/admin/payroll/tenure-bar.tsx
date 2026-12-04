@@ -13,7 +13,7 @@ const CSS = `@media (prefers-reduced-motion: no-preference){
 
 export function TenureBar({ tenure, ended = false, className }: { tenure: Tenure; ended?: boolean; className?: string }) {
   const { year, monthIndex, completedInYear } = tenure;
-  const label = ended ? `Year ${year}, ${completedInYear} of 12 months completed` : `Year ${year}, month ${monthIndex} of 12`;
+  const label = ended ? `Year ${year}, ${completedInYear} of 12 completed` : `Year ${year}, month ${monthIndex} of 12`;
   return (
     <div role="img" aria-label={label} className={cn("inline-flex flex-col gap-1.5", className)}>
       {/* React hoists and de-duplicates this one rule set, however many bars are on the page. */}

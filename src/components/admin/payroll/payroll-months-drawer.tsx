@@ -374,7 +374,9 @@ function InvoiceBlock({ payroll, m, canWrite }: { payroll: PayrollDto; m: Payrol
   const previewBox = useRef<HTMLDivElement>(null);
   const confirmBtn = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const invoice = m.invoice;
+  // A voided invoice no longer counts: a new one can be issued for the month.
+  const voided = m.invoice?.status === "void" ? m.invoice : null;
+  const invoice = voided ? null : m.invoice;
 
   useEffect(() => {
     if (preview) previewBox.current?.focus();
@@ -428,12 +430,18 @@ function InvoiceBlock({ payroll, m, canWrite }: { payroll: PayrollDto; m: Payrol
     router.refresh();
   }
 
-  const settled = invoice?.status === "paid" || invoice?.status === "void";
+  const settled = invoice?.status === "paid";
   const money = (minor: number) => formatMoney(minor, payroll.currency, { zeroLabel: false, decimals: 2 });
 
   return (
     <section className="mt-1 border-t border-border pt-3" aria-label={`Invoice for ${monthLabel(m.month)}`}>
       <p className="mb-2 text-xs font-semibold text-foreground">Invoice</p>
+
+      {voided ? (
+        <p className="m-0 mb-2 text-xs text-muted-foreground tabular-nums">
+          Invoice {voided.number ?? "without a number"} was voided.
+        </p>
+      ) : null}
 
       {invoice ? (
         <div className="flex flex-col gap-2.5">

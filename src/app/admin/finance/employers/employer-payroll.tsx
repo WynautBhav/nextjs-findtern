@@ -39,7 +39,7 @@ export async function EmployerPayroll({ pv }: { pv?: string }) {
   ] as const;
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
-      <FinanceHeader section="employers" subtitle="Payroll we run for hires abroad, month by month." />
+      <FinanceHeader section="employers" subtitle="Payroll we run for placed candidates, month by month." />
       <ViewTabs label="Employer billing" active="payroll" items={employerTabItems()} />
       {overview ? (
         <>
