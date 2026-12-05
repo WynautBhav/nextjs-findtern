@@ -118,7 +118,7 @@ function PayrollTable({ payrolls, mode, canWrite, today }: { payrolls: PayrollDt
     const cols: SmartColumn<PayrollDto>[] = [
       // Employer, candidate and email each in their own column (owner, 5 Dec 2026), each sortable and in the CSV.
       { key: "employer", header: "Employer", fixed: true, sortValue: sortValue.employer, csv: (p) => p.employerName, cell: (p) => <Link href={`/admin/companies/${encodeURIComponent(p.employerId)}?tab=payments`} className={cn("block max-w-[10rem] truncate font-medium underline-offset-2 hover:underline", FOCUS)} title={p.employerName}>{p.employerName}</Link> },
-      { key: "candidate", header: "Candidate", sortValue: sortValue.candidate, csv: (p) => p.candidateName, cell: (p) => <span className="block max-w-[10rem] truncate" title={p.candidateName}>{p.candidateName}</span> },
+      { key: "candidate", header: "Candidate", sortValue: sortValue.candidate, csv: (p) => p.candidateName, cell: (p) => <Link href={`/admin/interns/${encodeURIComponent(p.candidateId)}`} className={cn("block max-w-[10rem] truncate underline-offset-2 hover:underline", FOCUS)} title={p.candidateName}>{p.candidateName}</Link> },
       {
         key: "email",
         header: "Email",
