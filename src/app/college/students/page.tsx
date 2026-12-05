@@ -41,7 +41,7 @@ export default async function StudentsPage({ searchParams }: { searchParams?: Pr
     `${ctx.college.name} has partnered with Findtern for placements. Create your free account, take the AI interview, and you'll be visible to employers in our virtual campus drives.`,
     ``,
     `1. Sign up at ${origin}/signup.`,
-    ctx.college.code ? `2. Choose "College account" and enter our college code: ${ctx.college.code}` : `2. Choose "College account" and enter the college code from the placement office.`,
+    ctx.college.code ? `2. In the Academics step of your profile (or Settings › College), choose "College account" and enter our college code: ${ctx.college.code}` : `2. In the Academics step of your profile (or Settings › College), choose "College account" and enter the college code from the placement office.`,
     `3. Take the AI interview from your dashboard.`,
     ``,
     `Training & Placement Cell`,
