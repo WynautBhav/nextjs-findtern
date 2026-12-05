@@ -14,7 +14,7 @@ import { invoiceDocHref } from "./employer-invoices.ts";
  * offer has no invoice yet (it stays on Employers › Invoices as Pending).
  */
 
-export const BILLING_CATEGORIES = ["activation", "hiring_fee", "hiring_fee_stipend", "ft_conversion", "payroll", "pro", "college", "stipend"] as const;
+export const BILLING_CATEGORIES = ["activation", "hiring_fee", "hiring_fee_stipend", "ft_conversion", "payroll", "pro", "college"] as const;
 export type BillingCategory = (typeof BILLING_CATEGORIES)[number];
 export const BILLING_CATEGORY_LABEL: Record<BillingCategory, string> = {
   activation: "Candidate activation fee",
@@ -24,9 +24,6 @@ export const BILLING_CATEGORY_LABEL: Record<BillingCategory, string> = {
   payroll: "Payroll",
   pro: "Findtern Pro",
   college: "College invoice",
-  // Not in the notebook's seven: a monthly stipend-only employer invoice (Employers › Invoices calls it Stipend). Shown
-  // only when one exists, so no invoice is left without a category.
-  stipend: "Stipend",
 };
 
 export type BillingInvoiceRow = {
@@ -42,9 +39,9 @@ export type BillingInvoiceRow = {
   toEmail: string;
   totalMinor: number;
   currency: "INR" | "USD";
-  /** CGST + SGST together, or null when the invoice has none. */
-  cgstSgstMinor: number | null;
-  igstMinor: number | null;
+  /** CGST + SGST together, and IGST: the tax charged on the invoice (0 when it charged none of that kind). */
+  cgstSgstMinor: number;
+  igstMinor: number;
   /** Export of services in dollars: no GST at all. */
   export: boolean;
   /** paid, pending, refunded, partially_refunded … (the document's own status). */
@@ -59,7 +56,9 @@ const email = (v: string | null | undefined) => (v && v.includes("@") ? v.trim()
 const EMPLOYER_CATEGORY: Record<InvoiceCategory, BillingCategory> = {
   hiring_fee: "hiring_fee",
   hiring_fee_stipend: "hiring_fee_stipend",
-  stipend: "stipend",
+  // The owner's list has seven categories and no plain Stipend (owner, 5 Dec 2026): a monthly stipend invoice is the
+  // stipend side of the internship billing, so it lists under Hiring fee + stipend.
+  stipend: "hiring_fee_stipend",
   ft_conversion: "ft_conversion",
   pro: "pro",
   payroll: "payroll",
@@ -79,8 +78,8 @@ export function employerBillingRow(r: EmployerInvoiceRow): BillingInvoiceRow | n
     toEmail: email(r.email),
     totalMinor: r.totalMinor,
     currency: r.currency,
-    cgstSgstMinor: r.gstType === "CGST+SGST" ? r.gstMinor : null,
-    igstMinor: r.gstType === "IGST" ? r.gstMinor : null,
+    cgstSgstMinor: r.gstType === "CGST+SGST" ? (r.gstMinor ?? 0) : 0,
+    igstMinor: r.gstType === "IGST" ? (r.gstMinor ?? 0) : 0,
     export: r.currency === "USD",
     status: r.state,
     href,
@@ -100,8 +99,8 @@ function fromDoc(d: DocumentRow, category: BillingCategory, toEmail: string): Bi
     toEmail: email(toEmail),
     totalMinor: d.amountMinor,
     currency: d.currency,
-    cgstSgstMinor: g && g.cgstMinor + g.sgstMinor > 0 ? g.cgstMinor + g.sgstMinor : null,
-    igstMinor: g && g.igstMinor > 0 ? g.igstMinor : null,
+    cgstSgstMinor: g ? g.cgstMinor + g.sgstMinor : 0,
+    igstMinor: g ? g.igstMinor : 0,
     export: d.currency === "USD",
     status: d.status,
     href: d.href,

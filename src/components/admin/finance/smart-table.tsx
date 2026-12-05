@@ -65,6 +65,8 @@ export type SmartTableProps<T> = {
   initialQuery?: string;
   /** Adds an Export button (CSV named after this) for exactly the rows matched and the columns shown. */
   exportName?: string;
+  /** false hides the row count and Export (a page whose spec leaves them out, e.g. Invoices & billing). Default true. */
+  tools?: boolean;
 };
 
 const COLS_EVENT = "ib-cols-change";
@@ -107,7 +109,7 @@ function parseHidden(raw: string | null): string[] | null {
   }
 }
 
-export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, initialSort = [], searchText, searchPlaceholder = "Search", empty = "Nothing here yet.", pageSize = 25, toolbar, rowClassName, footer, className, initialQuery = "", exportName }: SmartTableProps<T>) {
+export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, initialSort = [], searchText, searchPlaceholder = "Search", empty = "Nothing here yet.", pageSize = 25, toolbar, rowClassName, footer, className, initialQuery = "", exportName, tools = true }: SmartTableProps<T>) {
   const [sorts, setSorts] = useState<SortKey[]>(initialSort);
   // Hidden columns: what this browser saved for the list, else the columns' defaults. Read through
   // useSyncExternalStore so the server render (no storage) and the first client render agree.
@@ -164,12 +166,14 @@ export function SmartTable<T>({ columns, rows, rowKey, caption, storageKey, init
           </label>
         ) : null}
         {toolbar}
+        {tools ? (<>
         <span className="ml-auto text-xs text-text-subtle nums" aria-live="polite">
           {shown.length.toLocaleString("en-IN")} {shown.length === 1 ? "row" : "rows"}
           {sorts.length > 1 ? ` · sorted by ${sorts.length} columns` : ""}
         </span>
         {/* Every list exports (owner, 3 Dec 2026): a column without its own CSV value exports the value it sorts by. */}
         <DialogExport name={exportName ?? caption} rows={shown} columns={visible.flatMap((c) => { const v = c.csv ?? c.sortValue; return v && typeof c.header === "string" && c.header ? [{ header: c.header, value: v }] : []; })} />
+        </>) : null}
         {choosable.length ? (
           <DropdownMenu>
             <DropdownMenuTrigger className={cn(buttonClass({ variant: "outline", size: "sm" }), "gap-1.5")}>

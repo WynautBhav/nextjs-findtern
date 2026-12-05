@@ -6,6 +6,7 @@ import { Download, Eye, Loader2, Send } from "lucide-react";
 import { DateInput } from "@/components/admin/date-input";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { useToast } from "@/components/app/toast";
 import { buttonClass } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NEW_TAB_ATTRS, NEW_TAB_HINT } from "@/components/ui/new-tab";
@@ -22,7 +23,6 @@ import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const NONE = <span className="text-text-subtle">—</span>;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const DATE = "h-9 rounded-md border border-ink-300 bg-transparent px-2 text-sm nums outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 touch:h-11";
 const ICON_BTN = cn("inline-flex size-8 items-center justify-center rounded-md text-foreground transition-colors hover:bg-[color:var(--admin-panel-2)] disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none touch:size-11", FOCUS);
@@ -46,6 +46,7 @@ function Pills<K extends string>({ label, value, options, counts, onPick }: { la
 }
 
 function SendDialog({ row, onClose }: { row: BillingInvoiceRow; onClose: () => void }) {
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   async function send() {
@@ -54,7 +55,13 @@ function SendDialog({ row, onClose }: { row: BillingInvoiceRow; onClose: () => v
     try {
       const res = await csrfFetch("/api/admin/finance/invoices/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(row.doc) });
       const body = (await res.json().catch(() => ({}))) as { error?: string; to?: string; logged?: boolean };
-      setResult(res.ok ? { ok: true, text: body.logged ? `Logged, not emailed: mail is in log mode on this site (would go to ${body.to}).` : `Sent to ${body.to}.` } : { ok: false, text: body.error ?? "Could not send. Try again." });
+      if (res.ok) {
+        toast.show(body.logged ? { title: `Invoice ${row.number} logged, not emailed`, body: `Mail is in log mode on this site (would go to ${body.to}).`, tone: "neutral" } : { title: `Invoice ${row.number} sent`, body: `To ${row.to} at ${body.to}.`, tone: "success" });
+        setBusy(false);
+        onClose();
+        return;
+      }
+      setResult({ ok: false, text: body.error ?? "Could not send. Try again." });
     } catch {
       setResult({ ok: false, text: "Could not send. Check the connection and try again." });
     }
@@ -110,43 +117,46 @@ export function BillingInvoicesTable({ rows, canSend }: { rows: BillingInvoiceRo
   const shown = useMemo(() => filterBilling(rows, f), [rows, f]);
   const counts = useMemo(() => billingCounts(rows, f), [rows, f]);
   const pick = <K extends keyof BillingFilter>(k: K, v: BillingFilter[K]) => setF((p) => ({ ...p, [k]: v }));
-  // Stipend is not one of the notebook's seven: its pill appears only when such invoices exist.
-  const categories = BILLING_CATEGORIES.filter((c) => c !== "stipend" || rows.some((r) => r.category === "stipend"));
 
   const columns: SmartColumn<BillingInvoiceRow>[] = [
     { key: "number", header: "Invoice no.", fixed: true, sortValue: (r) => r.number, csv: (r) => r.number, cell: (r) => <span className="nums whitespace-nowrap font-medium">{r.number}</span> },
-    { key: "date", header: "Date", sortValue: (r) => r.date, csv: (r) => (r.date ? r.date.slice(0, 10) : ""), cell: (r) => <span className="nums whitespace-nowrap">{r.date ? formatDate(r.date) : "—"}</span> },
+    { key: "date", header: "Date", fixed: true, sortValue: (r) => r.date, csv: (r) => (r.date ? r.date.slice(0, 10) : ""), cell: (r) => <span className="nums whitespace-nowrap">{r.date ? formatDate(r.date) : "—"}</span> },
     {
-      key: "to", header: "Invoice to", sortValue: (r) => r.to, csv: (r) => `${r.to} (${PARTY_LABEL[r.party]})`,
+      key: "to", header: "Invoice to", fixed: true, sortValue: (r) => r.to, csv: (r) => `${r.to} (${PARTY_LABEL[r.party]})`,
       cell: (r) => (
-        <div className="min-w-[6.5rem] max-w-[8.5rem]" title={r.toEmail ? `${r.to} · ${r.toEmail}` : `${r.to} · no email on file`}>
+        <div className="min-w-[6rem] max-w-[7.5rem]" title={r.toEmail ? `${r.to} · ${r.toEmail}` : `${r.to} · no email on file`}>
           <span className="line-clamp-2 font-medium leading-snug">{r.to}</span>
           <span className="block text-xs text-text-subtle">{PARTY_LABEL[r.party]}{r.toEmail ? "" : " · no email"}</span>
         </div>
       ),
     },
-    { key: "total", header: "Total", numeric: true, sortValue: (r) => r.totalMinor, csv: (r) => r.totalMinor / 100, cell: (r) => <span className="nums whitespace-nowrap font-medium">{money(r.totalMinor, r.currency)}</span> },
-    { key: "currency", header: "Currency", csv: (r) => r.currency, cell: (r) => <span className="font-mono text-sm">{r.currency}</span> },
-    { key: "cgst", header: "CGST+SGST", numeric: true, sortValue: (r) => r.cgstSgstMinor ?? -1, csv: (r) => (r.cgstSgstMinor == null ? "" : r.cgstSgstMinor / 100), cell: (r) => (r.cgstSgstMinor == null ? NONE : <span className="nums whitespace-nowrap">{money(r.cgstSgstMinor, r.currency)}</span>) },
-    { key: "igst", header: "IGST", numeric: true, sortValue: (r) => r.igstMinor ?? -1, csv: (r) => (r.igstMinor == null ? (r.export ? "Export, no GST" : "") : r.igstMinor / 100), cell: (r) => (r.igstMinor != null ? <span className="nums whitespace-nowrap">{money(r.igstMinor, r.currency)}</span> : r.export ? <span className="text-xs text-text-subtle" title="Export of services: no GST">Export</span> : NONE) },
-    { key: "status", header: "Status", sortValue: (r) => r.status, csv: (r) => STATUS_TEXT[r.status] ?? r.status, cell: (r) => <StatusBadge value={r.status} label={STATUS_TEXT[r.status]} dot={false} /> },
-    { key: "category", header: "Category", sortValue: (r) => BILLING_CATEGORY_LABEL[r.category], csv: (r) => BILLING_CATEGORY_LABEL[r.category], cell: (r) => <span className="block min-w-[5.5rem] max-w-[6.5rem] text-sm leading-snug">{BILLING_CATEGORY_LABEL[r.category]}</span> },
+    { key: "total", header: "Total", fixed: true, numeric: true, sortValue: (r) => r.totalMinor, csv: (r) => r.totalMinor / 100, cell: (r) => <span className="nums whitespace-nowrap font-medium">{money(r.totalMinor, r.currency)}</span> },
+    { key: "currency", header: "Currency", fixed: true, csv: (r) => r.currency, cell: (r) => <span className="font-mono text-sm">{r.currency}</span> },
+    // The tax charged, as an amount on every row (0.00 when the invoice charged none of that kind).
+    { key: "cgst", header: "CGST+SGST", fixed: true, numeric: true, sortValue: (r) => r.cgstSgstMinor, csv: (r) => r.cgstSgstMinor / 100, cell: (r) => <span className={cn("nums whitespace-nowrap", !r.cgstSgstMinor && "text-text-subtle")}>{money(r.cgstSgstMinor, r.currency)}</span> },
+    { key: "igst", header: "IGST", fixed: true, numeric: true, sortValue: (r) => r.igstMinor, csv: (r) => r.igstMinor / 100, cell: (r) => <span className={cn("nums whitespace-nowrap", !r.igstMinor && "text-text-subtle")} title={r.export ? "Export of services: no GST" : undefined}>{money(r.igstMinor, r.currency)}</span> },
+    { key: "status", header: "Status", fixed: true, sortValue: (r) => r.status, csv: (r) => STATUS_TEXT[r.status] ?? r.status, cell: (r) => <StatusBadge value={r.status} label={STATUS_TEXT[r.status]} dot={false} /> },
+    { key: "category", header: "Category", fixed: true, sortValue: (r) => BILLING_CATEGORY_LABEL[r.category], csv: (r) => BILLING_CATEGORY_LABEL[r.category], cell: (r) => <span className="block min-w-[5.5rem] max-w-[6.25rem] text-sm leading-snug">{BILLING_CATEGORY_LABEL[r.category]}</span> },
     {
       key: "actions", header: "Actions", fixed: true,
       className: "sticky right-0 z-[1] bg-[color:var(--admin-panel)] shadow-[inset_1px_0_0_var(--admin-rule)]",
       cell: (r) => (
-        <div className="flex items-center gap-0.5 whitespace-nowrap">
-          <ViewDocButton view={{ label: "View invoice", href: r.href, title: `Invoice ${r.number} · ${r.to}` }} className={ICON_BTN}>
-            <Eye aria-hidden className="size-4" />
-            <span className="sr-only">View invoice {r.number}</span>
-          </ViewDocButton>
-          <a href={r.href} {...NEW_TAB_ATTRS} title="Download invoice" aria-label={`Download invoice ${r.number}${NEW_TAB_HINT}`} className={ICON_BTN}>
-            <Download aria-hidden className="size-4" />
-          </a>
+        <div className="flex flex-col items-start gap-1 whitespace-nowrap">
+          <div role="group" aria-label={`Invoice ${r.number}`} className="flex items-center gap-0.5">
+            <span className="mr-1 text-xs font-medium text-text-subtle">Invoice</span>
+            <ViewDocButton view={{ label: "View invoice", href: r.href, title: `Invoice ${r.number} · ${r.to}` }} className={ICON_BTN}>
+              <Eye aria-hidden className="size-4" />
+              <span className="sr-only">View invoice {r.number}</span>
+            </ViewDocButton>
+            <a href={r.href} {...NEW_TAB_ATTRS} title="Download invoice" aria-label={`Download invoice ${r.number}${NEW_TAB_HINT}`} className={ICON_BTN}>
+              <Download aria-hidden className="size-4" />
+            </a>
+          </div>
           {canSend ? (
-            <button type="button" onClick={() => setSending(r)} disabled={!r.toEmail} title={r.toEmail ? `Send invoice to ${r.toEmail}` : "No email address on file"} className={ICON_BTN}>
-              <Send aria-hidden className="size-4" />
-              <span className="sr-only">Send invoice {r.number}{r.toEmail ? ` to ${r.toEmail}` : " (no email address on file)"}</span>
+            <button type="button" onClick={() => setSending(r)} disabled={!r.toEmail} title={r.toEmail ? `Send to ${r.toEmail}` : "No email address on file"} className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-md border border-[color:var(--admin-rule)] px-2.5 text-xs font-medium text-foreground transition-colors hover:border-foreground disabled:cursor-not-allowed disabled:opacity-40 motion-reduce:transition-none touch:min-h-11", FOCUS)}>
+              <Send aria-hidden className="size-3.5" />
+              Send invoice
+              {!r.toEmail ? <span className="sr-only"> (no email address on file)</span> : null}
             </button>
           ) : null}
         </div>
@@ -154,14 +164,18 @@ export function BillingInvoicesTable({ rows, canSend }: { rows: BillingInvoiceRo
     },
   ];
 
+  // Ten columns at 1440 next to the sidebar: a slightly tighter cell padding keeps all of them on screen.
+  const tight = columns.map((c) => ({ ...c, className: cn("px-2", c.className) }));
+
   return (
     <>
       <SmartTable
         caption="Invoices"
-        columns={columns}
+        columns={tight}
         rows={shown}
         rowKey={(r) => r.key}
         storageKey="finance-invoices-billing-v1"
+        tools={false}
         pageSize={20}
         initialSort={[{ key: "date", dir: "desc" }]}
         exportName="Invoices"
@@ -170,7 +184,7 @@ export function BillingInvoicesTable({ rows, canSend }: { rows: BillingInvoiceRo
         empty="No invoices match."
         toolbar={
           <div className="flex w-full flex-col gap-2">
-            <Pills label="Category" value={f.category} options={[["", "All"], ...categories.map((c) => [c, BILLING_CATEGORY_LABEL[c]] as const)]} counts={counts.category} onPick={(v) => pick("category", v)} />
+            <Pills label="Category" value={f.category} options={[["", "All"], ...BILLING_CATEGORIES.map((c) => [c, BILLING_CATEGORY_LABEL[c]] as const)]} counts={counts.category} onPick={(v) => pick("category", v)} />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <Pills label="Status" value={f.status} options={[["", "All"], ["paid", "Paid"], ["pending", "Pending"], ["refunded", "Refunded"]] as const} counts={counts.status} onPick={(v) => pick("status", v)} />
               <Pills label="Currency" value={f.currency} options={[["", "Any"], ["INR", "INR"], ["USD", "USD"]] as const} counts={counts.currency} onPick={(v) => pick("currency", v)} />

@@ -18,12 +18,14 @@ const adminRow = (o: Partial<AdminInvoiceRow> = {}): AdminInvoiceRow => ({
 test("employer invoices keep their Employers › Invoices category; an unpaid offer (no invoice yet) is left out", () => {
   const paid = employerBillingRow(emp("a", { category: "ft_conversion" }))!;
   assert.equal(paid.category, "ft_conversion");
-  assert.deepEqual([paid.cgstSgstMinor, paid.igstMinor, paid.toEmail, paid.doc.kind, paid.doc.id], [18_000, null, "billing@acme.example", "invoice", "row-a"]);
+  assert.deepEqual([paid.cgstSgstMinor, paid.igstMinor, paid.toEmail, paid.doc.kind, paid.doc.id], [18_000, 0, "billing@acme.example", "invoice", "row-a"]);
+  // Seven categories only: a monthly stipend invoice lists under Hiring fee + stipend.
+  assert.equal(employerBillingRow(emp("s", { category: "stipend" }))!.category, "hiring_fee_stipend");
   assert.equal(employerBillingRow(emp("p", { state: "pending", number: null, orderRowId: null })), null);
   const igst = employerBillingRow(emp("i", { gstType: "IGST", gstMinor: 18_000 }))!;
-  assert.deepEqual([igst.cgstSgstMinor, igst.igstMinor], [null, 18_000]);
+  assert.deepEqual([igst.cgstSgstMinor, igst.igstMinor], [0, 18_000]);
   const payroll = employerBillingRow(emp("pr", { category: "payroll", currency: "USD", gstType: "Export, no GST", gstMinor: null, docKind: "manual", state: "pending" }))!;
-  assert.deepEqual([payroll.category, payroll.export, payroll.cgstSgstMinor, payroll.igstMinor, payroll.doc.kind, payroll.status], ["payroll", true, null, null, "manual", "pending"]);
+  assert.deepEqual([payroll.category, payroll.export, payroll.cgstSgstMinor, payroll.igstMinor, payroll.doc.kind, payroll.status], ["payroll", true, 0, 0, "manual", "pending"]);
   assert.equal(employerBillingRow(emp("x", { email: "" }))!.toEmail, "");
 });
 
@@ -32,7 +34,7 @@ test("candidate activation and college seat invoices: category, GST split, sent 
   assert.equal(intern.category, "activation");
   assert.equal(intern.party, "candidate");
   assert.equal(intern.toEmail, "asha@x.example");
-  assert.equal((intern.cgstSgstMinor ?? 0) + (intern.igstMinor ?? 0) > 0, true);
+  assert.equal(intern.cgstSgstMinor + intern.igstMinor > 0, true);
   const college = collegeBillingRow(adminRow({ id: "ord", invoiceBatchId: "b1", invoiceNumber: "061126-1", partyName: "JKLU", partyEmail: "tpo@jklu.example", buyer: { name: "JKLU", state: "Maharashtra", gstin: "27AAAAA0000A1Z5" } }))!;
   assert.deepEqual([college.category, college.party, college.toEmail, college.doc.id], ["college", "college", "tpo@jklu.example", "b1"]);
   assert.equal(collegeBillingRow(adminRow({ invoiceBatchId: null as never })), null);
