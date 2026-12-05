@@ -24,7 +24,7 @@ import type { PaymentRow } from "./employers.ts";
 
 /* ── category ────────────────────────────────────────────────────────── */
 
-export const INVOICE_CATEGORIES = ["hiring_fee", "hiring_fee_stipend", "stipend", "ft_conversion", "pro"] as const;
+export const INVOICE_CATEGORIES = ["hiring_fee", "hiring_fee_stipend", "stipend", "ft_conversion", "pro", "payroll"] as const;
 export type InvoiceCategory = (typeof INVOICE_CATEGORIES)[number];
 export const CATEGORY_LABEL: Record<InvoiceCategory, string> = {
   hiring_fee: "Hiring fee",
@@ -32,6 +32,8 @@ export const CATEGORY_LABEL: Record<InvoiceCategory, string> = {
   stipend: "Stipend",
   ft_conversion: "Full-time conversion fee",
   pro: "Findtern Pro",
+  // Monthly payroll invoices (owner, 5 Dec 2026): Employers › Payroll engagements and the older full-time-hires-abroad ones.
+  payroll: "Payroll",
 };
 
 /** A hire an order covers: its proposal's offer (the offer says whether it is full-time, and whether it converts an internship). */
@@ -148,6 +150,8 @@ export type EmployerInvoiceRow = {
   channel: InvoiceChannel | null;
   /** Which month(s) of the internship this payment was for (`invoiceCycle`); null when it has none. */
   cycle: string | null;
+  /** Which document route opens it: an order's tax invoice (default) or a hand-made (manual) invoice such as payroll. */
+  docKind?: "invoice" | "manual";
 };
 
 const cur = (c: string | null | undefined): "INR" | "USD" => (String(c ?? "INR").toUpperCase() === "USD" ? "USD" : "INR");
@@ -210,6 +214,41 @@ export function pendingInvoiceRow(p: PaymentRow, ppo: boolean, contact: InvoiceC
     at: p.at,
     channel: p.channel,
     cycle,
+  };
+}
+
+/** A payroll manual invoice (employer_payments, raw.kind manual_invoice, invoiceType payroll / payroll_engagement), void ones left out by the loader. No GST on payroll (owner, 4 Dec 2026); USD is an export. */
+export function payrollInvoiceRow(
+  p: { id: string; employerId: string; company: string; status: string; amountMinor: number; currency: string; invoiceNumber: string | null; paidAt: Date | string | null; raw: unknown },
+  contact: InvoiceContact,
+): EmployerInvoiceRow {
+  const r = (p.raw && typeof p.raw === "object" ? p.raw : {}) as Record<string, unknown>;
+  const period = (r.period && typeof r.period === "object" ? r.period : {}) as Record<string, unknown>;
+  const start = typeof r.month === "string" ? r.month : typeof period.start === "string" ? period.start : "";
+  const month = /^\d{4}-\d{2}/.test(start) ? new Date(`${start.slice(0, 7)}-01T00:00:00Z`).toLocaleString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }) : null;
+  const paid = p.status === "paid";
+  const issuedAt = typeof r.issuedAt === "string" ? r.issuedAt : null;
+  const at = paid && p.paidAt ? new Date(p.paidAt).toISOString() : issuedAt;
+  return {
+    key: p.id,
+    state: paid ? "paid" : "pending",
+    employerId: p.employerId,
+    company: p.company,
+    ...contact,
+    promoCode: null,
+    discountMinor: 0,
+    category: "payroll",
+    grossMinor: p.amountMinor,
+    totalMinor: p.amountMinor,
+    currency: cur(p.currency),
+    gstType: cur(p.currency) === "USD" ? "Export, no GST" : null,
+    gstMinor: null,
+    number: p.invoiceNumber,
+    orderRowId: p.id,
+    at,
+    channel: null,
+    cycle: month,
+    docKind: "manual",
   };
 }
 
@@ -278,6 +317,7 @@ export const INVOICE_COLUMNS = [
   { key: "stipend", header: "Stipend" },
   { key: "ft_conversion", header: "Full-time conversion fee" },
   { key: "pro", header: "Findtern Pro" },
+  { key: "payroll", header: "Payroll" },
   { key: "discount", header: "Promo discount" },
   { key: "total", header: "Total" },
   { key: "currency", header: "Currency" },
@@ -295,7 +335,7 @@ export const CHANNEL_LABEL: Record<InvoiceChannel, string> = { drive: "Drive", n
 export const STATUS_LABEL = { paid: "Paid", pending: "Pending" } as const;
 
 /** The invoice view / PDF a row opens (the same route as the Invoices & billing list); null while unpaid or with no number. */
-export const invoiceDocHref = (r: Pick<EmployerInvoiceRow, "orderRowId" | "number">): string | null => (r.orderRowId && r.number ? documentHref("invoice", r.orderRowId, "employer") : null);
+export const invoiceDocHref = (r: Pick<EmployerInvoiceRow, "orderRowId" | "number" | "docKind">): string | null => (r.orderRowId && r.number ? documentHref(r.docKind ?? "invoice", r.orderRowId, "employer") : null);
 
 const major = (minor: number) => (minor / 100).toFixed(2);
 /** The category's one amount cell; every other category column is empty (a dash on screen). */
@@ -315,6 +355,7 @@ export const INVOICE_VALUE: Record<InvoiceColumnKey, (r: EmployerInvoiceRow) => 
   stipend: inCategory("stipend"),
   ft_conversion: inCategory("ft_conversion"),
   pro: inCategory("pro"),
+  payroll: inCategory("payroll"),
   discount: (r) => (r.discountMinor ? major(r.discountMinor) : ""),
   total: (r) => major(r.totalMinor),
   currency: (r) => r.currency,

@@ -23,6 +23,7 @@ import {
   invoiceTotals,
   NO_FILTERS,
   paidInvoiceRow,
+  payrollInvoiceRow,
   pendingInvoiceRow,
   type EmployerInvoiceRow,
   type HireOffer,
@@ -31,9 +32,9 @@ import {
 
 const HEADERS = [
   "Company name", "FPOC name", "Phone", "Email", "Promo", "Category", "Cycle", "Hiring fees", "Hiring fees + stipend", "Stipend", "Full-time conversion fee",
-  "Findtern Pro", "Promo discount", "Total", "Currency", "GST type", "GST amount", "Invoice number", "View + Download", "Invoice date", "Channel", "Status",
+  "Findtern Pro", "Payroll", "Promo discount", "Total", "Currency", "GST type", "GST amount", "Invoice number", "View + Download", "Invoice date", "Channel", "Status",
 ];
-const CAT_COLS = ["hiring_fee", "hiring_fee_stipend", "stipend", "ft_conversion", "pro"] as const;
+const CAT_COLS = ["hiring_fee", "hiring_fee_stipend", "stipend", "ft_conversion", "pro", "payroll"] as const;
 
 /* ── fixtures ────────────────────────────────────────────────────────── */
 
@@ -103,7 +104,14 @@ const pendingRows = [
   pendingInvoiceRow(pendRaw("p3", "fulltime", "drive1"), true, contact(7)),
   pendingInvoiceRow(pendRaw("p4", "fulltime", null), false, contact(7)),
 ];
-const rows = [...paidRows, ...pendingRows];
+const payrollContact = { fpoc: "Ravi", email: "ravi@acme.test", phone: "+91 98" };
+const payrollRows = [
+  payrollInvoiceRow({ id: "pr1", employerId: "e1", company: "Acme", status: "paid", amountMinor: 5_500_000, currency: "INR", invoiceNumber: "041226-20", paidAt: "2026-12-04T10:00:00Z", raw: { kind: "manual_invoice", invoiceType: "payroll_engagement", month: "2026-11-01", issuedAt: "2026-12-01T09:00:00Z" } }, payrollContact),
+  payrollInvoiceRow({ id: "pr2", employerId: "e2", company: "Globex", status: "pending", amountMinor: 420_000, currency: "USD", invoiceNumber: "051226-21", paidAt: null, raw: { kind: "manual_invoice", invoiceType: "payroll", period: { start: "2026-12-01" }, issuedAt: "2026-12-05T09:00:00Z" } }, payrollContact),
+];
+const rows = [...paidRows, ...pendingRows, ...payrollRows];
+const paidCount = rows.filter((r) => r.state === "paid").length;
+const pendingCount = rows.filter((r) => r.state === "pending").length;
 const inChannelOk = (r: EmployerInvoiceRow) => r.channel === "drive" || r.channel === "mixed";
 
 test("the fixture covers 20+ rows, every category, both currencies and a mixed channel", () => {
@@ -172,6 +180,16 @@ test("View + Download opens the existing employer invoice document for a paid, n
   assert.equal(invoiceDocHref({ orderRowId: "x", number: null }), null);
 });
 
+test("payroll invoices: their own category, no GST (export for USD), month as cycle, opened as a manual invoice", () => {
+  const [inr, usd] = payrollRows;
+  assert.deepEqual([inr.category, inr.state, inr.cycle, inr.gstType, inr.gstMinor, inr.at], ["payroll", "paid", "Nov 2026", null, null, "2026-12-04T10:00:00.000Z"]);
+  assert.deepEqual([usd.state, usd.cycle, usd.gstType, usd.currency, usd.at], ["pending", "Dec 2026", "Export, no GST", "USD", "2026-12-05T09:00:00Z"]);
+  assert.equal(invoiceDocHref(inr), "/api/admin/finance/document?kind=manual&id=pr1&party=employer");
+  assert.equal(INVOICE_VALUE.payroll(inr), "55000.00");
+  assert.deepEqual(filterInvoices(rows, { ...NO_FILTERS, category: "payroll" }), rows.filter((r) => r.category === "payroll"));
+  assert.ok(payrollRows.every((r) => filterInvoices(rows, { ...NO_FILTERS, category: "payroll" }).includes(r)));
+});
+
 test("filters: category, channel (a mixed order is under both), status and currency", () => {
   const drive = filterInvoices(rows, { ...NO_FILTERS, channel: "drive" });
   const normal = filterInvoices(rows, { ...NO_FILTERS, channel: "normal" });
@@ -182,8 +200,8 @@ test("filters: category, channel (a mixed order is under both), status and curre
   assert.ok(drive.every(inChannelOk));
   // Pro has no channel: under neither pill, but in All.
   assert.ok(rows.filter((r) => r.category === "pro").every((r) => !drive.includes(r) && !normal.includes(r)));
-  assert.equal(filterInvoices(rows, { ...NO_FILTERS, status: "pending" }).length, 4);
-  assert.equal(filterInvoices(rows, { ...NO_FILTERS, status: "paid" }).length, paidRows.length);
+  assert.equal(filterInvoices(rows, { ...NO_FILTERS, status: "pending" }).length, pendingCount);
+  assert.equal(filterInvoices(rows, { ...NO_FILTERS, status: "paid" }).length, paidCount);
   assert.equal(filterInvoices(rows, { ...NO_FILTERS, currency: "USD" }).length, rows.filter((r) => r.currency === "USD").length);
   assert.equal(filterInvoices(rows, { ...NO_FILTERS, category: "pro" }).length, rows.filter((r) => r.category === "pro").length);
   // Filters combine.
@@ -196,11 +214,11 @@ test("each pill's count is the length of the list it opens, the other filters ke
   const f = { ...NO_FILTERS, status: "paid" as const };
   const facets = invoiceFacets(rows, f);
   for (const c of INVOICE_CATEGORIES) assert.equal(facets.category[c], filterInvoices(rows, { ...f, category: c }).length);
-  assert.equal(facets.category.all, paidRows.length);
+  assert.equal(facets.category.all, paidCount);
   assert.equal(facets.channel.drive, filterInvoices(rows, { ...f, channel: "drive" }).length);
-  assert.equal(facets.status.pending, 4);
+  assert.equal(facets.status.pending, pendingCount);
   assert.equal(facets.status.all, rows.length);
-  assert.equal(facets.currency.INR + facets.currency.USD, paidRows.length);
+  assert.equal(facets.currency.INR + facets.currency.USD, paidCount);
   // Categories add up to the total (every row has one).
   assert.equal(INVOICE_CATEGORIES.reduce((s, c) => s + facets.category[c], 0), facets.category.all);
 });
@@ -211,8 +229,8 @@ test("totals keep rupees and dollars apart, paid apart from pending", () => {
   assert.deepEqual(t.paid, { inr: sum("paid", "INR"), usd: sum("paid", "USD") });
   assert.deepEqual(t.pending, { inr: sum("pending", "INR"), usd: sum("pending", "USD") });
   assert.ok(t.paid.inr > 0 && t.paid.usd > 0);
-  assert.equal(t.paidCount, paidRows.length);
-  assert.equal(t.pendingCount, 4);
+  assert.equal(t.paidCount, paidCount);
+  assert.equal(t.pendingCount, pendingCount);
   assert.deepEqual(invoiceTotals([]), { paid: { inr: 0, usd: 0 }, pending: { inr: 0, usd: 0 }, paidCount: 0, pendingCount: 0 });
 });
 

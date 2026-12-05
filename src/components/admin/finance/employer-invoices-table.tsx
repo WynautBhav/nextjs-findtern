@@ -71,6 +71,7 @@ const CELLS: Record<InvoiceColumnKey, Cell> = {
   stipend: amountIn("stipend"),
   ft_conversion: amountIn("ft_conversion"),
   pro: amountIn("pro"),
+  payroll: amountIn("payroll"),
   discount: { numeric: true, cell: (r) => (r.discountMinor ? money(r.discountMinor, r.currency) : NONE), sortValue: (r) => r.discountMinor || null },
   total: { numeric: true, cell: (r) => <span className="font-medium">{money(r.totalMinor, r.currency)}</span>, sortValue: (r) => r.totalMinor },
   currency: { cell: (r) => r.currency, sortValue: (r) => r.currency },
