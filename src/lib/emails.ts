@@ -12,6 +12,7 @@
 import { financeHref } from "./admin/finance/contract.ts";
 import { AI_INTERVIEW_INSTRUCTIONS } from "./ai-interview.ts";
 import { linkTo, requirePublicOrigin } from "./origin.ts";
+import { templated, templatedSet, type TemplateTag } from "./mail-templates/core.ts";
 
 /** Meaning of the status pill: waiting on someone, finished, overdue/at risk, or just information. */
 export type EmailTone = "wait" | "done" | "alert" | "neutral";
@@ -33,6 +34,8 @@ export type EmailContent = {
   cta?: { label: string; url: string };
   /** Why this person got the mail, when "you have a Findtern account" is not true. */
   reason?: string;
+  /** Which editable template built it, its placeholder texts and its text inputs (mail-templates/core.ts). */
+  template?: TemplateTag;
 };
 
 const BRAND = "#0e6049";
@@ -220,7 +223,7 @@ const INTERNAL_REASON = "This is an internal alert from the Findtern platform.";
 
 const hi = (name: string) => `Hi ${name || "there"},`;
 
-export const emails = {
+export const emails = templatedSet("", {
   /** Sent once per proposal when an update sits unread. Generic: the company stays hidden until a hire. */
   unreadOffer: (o: { name: string; url: string; settingsUrl: string }): EmailContent => ({
     subject: "Your Findtern proposal has an update",
@@ -769,7 +772,7 @@ export const emails = {
       cta: ctaTo("Pay now", "/employer/checkout"),
     };
   },
-};
+});
 
 /** A calendar invite attachment (.ics) for a scheduled meeting. */
 /**
@@ -814,7 +817,7 @@ export function icsInvite(o: {
 }
 
 /** Drive code email: personal one-time code for a college drive. Every value is escaped by renderEmail; no tracking. */
-export function driveCodeEmail(o: { name: string; collegeName: string; code: string; validUntil: Date }): EmailContent {
+export const driveCodeEmail = templated("driveCode", (o: { name: string; collegeName: string; code: string; validUntil: Date }): EmailContent => {
   const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
   const college = oneLine(o.collegeName) || "your college";
   const expiry = o.validUntil.toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
@@ -832,4 +835,4 @@ export function driveCodeEmail(o: { name: string; collegeName: string; code: str
     cta: ctaTo("Sign in to Findtern", "/login"),
     reason: "You’re receiving this because your college listed this email address for a Findtern drive.",
   };
-}
+});

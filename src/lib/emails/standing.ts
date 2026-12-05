@@ -4,6 +4,7 @@
  * score, a quote, the evidence note or the admin who acted. Templates never throw: a missing public origin only costs the button.
  */
 import type { EmailContent } from "../emails.ts";
+import { templatedSet } from "../mail-templates/core.ts";
 import { linkTo } from "../origin.ts";
 import { ACCOUNT_ON_HOLD_CONTACT, ACCOUNT_ON_HOLD_MESSAGE } from "../account-hold.ts";
 import { STRIKE_REASON_PUBLIC, type StrikeReason } from "../moderation/strikes.ts";
@@ -20,14 +21,17 @@ function cta(label: string, path: string): EmailContent["cta"] {
 
 const what = (reason: StrikeReason) => STRIKE_REASON_PUBLIC[reason] ?? STRIKE_REASON_PUBLIC.other;
 
-export const standingEmails = {
-  accountWarning: (o: Who): EmailContent => ({
+/** The reason goes in as its public sentence (`found`), so one edited wording serves every reason. */
+type Found = Omit<Who, "reason"> & { found: string };
+
+const templates = templatedSet("standing.", {
+  accountWarning: (o: Found): EmailContent => ({
     subject: "A notice about your Findtern account",
     preheader: "Please read and acknowledge this notice the next time you sign in.",
     heading: "A notice about your account",
     greeting: hi(o.name),
     lines: [
-      `Findtern reviewed activity on your account and found ${what(o.reason)}, which does not follow our terms of use.`,
+      `Findtern reviewed activity on your account and found ${o.found}, which does not follow our terms of use.`,
       "This is a warning. Nothing has been removed and your account stays active. The next time you sign in you will see this notice and need to acknowledge it before you continue.",
       "If it happens again, your account will be put on hold. Your data would be kept, and Findtern admin can restore access after you get in touch.",
       `If you think this is a mistake, write to ${ACCOUNT_ON_HOLD_CONTACT}.`,
@@ -37,13 +41,13 @@ export const standingEmails = {
     cta: cta("Open Findtern", home(o.role)),
   }),
 
-  accountFrozen: (o: Who): EmailContent => ({
+  accountFrozen: (o: Found): EmailContent => ({
     subject: "Your Findtern account is on hold",
     preheader: "Please contact Findtern admin to restore access.",
     heading: "Your account is on hold",
     greeting: hi(o.name),
     lines: [
-      `Findtern reviewed activity on your account and found ${what(o.reason)}, which does not follow our terms of use. ${ACCOUNT_ON_HOLD_MESSAGE}`,
+      `Findtern reviewed activity on your account and found ${o.found}, which does not follow our terms of use. ${ACCOUNT_ON_HOLD_MESSAGE}`,
       `You can still sign in to see the status, but nothing else is available until access is restored. Write to ${ACCOUNT_ON_HOLD_CONTACT} from the email on your account. This is also how you appeal.`,
       "What stays safe: your profile, documents and records are kept, and nothing has been deleted. Payments and timesheets for work already under way are not cancelled. Offers and proposals in progress are paused, and carry on if access is restored.",
     ],
@@ -81,7 +85,7 @@ export const standingEmails = {
     tone: "done",
     cta: cta("Sign in", home(o.role)),
   }),
-};
+});
 
 /** In-app copy beside each email. */
 export const standingNotices = {
@@ -89,3 +93,10 @@ export const standingNotices = {
   frozen: { title: "Your account is on hold", message: `${ACCOUNT_ON_HOLD_MESSAGE} Write to ${ACCOUNT_ON_HOLD_CONTACT}.` },
   unfrozen: { title: "Your access is restored", message: "Your account is active again. Paused offers and proposals continue unless they ran out." },
 } as const;
+
+export const standingEmails = {
+  accountWarning: (o: Who): EmailContent => templates.accountWarning({ name: o.name, role: o.role, found: what(o.reason) }),
+  accountFrozen: (o: Who): EmailContent => templates.accountFrozen({ name: o.name, role: o.role, found: what(o.reason) }),
+  adminFrozenHire: templates.adminFrozenHire,
+  accountUnfrozen: templates.accountUnfrozen,
+};

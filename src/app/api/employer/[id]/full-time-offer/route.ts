@@ -8,7 +8,7 @@ import { z } from "zod";
 import { withLock } from "@/lib/advisory-lock";
 import { SITE } from "@/lib/content/site";
 import { getDb, schema } from "@/lib/db";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { requireMutation } from "@/lib/guards-mutation";
 import { assertProposalActionable } from "@/lib/projects/takedown-guard-server";
 import { sendSmtpMail } from "@/lib/mailer";
@@ -28,6 +28,7 @@ import { isProjectOpen } from "@/lib/project-locations";
 import { requirePublicOrigin } from "@/lib/origin";
 import { TAKEDOWN_BLOCKS, takedownBlock } from "@/lib/projects/takedown";
 import { latestOnboardingJoin, latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
+import { renderMail } from "@/lib/mail-templates/send";
 
 const bodySchema = z.object({
   /** A hired intern's placement: the offer converts it to full time. */
@@ -276,7 +277,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     await sendSmtpMail({
       to: process.env.ADMIN_ALERT_EMAIL ?? SITE.adminEmail,
-      ...renderEmail(
+      ...(await renderMail(
         emails.fullTimeOfferAdminAlert({
           companyName,
           employerId: id,
@@ -294,7 +295,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
           annualCtc: b.annualCtc,
           offerLetterUrl,
         }),
-      ),
+      )),
     });
   } catch (err) {
     console.error("[full-time-offer] admin alert failed", err);

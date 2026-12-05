@@ -3,12 +3,12 @@ import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { SITE } from "@/lib/content/site";
 import { getDb, schema } from "@/lib/db";
-import { renderEmail } from "@/lib/emails";
 import { standingEmails } from "@/lib/emails/standing";
 import { hiredProposalSql } from "@/lib/employer-visibility";
 import { hireIsRunning } from "@/lib/candidate-hold";
 import { sendSmtpMail } from "@/lib/mailer";
 import { decideWork, flagRunningHire, workPanelState, type AlertDeps, type RunningHire, type WorkDeps, type WorkTx } from "./work-exempt";
+import { renderMail } from "@/lib/mail-templates/send";
 
 /** The database side of work-exempt.ts. */
 
@@ -87,7 +87,7 @@ export const alertDeps: AlertDeps = {
       subject: FROZEN_HIRE_TITLE,
       message: `${internName || "An intern"} is frozen and has a running internship with ${company}. Decide whether they may keep working: /admin/interns/${internId}`,
     });
-    await sendSmtpMail({ to: process.env.ADMIN_ALERT_EMAIL ?? SITE.adminEmail, ...renderEmail(mail) });
+    await sendSmtpMail({ to: process.env.ADMIN_ALERT_EMAIL ?? SITE.adminEmail, ...(await renderMail(mail)) });
   },
 };
 

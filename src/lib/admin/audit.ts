@@ -58,6 +58,8 @@ export const AUDIT_ACTIONS = {
   "college.billing_update": "Edited a college's billing details",
   "college.payout_paid": "Marked a college payout paid",
   "college.bonus_paid": "Logged a college bonus payment",
+  "mail_template.update": "Edited the words of an automated email",
+  "mail_template.reset": "Reset an automated email to its default words",
   "college.payout_reject": "Rejected a college payout request",
   "college.rollover": "Rolled a college's bonus balance over to its next order",
   "account.warn": "Warned a user or company about a confirmed breach",

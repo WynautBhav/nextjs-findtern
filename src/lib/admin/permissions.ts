@@ -94,12 +94,17 @@ const RULES: Rule[] = [
   ["/admin/promo-codes", PROMO_R, PROMO_W],
   ["/admin/reports", ["reports:read"]],
   ["/admin/cms", ["cms:read"]],
+  // Mails (owner brief, 5 Dec 2026): the words of every automated email. Website content people (cms) edit them.
+  ["/admin/mails", ["cms:read"], ["cms:write"]],
   ["/admin/settings", ["cms:read"]],
   // Legacy /admin/website?tab=… links; the page only redirects into /admin/cms.
   ["/admin/website", ["cms:read"]],
   ["/admin/no-access", []],
   // admin APIs
   ["/api/admin/reports", ["reports:read"]],
+  ["/api/admin/mails", ["cms:read"], ["cms:write"]],
+  // Previewing an edit saves nothing: reading Mails is enough.
+  ["/api/admin/mails/preview", ["cms:read"], ["cms:read"]],
   ["/api/admin/notifications", ["notifications:read"], ["notifications:write"]],
   // One nudge to one student or employer from Master data: the in-app notice and its email (same right as sending notifications).
   ["/api/admin/nudge", ["notifications:read"], ["notifications:write"]],

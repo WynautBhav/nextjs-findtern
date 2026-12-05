@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 import type { EmailContent } from "../emails.ts";
 import { linkTo } from "../origin.ts";
+import { templated } from "../mail-templates/core.ts";
 import { driveWindow } from "./access.ts";
 
 /**
@@ -104,7 +105,7 @@ export function canSendInvites(drive: { startsAt: Date; endsAt: Date; revokedAt:
 const oneLine = (s: string) => s.replace(/[\r\n]+/g, " ").trim();
 const when = (d: Date) => `${d.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST`;
 
-export function driveInviteEmail(o: { company: string; collegeName: string; driveTitle: string; kind: string; startsAt: Date; endsAt: Date; path: string }): EmailContent {
+export const driveInviteEmail = templated("driveInvite", (o: { company: string; collegeName: string; driveTitle: string; kind: string; startsAt: Date; endsAt: Date; path: string }): EmailContent => {
   const college = oneLine(o.collegeName) || "A college";
   const company = oneLine(o.company);
   return {
@@ -130,4 +131,4 @@ export function driveInviteEmail(o: { company: string; collegeName: string; driv
     })(),
     reason: `You're receiving this because ${college}'s placement office listed this address for a campus drive on Findtern.`,
   };
-}
+});

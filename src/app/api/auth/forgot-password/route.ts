@@ -4,10 +4,11 @@ import { z } from "zod";
 import { createHash, randomBytes } from "node:crypto";
 
 import { getDb, schema } from "@/lib/db";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { sendSmtpMail } from "@/lib/mailer";
 import { limiters, clientIp, takeAuth } from "@/lib/security/rate-limit";
 import { publicOrigin } from "@/lib/google";
+import { renderMail } from "@/lib/mail-templates/send";
 
 const bodySchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -56,7 +57,7 @@ export async function POST(req: Request) {
   const base = publicOrigin(req);
   await sendSmtpMail({
     to: subject.email,
-    ...renderEmail(emails.passwordReset({ url: `${base}${lookup.path}token=${token}`, ttlMinutes: RESET_TTL_MINUTES })),
+    ...(await renderMail(emails.passwordReset({ url: `${base}${lookup.path}token=${token}`, ttlMinutes: RESET_TTL_MINUTES }))),
   });
   return NextResponse.json({ ok: true });
 }

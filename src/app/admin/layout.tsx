@@ -12,6 +12,7 @@ import {
   Globe,
   GraduationCap,
   LayoutDashboard,
+  Mail,
   MessageSquare,
   Receipt,
   Send,
@@ -89,6 +90,7 @@ const NAV: { title: string; items: NavEntry[] }[] = [
     items: [
       { section: "cms", icon: <Globe /> },
       { section: "messages", icon: <MessageSquare /> },
+      { href: "/admin/mails", label: "Mails", icon: <Mail /> },
     ],
   },
 ];

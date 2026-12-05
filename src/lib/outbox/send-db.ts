@@ -1,8 +1,9 @@
-import { driveCodeEmail, renderEmail } from "../emails.ts";
+import { driveCodeEmail } from "../emails.ts";
 import { driveCodeSecret, deriveDriveCode } from "../drives/code-derive.ts";
 import { sendSmtpMail } from "../mailer.ts";
 import { MESSAGE_TEMPLATE, OFFER_TEMPLATE, sendUnreadRow } from "../unread-fallback.ts";
 import { redactError, type OutboxRow, type Sender } from "./index.ts";
+import { renderMail } from "../mail-templates/send.ts";
 
 type Lookup = (codeId: string) => Promise<{ name: string; collegeName: string; status: string; validUntil: Date } | null>;
 type Mail = (o: { to: string; subject: string; text: string; html: string }) => Promise<{ ok: true; mode: string } | { ok: false; error: string }>;
@@ -35,7 +36,7 @@ export function makeSender(deps: { lookup?: Lookup; mail?: Mail; secret?: () => 
       if (!d) throw new Error("Code not found");
       if (d.status !== "issued") throw new Error(`Code is ${d.status}; not sending`);
       if (d.validUntil.getTime() <= Date.now()) throw new Error("Code has expired; not sending");
-      const msg = renderEmail(driveCodeEmail({ name: d.name, collegeName: d.collegeName, code: deriveDriveCode(codeId, secret()), validUntil: d.validUntil }));
+      const msg = await renderMail(driveCodeEmail({ name: d.name, collegeName: d.collegeName, code: deriveDriveCode(codeId, secret()), validUntil: d.validUntil }));
       const res = await mail({ to: row.to_email, ...msg });
       if (!res.ok) throw new Error(res.error);
       return { providerId: `${res.mode}:${row.idempotency_key}` };

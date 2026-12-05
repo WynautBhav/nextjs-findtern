@@ -1,5 +1,6 @@
 import type { EmailContent } from "./emails.ts";
 import { requirePublicOrigin } from "./origin.ts";
+import { templated } from "./mail-templates/core.ts";
 
 /**
  * Mailed to the owner when someone tries to sign up with an address that already
@@ -7,7 +8,10 @@ import { requirePublicOrigin } from "./origin.ts";
  * (B-55), so only the mailbox owner learns the account exists.
  */
 export function accountExistsEmail(env: Record<string, string | undefined> = process.env): EmailContent {
-  const site = requirePublicOrigin(env);
+  return accountExistsTemplate({ siteUrl: requirePublicOrigin(env) });
+}
+
+export const accountExistsTemplate = templated("accountExists", ({ siteUrl: site }: { siteUrl: string }): EmailContent => {
   return {
     subject: "You already have a Findtern account",
     preheader: "Someone tried to sign up with this email. Sign in, or reset your password.",
@@ -22,4 +26,4 @@ export function accountExistsEmail(env: Record<string, string | undefined> = pro
     cta: { label: "Sign in", url: `${site}/login` },
     reason: "You’re receiving this because this email address has a Findtern account.",
   };
-}
+});

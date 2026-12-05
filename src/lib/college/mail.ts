@@ -1,9 +1,10 @@
 import { and, eq } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
-import { renderEmail, type EmailContent } from "@/lib/emails";
+import { type EmailContent } from "@/lib/emails";
 import { sendSmtpMail } from "@/lib/mailer";
 import { SITE } from "@/lib/content/site";
+import { renderMail } from "@/lib/mail-templates/send";
 
 /**
  * Best-effort mail for the college money flows. `notify()` only knows
@@ -21,7 +22,7 @@ export async function mailCollegeOfficers(collegeId: string, content: EmailConte
       .where(and(eq(schema.collegeAdmins.collegeId, collegeId), eq(schema.collegeAdmins.isActive, true)));
     const to = [...new Set(rows.map((r) => r.email.trim()).filter(Boolean))];
     if (to.length === 0) return;
-    await sendSmtpMail({ to, ...renderEmail(content) });
+    await sendSmtpMail({ to, ...(await renderMail(content)) });
   } catch (err) {
     console.error("[college-mail] officers email failed", err);
   }
@@ -30,7 +31,7 @@ export async function mailCollegeOfficers(collegeId: string, content: EmailConte
 /** Email the Findtern admin inbox (a payout request needs a human). */
 export async function mailFindternAdmin(content: EmailContent): Promise<void> {
   try {
-    await sendSmtpMail({ to: SITE.adminEmail, ...renderEmail(content) });
+    await sendSmtpMail({ to: SITE.adminEmail, ...(await renderMail(content)) });
   } catch (err) {
     console.error("[college-mail] admin email failed", err);
   }

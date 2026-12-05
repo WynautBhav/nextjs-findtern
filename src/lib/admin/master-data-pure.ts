@@ -11,6 +11,7 @@ import { MEETING_STAGES, type MeetingStage } from "./meeting-stage.ts";
 import { followUpText, latestCall, type FollowUp, type FollowUpTarget } from "./follow-ups.ts";
 import type { PipelineType } from "./proposal-pipeline.ts";
 import type { EmailContent } from "../emails.ts";
+import { templated } from "../mail-templates/core.ts";
 
 // ── Nudges ───────────────────────────────────────────────────────────────
 
@@ -36,15 +37,13 @@ export const nudgeTotal = (n: NudgeTally) => n.tpo + n.findtern;
 
 /** The email half of a Master data nudge: the admin's own title and message, and a button to the dashboard when the
  * site has a public origin (`url` null = no button). */
-export function nudgeEmail(o: { name: string; title: string; message: string; url: string | null }): EmailContent {
-  return {
-    subject: `${o.title} | Findtern`,
-    heading: o.title,
-    greeting: `Hi ${o.name || "there"},`,
-    lines: o.message.split(/\n\s*\n/).map((l) => l.trim()).filter(Boolean),
-    ...(o.url ? { cta: { label: "Open your dashboard", url: o.url } } : {}),
-  };
-}
+export const nudgeEmail = templated("adminNudge", (o: { name: string; title: string; message: string; url: string | null }): EmailContent => ({
+  subject: `${o.title} | Findtern`,
+  heading: o.title,
+  greeting: `Hi ${o.name || "there"},`,
+  lines: o.message.split(/\n\s*\n/).map((l) => l.trim()).filter(Boolean),
+  ...(o.url ? { cta: { label: "Open your dashboard", url: o.url } } : {}),
+}));
 
 /** What the drawer says after a nudge (/api/admin/nudge's result), never more than happened. */
 export function nudgeOutcome(r: { inApp: boolean; emailed: boolean; emailFailed: boolean }): string {

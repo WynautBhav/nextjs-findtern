@@ -136,6 +136,8 @@ const CALL_SITE_META: Record<keyof typeof AUDIT_ACTIONS, Record<string, unknown>
   "invoice.manual_voided": { invoiceNumber: "061126-3", employerId: "e-1", reason: "Wrong rate", items: [{ amountMinor: 1200000, currency: "INR", createdAt: "2026-11-06T09:00:00.000Z" }] },
   "college.billing_update": { changes: { gstin: { from: null, to: "08ABCDE1234F1Z5" }, state: { from: null, to: "Rajasthan" } } },
   "college.payout_paid": { payoutId: "po-1", amountMinor: 150000, referenceId: "UTR412345678902" },
+  "mail_template.update": { templateKey: "proposalDecision[accepted]", fields: ["subject", "lines.0"] },
+  "mail_template.reset": { templateKey: "proposalDecision[accepted]", fields: ["subject"] },
   "college.bonus_paid": { collegeId: "c-1", payoutId: "po-1", amountMinor: 60000, referenceId: "UTR412345678903", requestedMinor: 150000, eligibleMinor: 200000 },
   "college.payout_reject": { payoutId: "po-1", amountMinor: 150000, reason: "Bank details do not match" },
   "college.rollover": { amountMinor: 120000, idempotencyKey: "roll-0001-abcd" },

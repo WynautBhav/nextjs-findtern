@@ -4,6 +4,7 @@
  * Templates never throw: a missing public origin only costs the button (see ctaTo in emails.ts).
  */
 import type { EmailContent } from "../emails.ts";
+import { templatedSet } from "../mail-templates/core.ts";
 import { linkTo } from "../origin.ts";
 
 const hi = (name: string) => `Hi ${name || "there"},`;
@@ -15,7 +16,7 @@ function cta(label: string, path: string): EmailContent["cta"] {
 
 const unit = (type: string) => (type === "percentage" ? "%" : " / 10");
 
-export const cgpaEmails = {
+export const cgpaEmails = templatedSet("cgpa.", {
   /** To the intern when they accept an offer while their CGPA is still to be checked. */
   requestedForIntern: (o: { internName: string; semester: number | null; score: string; scoreType: string }): EmailContent => ({
     subject: "We’ll verify your CGPA within 24-48 hours | Findtern",
@@ -86,7 +87,7 @@ export const cgpaEmails = {
     tone: "alert",
     cta: cta("View your profile", "/intern/profile"),
   }),
-};
+});
 
 /** In-app copy for the employer. Initials only, as everywhere before a hire. */
 export const cgpaEmployerCopy = {
@@ -104,7 +105,7 @@ export const cgpaEmployerCopy = {
 };
 
 /** The same two events by email to the employer. No scores in the mail: the proposal page shows the correction. */
-export const cgpaEmployerEmails = {
+export const cgpaEmployerEmails = templatedSet("cgpaEmployer.", {
   verified: (o: { candidate: string; role: string }): EmailContent => ({
     subject: `Ready to pay: ${o.candidate} | Findtern`,
     preheader: `The offer to ${o.candidate} for ${o.role} is ready for payment.`,
@@ -125,4 +126,4 @@ export const cgpaEmployerEmails = {
     tone: "alert",
     cta: cta("Review the proposal", `/employer/proposal/${o.proposalId}`),
   }),
-};
+});

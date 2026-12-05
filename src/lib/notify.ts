@@ -1,9 +1,10 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
-import { renderEmail, type EmailContent } from "@/lib/emails";
+import { type EmailContent } from "@/lib/emails";
 import { sendSmtpMail, type SmtpAttachment } from "@/lib/mailer";
 import { categoryOf, channelAllowed, type PrefsRow } from "@/lib/notify-prefs";
+import { renderMail } from "@/lib/mail-templates/send";
 
 /**
  * One call per event: the in-app notification (durable record) and,
@@ -64,7 +65,7 @@ export async function notifyDetailed(n: NotifyInput): Promise<{ inApp: boolean; 
   try {
     const address = await emailOf(n.to.type, n.to.id);
     if (address) {
-      const mail = renderEmail(n.email);
+      const mail = await renderMail(n.email);
       const res = await sendSmtpMail({ to: address, ...mail, attachments: n.attachments });
       emailed = res.ok && res.mode === "send";
       emailFailed = !res.ok;

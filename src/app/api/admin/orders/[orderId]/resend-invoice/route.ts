@@ -3,12 +3,13 @@ import { NextResponse } from "next/server";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { formatMoney } from "@/lib/format";
 import { requireMutation } from "@/lib/guards-mutation";
 import { resendInvoiceRefusal } from "@/lib/invoice-resend";
 import { sendSmtpMail } from "@/lib/mailer";
 import { limiters } from "@/lib/security/rate-limit";
+import { renderMail } from "@/lib/mail-templates/send";
 
 export const runtime = "nodejs";
 
@@ -31,7 +32,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ orderId
   if (!limiters.reminder.take(`invoice:${order.id}`)) return NextResponse.json({ error: "This invoice was just sent. Try again in a few minutes." }, { status: 429 });
 
   try {
-    const mail = renderEmail(emails.invoiceCopy({ employerName: (order.name ?? "").split(" ")[0] ?? "", invoiceNumber: order.invoiceNumber!, amount: formatMoney(order.amountMinor, order.currency, { zeroLabel: false }) }));
+    const mail = await renderMail(emails.invoiceCopy({ employerName: (order.name ?? "").split(" ")[0] ?? "", invoiceNumber: order.invoiceNumber!, amount: formatMoney(order.amountMinor, order.currency, { zeroLabel: false }) }));
     await sendSmtpMail({ to: order.email, ...mail });
   } catch (error) {
     console.error("[admin/orders] resend invoice failed", orderId, error);

@@ -1,12 +1,12 @@
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { getDb, schema } from "@/lib/db";
-import { renderEmail } from "@/lib/emails";
 import { sendSmtpMail } from "@/lib/mailer";
 import { notifyDetailed } from "@/lib/notify";
 import { driveCodeSecret } from "@/lib/drives/code-derive";
 import { inviteGate } from "./drive-invite-limit";
 import { canSendInvites, driveInviteEmail, invitePath, inviteSig, withUnsent, type Invitee } from "./drive-invite";
+import { renderMail } from "@/lib/mail-templates/send";
 
 type InviteDrive = { id: string; title: string; kind: string; startsAt: Date; endsAt: Date; revokedAt?: Date | null; tokenHash: string };
 
@@ -52,7 +52,7 @@ export async function sendDriveInvites(drive: InviteDrive, collegeId: string, co
           });
           (r.inApp && !r.emailFailed ? sent : failed).push(i.email);
         } else {
-          const res = await sendSmtpMail({ to: i.email, ...renderEmail(content) });
+          const res = await sendSmtpMail({ to: i.email, ...(await renderMail(content)) });
           (res.ok ? sent : failed).push(i.email);
         }
       } catch (err) {

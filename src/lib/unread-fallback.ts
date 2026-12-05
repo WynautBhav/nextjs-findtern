@@ -1,5 +1,5 @@
 // Email fallback for unread offer updates. Relative imports only (node:test, outbox seams).
-import { emails, renderEmail } from "./emails.ts";
+import { emails } from "./emails.ts";
 import { sendSmtpMail } from "./mailer.ts";
 import { tryPublicOrigin } from "./origin.ts";
 import {
@@ -19,6 +19,7 @@ import {
   type PrefsRow,
 } from "./notify-prefs.ts";
 import { ONLINE_WINDOW_MS } from "./presence-logic.ts";
+import { renderMail } from "./mail-templates/send.ts";
 
 export const FALLBACK_CAMPAIGN = "notify-fallback";
 /** Employer–intern Messages is gone. Rows still queued with this template are closed as skipped, never sent. */
@@ -147,7 +148,7 @@ export async function sendUnreadRow(ex: Executor, row: OutboxRow, mail: Mail = s
     const [n] = await ex.query<{ is_read: boolean }>(`SELECT is_read FROM notifications WHERE id = $1 AND recipient_id = $2`, [p.notificationId, rid]);
     if (!n || n.is_read) return { providerId: `skipped:read:${row.idempotency_key}` };
     const content = emails.unreadOffer({ name, url: `${origin}/intern/proposals/${encodeURIComponent(p.proposalId)}`, settingsUrl });
-    const res = await mail({ to: row.to_email, ...renderEmail(content) });
+    const res = await mail({ to: row.to_email, ...(await renderMail(content)) });
     if (!res.ok) throw new Error(res.error);
     return { providerId: `${res.mode}:${row.idempotency_key}` };
   } catch (e) {

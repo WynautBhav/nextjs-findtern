@@ -7,7 +7,7 @@ import { getDb, schema } from "@/lib/db";
 import { requireMutation } from "@/lib/guards-mutation";
 import { assertProposalActionable } from "@/lib/projects/takedown-guard-server";
 import { limiters, bucketKey, clientIp } from "@/lib/security/rate-limit";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { cgpaEmails } from "@/lib/emails/cgpa";
 import { readCgpaVerification } from "@/lib/cgpa-verification";
 import { withAcceptedAt } from "@/lib/cgpa-verification-flow";
@@ -31,6 +31,7 @@ import { isHiredProposal } from "@/lib/hire-status";
 import { ALREADY_LINED_UP, rowHoldsIntern } from "@/lib/candidate-hold";
 import { heldProposalIds, ON_HOLD_REFUSAL } from "@/lib/moderation/hold";
 import { latestOnboardingOrder } from "@/lib/admin/latest-onboarding";
+import { renderMail } from "@/lib/mail-templates/send";
 
 /**
  * Which role may set which status.
@@ -550,9 +551,9 @@ async function requestCgpaCheck(o: { proposalId: string; internId: string; emplo
     const { company } = await employerNames(o.employerId);
     await sendSmtpMail({
       to: process.env.ADMIN_ALERT_EMAIL ?? SITE.adminEmail,
-      ...renderEmail(
+      ...(await renderMail(
         cgpaEmails.dueForAdmin({ internName, internId: o.internId, proposalId: o.proposalId, semester: v.semester, score: v.claimedScore, scoreType: v.scoreType, company, role: o.role, startDate: o.startDate }),
-      ),
+      )),
     });
   } catch (err) {
     console.error("[proposal-status] CGPA check request failed", err);

@@ -6,11 +6,12 @@ import { allows } from "@/lib/admin/permissions";
 import { daysOverdue, monthLabel, nudgeWaitMinutes } from "@/lib/admin/payroll/invoice";
 import { isMonthParam } from "@/lib/admin/payroll/month-input";
 import { getDb, schema } from "@/lib/db";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { formatMoney } from "@/lib/format";
 import { requireMutation } from "@/lib/guards-mutation";
 import { sendSmtpMail } from "@/lib/mailer";
 import { todayIst } from "@/lib/offer";
+import { renderMail } from "@/lib/mail-templates/send";
 
 type Params = { params: Promise<{ id: string; month: string }> };
 
@@ -76,7 +77,7 @@ export async function POST(req: Request, { params }: Params) {
   try {
     if (!employer?.email) error = "The company has no email address on file.";
     else {
-      const mail = renderEmail(
+      const mail = await renderMail(
         emails.payrollInvoiceReminder({
           employerName: employer.name ?? "",
           invoiceNumber: inv.number ?? "",

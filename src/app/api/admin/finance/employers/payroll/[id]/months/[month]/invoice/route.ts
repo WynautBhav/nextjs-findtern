@@ -12,7 +12,7 @@ import { checkMonthWindow, isMonthParam } from "@/lib/admin/payroll/month-input"
 import { dueDate, monthlyBreakdown } from "@/lib/admin/payroll/schedule";
 import { getSession } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { formatMoney } from "@/lib/format";
 import { requireMutation } from "@/lib/guards-mutation";
 import { buyerFromEmployer, invoiceBuyerPatch } from "@/lib/invoice-buyer";
@@ -23,6 +23,7 @@ import { loadManualInvoiceHtml } from "@/lib/manual-invoice-db";
 import { sendSmtpMail } from "@/lib/mailer";
 import { todayIst } from "@/lib/offer";
 import { MANUAL_INVOICE_KIND } from "@/lib/payroll-invoice";
+import { renderMail } from "@/lib/mail-templates/send";
 
 /** employer_payments.amount_minor is a 32-bit integer. */
 const INT32_MAX = 2_147_483_647;
@@ -197,7 +198,7 @@ export async function POST(req: Request, { params }: Params) {
     if (!issued.to) error = "The company has no email address on file.";
     else if (!doc) error = "The invoice document could not be built.";
     else {
-      const mail = renderEmail(
+      const mail = await renderMail(
         emails.payrollInvoiceIssued({
           employerName: issued.employerName,
           invoiceNumber: issued.number ?? "",

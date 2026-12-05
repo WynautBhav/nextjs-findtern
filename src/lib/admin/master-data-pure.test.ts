@@ -63,7 +63,9 @@ test("nudge result says truthfully what happened", () => {
 
 test("nudge email: the admin's title and message, a greeting, and the dashboard button only with a link", () => {
   const e = nudgeEmail({ name: "Asha", title: "Finish your profile", message: "Two steps left.\n\nIt takes 5 minutes.", url: "https://findtern.vercel.app/intern/dashboard" });
-  assert.deepEqual(e, { subject: "Finish your profile | Findtern", heading: "Finish your profile", greeting: "Hi Asha,", lines: ["Two steps left.", "It takes 5 minutes."], cta: { label: "Open your dashboard", url: "https://findtern.vercel.app/intern/dashboard" } });
+  const { template, ...content } = e;
+  assert.equal(template?.key, "adminNudge");
+  assert.deepEqual(content, { subject: "Finish your profile | Findtern", heading: "Finish your profile", greeting: "Hi Asha,", lines: ["Two steps left.", "It takes 5 minutes."], cta: { label: "Open your dashboard", url: "https://findtern.vercel.app/intern/dashboard" } });
   const bare = nudgeEmail({ name: "", title: "Hello", message: "One line", url: null });
   assert.equal(bare.greeting, "Hi there,");
   assert.equal(bare.cta, undefined);

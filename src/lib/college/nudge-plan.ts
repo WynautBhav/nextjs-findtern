@@ -1,4 +1,5 @@
 import type { EmailContent } from "../emails";
+import { templated } from "../mail-templates/core.ts";
 
 /**
  * A placement officer's chase ("you're offline during the drive", "reply to
@@ -64,6 +65,17 @@ const COPY: Record<NudgeKind, (college: string) => { title: string; message: str
   }),
 };
 
+/** The email of each nudge kind: its own template (Admin › Mails), worded from COPY. */
+export const NUDGE_EMAIL = Object.fromEntries(
+  NUDGE_KINDS.map((kind) => [
+    kind,
+    templated(`collegeNudge.${kind}`, (o: { collegeName: string; url: string }): EmailContent => {
+      const copy = COPY[kind](o.collegeName);
+      return { subject: copy.title, heading: copy.title, greeting: "Hi,", lines: [copy.message], cta: { label: "Open Findtern", url: o.url } };
+    }),
+  ]),
+) as Record<NudgeKind, (o: { collegeName: string; url: string }) => EmailContent>;
+
 export type NudgeResult = { ok: true; pushed: boolean; emailed: boolean; emailFailed: boolean } | { ok: false };
 export type NudgeTally = { sent: number; pushed: number; emailed: number; emailFailed: number; skipped: number };
 
@@ -107,9 +119,6 @@ export function planNudge(input: {
   if (age < NUDGE_COOLDOWN_MS) return { cooldown: true };
   const copy = COPY[kind](input.collegeName);
   const url = input.link(copy.url);
-  const email: EmailContent | undefined =
-    url === null
-      ? undefined
-      : { subject: copy.title, heading: copy.title, greeting: "Hi,", lines: [copy.message], cta: { label: "Open Findtern", url } };
+  const email: EmailContent | undefined = url === null ? undefined : NUDGE_EMAIL[kind]({ collegeName: input.collegeName, url });
   return { cooldown: false, copy, email };
 }

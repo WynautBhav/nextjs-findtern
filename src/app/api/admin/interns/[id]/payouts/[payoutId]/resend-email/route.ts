@@ -3,11 +3,12 @@ import { NextResponse } from "next/server";
 
 import { recordAdminAudit } from "@/lib/admin/audit";
 import { getDb, schema } from "@/lib/db";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { formatMoney } from "@/lib/format";
 import { requireMutation } from "@/lib/guards-mutation";
 import { sendSmtpMail } from "@/lib/mailer";
 import { parseOffer } from "@/lib/offer";
+import { renderMail } from "@/lib/mail-templates/send";
 
 /**
  * Re-send the "stipend transferred" email for a paid payout, or the "completion
@@ -55,7 +56,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     role,
     amount: formatMoney(payout.amountMinor, payout.currency as "INR" | "USD", { zeroLabel: false }),
   };
-  const mail = renderEmail(payout.kind === "completion_bonus" ? emails.completionBonusPaid(content) : emails.stipendTransferred(content));
+  const mail = await renderMail(payout.kind === "completion_bonus" ? emails.completionBonusPaid(content) : emails.stipendTransferred(content));
   try {
     await sendSmtpMail({ to: user.email, ...mail });
   } catch {

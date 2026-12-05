@@ -4,13 +4,14 @@ import { z } from "zod";
 
 import { SITE } from "@/lib/content/site";
 import { getDb, schema } from "@/lib/db";
-import { emails, renderEmail } from "@/lib/emails";
+import { emails } from "@/lib/emails";
 import { sendSmtpMail } from "@/lib/mailer";
 import { bucketKey, generateOtp, hashOtp, limiters, clientIp, takeAuth } from "@/lib/security/rate-limit";
 import { accountExistsEmail } from "@/lib/account-exists-email";
 import { phoneInUseAnywhere } from "@/lib/phone-owner";
 import { isPersonalEmail } from "@/lib/employer-onboarding";
 import { INTERN_EMAIL_MESSAGE, internEmailAllowed, SIGNUP_OTP_SUBJECTS } from "@/lib/signup-otp";
+import { renderMail } from "@/lib/mail-templates/send";
 
 const bodySchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -127,9 +128,9 @@ export async function POST(req: Request) {
 
   const sent = await sendSmtpMail({
     to: email,
-    ...renderEmail(
+    ...(await renderMail(
       accountExists ? accountExistsEmail() : emails.otp({ otp, ttlMinutes: OTP_TTL_MINUTES, forEmployer: subjectType === "employer" }),
-    ),
+    )),
   });
 
   // Never let signup fail silently (bug sheet 7, NC r17/r35): a staging
