@@ -115,23 +115,20 @@ function PayrollTable({ payrolls, mode, canWrite, today }: { payrolls: PayrollDt
 
   const columns = useMemo<SmartColumn<PayrollDto>[]>(() => {
     const cols: SmartColumn<PayrollDto>[] = [
+      // Employer, candidate and email each in their own column (owner, 5 Dec 2026), each sortable and in the CSV.
+      { key: "employer", header: "Employer", fixed: true, sortValue: sortValue.employer, csv: (p) => p.employerName, cell: (p) => <span className="block max-w-[10rem] truncate font-medium" title={p.employerName}>{p.employerName}</span> },
+      { key: "candidate", header: "Candidate", sortValue: sortValue.candidate, csv: (p) => p.candidateName, cell: (p) => <span className="block max-w-[10rem] truncate" title={p.candidateName}>{p.candidateName}</span> },
       {
-        // Employer, candidate and email in one column so the whole row fits at 1440 (the first design); it sorts by employer.
-        key: "employer",
-        header: "Hire",
-        fixed: true,
-        sortValue: sortValue.employer,
-        csv: (p) => `${p.employerName} — ${p.candidateName} <${p.candidateEmail}>`,
+        key: "email",
+        header: "Email",
+        sortValue: (p) => p.candidateEmail.toLowerCase(),
+        csv: (p) => p.candidateEmail,
         cell: (p) => (
-          <span className="block min-w-0 max-w-[12rem]">
-            <span className="block truncate font-medium">{p.employerName}</span>
-            <span className="block truncate">{p.candidateName}</span>
-            <span className="block truncate text-xs text-text-subtle">{p.candidateEmail}</span>
-          </span>
+          <a href={`mailto:${p.candidateEmail}`} className="block max-w-[11rem] truncate text-text-subtle hover:text-foreground hover:underline" title={p.candidateEmail}>
+            {p.candidateEmail}
+          </a>
         ),
       },
-      // Off by default (the name is under Hire); turn it on in Columns to sort by candidate.
-      { key: "candidate", header: "Candidate", defaultHidden: true, sortValue: sortValue.candidate, csv: (p) => `${p.candidateName} <${p.candidateEmail}>`, cell: (p) => <span className="block max-w-[12rem] truncate">{p.candidateName}</span> },
       {
         key: "ctc",
         header: "Annual CTC",
