@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
-import { AdminTabs } from "@/components/admin/admin-tabs";
 import { AdminPageHeader } from "@/components/admin/panel";
-import { SECTION_LABEL, SECTION_PATH, SECTIONS, type FinanceSection } from "@/lib/admin/finance/contract";
+import { SECTION_LABEL, type FinanceSection } from "@/lib/admin/finance/contract";
 import { financeCrumbs } from "@/lib/admin/finance/nav";
 
 /**
  * Every Finance screen opens the same way: where you are (breadcrumbs, each one a link back up), the screen's title and
- * its one finding, and the five sections as tabs, so any number is two clicks from any other.
+ * its one finding. The five sections are in the sidebar (owner, 5 Dec 2026: no section tabs here).
  */
 export function FinanceHeader({
   section,
@@ -47,11 +46,6 @@ export function FinanceHeader({
         </nav>
       ) : null}
       <AdminPageHeader title={section === "overview" ? "Finance" : SECTION_LABEL[section]} subtitle={subtitle} action={action} className="!mb-0" />
-      <AdminTabs
-        label="Finance sections"
-        active={section}
-        items={SECTIONS.map((s) => ({ key: s, label: s === "overview" ? "Overview" : SECTION_LABEL[s], href: SECTION_PATH[s] }))}
-      />
     </div>
   );
 }
