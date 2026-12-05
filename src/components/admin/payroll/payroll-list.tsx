@@ -1,17 +1,42 @@
+"use client";
+
+import { useMemo, useState } from "react";
 import { Banknote } from "lucide-react";
 
+import { FILTER_SELECT } from "@/components/admin/filter-controls";
+import { SmartTable, type SmartColumn } from "@/components/admin/finance/smart-table";
 import { AdminEmpty, Panel } from "@/components/admin/panel";
 import { PayrollFormDialog } from "@/components/admin/payroll/payroll-form-dialog";
 import { PayrollMonthsDrawer } from "@/components/admin/payroll/payroll-months-drawer";
 import { TenureBar } from "@/components/admin/payroll/tenure-bar";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import type { LegStatus, PayrollDto, PayrollMonthDto } from "@/lib/admin/payroll/contract";
+import type { LegStatus, PayrollDto } from "@/lib/admin/payroll/contract";
+import {
+  anyFilter,
+  DEFAULT_SORT,
+  FACET_VALUES,
+  filterPayrolls,
+  legView,
+  NO_PAYROLL_FILTERS,
+  payrollEmployers,
+  payrollFacets,
+  payrollSortValues,
+  type FacetKey,
+  type LegKey,
+  type PayrollFilters,
+} from "@/lib/admin/payroll/list-filters";
+import type { SortKey } from "@/lib/admin/finance/multi-sort";
 import { formatDate, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const CELL = "px-3 py-3.5 align-top text-sm text-foreground first:pl-[var(--admin-pad-panel)] last:pr-[var(--admin-pad-panel)]";
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 const LEG_TONE: Record<LegStatus, StatusTone> = { paid: "success", pending: "neutral", overdue: "danger" };
+const NONE = (
+  <span className="text-text-subtle">
+    <span aria-hidden>—</span>
+    <span className="sr-only">None</span>
+  </span>
+);
 
 /** 1 → "1st", 22 → "22nd", 13 → "13th". */
 function ordinal(n: number): string {
@@ -21,40 +46,48 @@ function ordinal(n: number): string {
 }
 const feePct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
 const monthLabel = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+const monthName = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
+const money = (p: PayrollDto, minor: number) => formatMoney(minor, p.currency, { zeroLabel: false });
 
-/** The month the legs are judged on: this month, else the newest recorded one (months arrive newest first). */
-function currentMonth(p: PayrollDto, today: string): PayrollMonthDto | null {
-  return p.months.find((m) => m.month === `${today.slice(0, 7)}-01`) ?? p.months[0] ?? null;
+/** The leg's words as plain text (the CSV and the badge share them). */
+function legText(p: PayrollDto, today: string, leg: LegKey) {
+  const v = legView(p, today, leg);
+  if (!v) return null;
+  const emp = leg === "employer";
+  const doneOn = emp ? v.month.employerReceivedOn : v.month.candidatePaidOn;
+  const label = v.status === "paid" ? (emp ? "Received" : "Paid") : v.status === "overdue" ? "Overdue" : "Pending";
+  const line = v.overdue ? `${monthName(v.month.month)} overdue` : doneOn ? formatDate(doneOn) : emp ? "Not received yet" : "Not paid yet";
+  return { v, label, line, due: `Due ${ordinal(emp ? p.employerTransferDay : p.candidatePayoutDay)} monthly` };
 }
 
-const monthName = (m: string) => new Date(`${m.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" });
-
-/**
- * One leg of the money. Same rule as the Overdue tiles (`payrollInsightNumbers`): any overdue month, current or earlier, shows
- * Overdue with the oldest such month named; otherwise this month's state.
- */
-function Leg({ p, today, leg }: { p: PayrollDto; today: string; leg: "employer" | "candidate" }) {
-  const emp = leg === "employer";
-  const status = (m: PayrollMonthDto) => (emp ? m.employerStatus : m.candidateStatus);
-  const day = emp ? p.employerTransferDay : p.candidatePayoutDay;
-  const overdue = [...p.months].reverse().find((m) => status(m) === "overdue"); // months are newest first: the last match is the oldest
-  const m = overdue ?? currentMonth(p, today);
-  if (!m) return <span className="text-text-subtle">—</span>;
-  const st = status(m);
-  const doneOn = emp ? m.employerReceivedOn : m.candidatePaidOn;
-  const pending = emp ? "Not received yet" : "Not paid yet";
+function Leg({ p, today, leg }: { p: PayrollDto; today: string; leg: LegKey }) {
+  const t = legText(p, today, leg);
+  if (!t) return NONE;
   return (
-    <div className="min-w-0 max-lg:flex max-lg:flex-col max-lg:items-end">
-      <StatusBadge tone={LEG_TONE[st]} label={st === "paid" ? (emp ? "Received" : "Paid") : st === "overdue" ? "Overdue" : "Pending"} />
-      <p className="nums mt-1.5 text-sm text-foreground">{overdue ? `${monthName(m.month)} overdue` : doneOn ? formatDate(doneOn) : pending}</p>
-      <p className="nums text-xs text-text-subtle">Due {ordinal(day)} monthly</p>
+    <div className="min-w-0">
+      <StatusBadge tone={LEG_TONE[t.v.status]} label={t.label} />
+      <p className="nums mt-1.5 text-sm text-foreground">{t.line}</p>
+      <p className="nums text-xs text-text-subtle">{t.due}</p>
     </div>
   );
 }
 
+function lastPaidText(p: PayrollDto) {
+  const last = p.lastSalaryPaid;
+  return last ? { amount: money(p, last.amountMinor), when: last.paidOn ? formatDate(last.paidOn) : monthLabel(last.month) } : null;
+}
+
+type Pill = { value: string; label: string };
+const GROUPS: { key: FacetKey; label: string; legs?: boolean; options: Pill[] }[] = [
+  { key: "employerLeg", label: "Employer → us", legs: true, options: [{ value: "paid", label: "Received" }, { value: "pending", label: "Pending" }, { value: "overdue", label: "Overdue" }] },
+  { key: "candidateLeg", label: "Us → candidate", legs: true, options: [{ value: "paid", label: "Paid" }, { value: "pending", label: "Pending" }, { value: "overdue", label: "Overdue" }] },
+  { key: "currency", label: "Currency", options: FACET_VALUES.currency.map((c) => ({ value: c, label: c })) },
+  { key: "tenure", label: "Tenure", options: [{ value: "1", label: "Year 1" }, { value: "2", label: "Year 2" }, { value: "3+", label: "Year 3+" }] },
+];
+
 /**
- * Active or past payroll as one table (the same rows-and-stacking the old payroll tab used): who and what, the terms, the two
- * legs of this month's money, the tenure bar, and the two actions. Past rows are read-only: when it ended and why replace the legs.
+ * Active or past payroll on the shared SmartTable (search, multi-column sort, Columns, CSV, paging), with the Employers tabs'
+ * filter pills on top. Past rows are read-only: the dialog there only offers Reactivate, and the months drawer opens read-only.
  */
 export function PayrollList({ payrolls, mode, canWrite, today }: { payrolls: PayrollDto[]; mode: "active" | "past"; canWrite: boolean; today: string }) {
   if (payrolls.length === 0) {
@@ -68,79 +101,172 @@ export function PayrollList({ payrolls, mode, canWrite, today }: { payrolls: Pay
       </Panel>
     );
   }
+  return <PayrollTable payrolls={payrolls} mode={mode} canWrite={canWrite} today={today} />;
+}
+
+function PayrollTable({ payrolls, mode, canWrite, today }: { payrolls: PayrollDto[]; mode: "active" | "past"; canWrite: boolean; today: string }) {
   const active = mode === "active";
-  const heads: [string, string][] = active
-    ? [["Hire", "lg:w-[22%]"], ["Terms", "lg:w-[19%]"], ["Employer → us", "lg:w-[15%]"], ["Us → candidate", "lg:w-[15%]"], ["Tenure", "lg:w-[14%]"], ["", ""]]
-    : [["Hire", "lg:w-[24%]"], ["Terms", "lg:w-[21%]"], ["Ended", "lg:w-[26%]"], ["Tenure", "lg:w-[14%]"], ["", ""]];
+  const [f, setF] = useState<PayrollFilters>(NO_PAYROLL_FILTERS);
+  const shown = useMemo(() => filterPayrolls(payrolls, f, today), [payrolls, f, today]);
+  const facets = useMemo(() => payrollFacets(payrolls, f, today), [payrolls, f, today]);
+  const employers = useMemo(() => payrollEmployers(payrolls), [payrolls]);
+  const sortValue = useMemo(() => payrollSortValues(today), [today]);
+  const pick = (key: keyof PayrollFilters, value: string) => setF((prev) => ({ ...prev, [key]: value }) as PayrollFilters);
+
+  const columns = useMemo<SmartColumn<PayrollDto>[]>(() => {
+    const cols: SmartColumn<PayrollDto>[] = [
+      {
+        // Employer, candidate and email in one column so the whole row fits at 1440 (the first design); it sorts by employer.
+        key: "employer",
+        header: "Hire",
+        fixed: true,
+        sortValue: sortValue.employer,
+        csv: (p) => `${p.employerName} — ${p.candidateName} <${p.candidateEmail}>`,
+        cell: (p) => (
+          <span className="block min-w-0 max-w-[15rem]">
+            <span className="block truncate font-medium">{p.employerName}</span>
+            <span className="block truncate">{p.candidateName}</span>
+            <span className="block truncate text-xs text-text-subtle">{p.candidateEmail}</span>
+          </span>
+        ),
+      },
+      // Off by default (the name is under Hire); turn it on in Columns to sort by candidate.
+      { key: "candidate", header: "Candidate", defaultHidden: true, sortValue: sortValue.candidate, csv: (p) => `${p.candidateName} <${p.candidateEmail}>`, cell: (p) => <span className="block max-w-[12rem] truncate">{p.candidateName}</span> },
+      {
+        key: "ctc",
+        header: "Annual CTC",
+        numeric: true,
+        sortValue: sortValue.ctc,
+        csv: (p) => `${p.currency} ${money(p, p.annualCtcMinor)}`,
+        cell: (p) => (
+          <span className="nums block whitespace-nowrap">
+            <span className="font-medium">{money(p, p.annualCtcMinor)}</span>
+            <span className="block text-xs text-text-subtle">fee {feePct(p.feeBps)}</span>
+          </span>
+        ),
+      },
+      { key: "fee", header: "Fee", numeric: true, defaultHidden: true, sortValue: sortValue.fee, csv: (p) => feePct(p.feeBps), cell: (p) => feePct(p.feeBps) },
+      {
+        key: "lastPaid",
+        header: "Last paid",
+        sortValue: sortValue.lastPaid,
+        csv: (p) => { const l = lastPaidText(p); return l ? `${l.amount}, ${l.when}` : "None yet"; },
+        cell: (p) => {
+          const l = lastPaidText(p);
+          return l ? (
+            <span className="nums block whitespace-nowrap">
+              {l.amount}
+              <span className="block text-xs text-text-subtle">{l.when}</span>
+            </span>
+          ) : (
+            <span className="text-text-subtle">None yet</span>
+          );
+        },
+      },
+    ];
+    if (active) {
+      for (const [key, leg, header] of [["employerLeg", "employer", "Employer → us"], ["candidateLeg", "candidate", "Us → candidate"]] as const) {
+        cols.push({
+          key,
+          header,
+          sortValue: sortValue[key],
+          csv: (p) => { const t = legText(p, today, leg); return t ? `${t.label}, ${t.line}, ${t.due}` : "None yet"; },
+          cell: (p) => <Leg p={p} today={today} leg={leg} />,
+        });
+      }
+    }
+    cols.push({
+      key: "tenure",
+      header: "Tenure",
+      sortValue: sortValue.tenure,
+      csv: (p) => `Year ${p.tenure.year}, ${p.tenure.totalMonths} months`,
+      cell: (p) => <TenureBar tenure={p.tenure} ended={!active} />,
+    });
+    cols.push({ key: "start", header: "Start", defaultHidden: true, sortValue: sortValue.start, csv: (p) => p.startDate, cell: (p) => <span className="nums whitespace-nowrap">{formatDate(p.startDate)}</span> });
+    if (!active) {
+      cols.push({
+        key: "ended",
+        header: "Ended",
+        sortValue: sortValue.ended,
+        csv: (p) => `${p.deactivatedAt ? formatDate(p.deactivatedAt) : ""}${p.deactivatedReason ? `, ${p.deactivatedReason}` : ""}`,
+        cell: (p) => (
+          <span className="block min-w-[10rem] max-w-[16rem]">
+            <span className="nums block font-medium whitespace-nowrap">{p.deactivatedAt ? formatDate(p.deactivatedAt) : NONE}</span>
+            <span className="line-clamp-2 text-xs text-text-subtle">{p.deactivatedReason || "No reason given"}</span>
+          </span>
+        ),
+      });
+    }
+    // The actions are fixed and neither sort nor export.
+    cols.push({
+      key: "actions",
+      header: "Actions",
+      fixed: true,
+      cell: (p) => (
+        <span className="flex flex-col items-end gap-2">
+          {canWrite ? <PayrollFormDialog mode="edit" payroll={p} /> : null}
+          <PayrollMonthsDrawer payroll={p} canWrite={canWrite && active} today={today} />
+        </span>
+      ),
+    });
+    return cols;
+  }, [active, canWrite, sortValue, today]);
+
+  const groups = GROUPS.filter((g) => active || !g.legs);
   return (
-    <Panel bleed aria-label={active ? "Active payroll" : "Past payroll"}>
-      <div data-stack>
-        <Table className="lg:min-w-[60rem] lg:table-fixed">
-          <caption className="sr-only">{active ? "Active payroll" : "Past payroll"}</caption>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              {heads.map(([h, c], i) => (
-                <TableHead key={i} scope="col" className={cn("h-11 bg-transparent px-3 py-2.5 text-[0.8125rem] font-medium text-text-subtle first:pl-[var(--admin-pad-panel)] last:pr-[var(--admin-pad-panel)]", c)}>
-                  {h || <span className="sr-only">Actions</span>}
-                </TableHead>
+    <SmartTable
+      caption={active ? "Active payroll" : "Past payroll"}
+      columns={columns}
+      rows={shown}
+      rowKey={(p) => p.id}
+      storageKey={`payroll-${mode}`}
+      initialSort={DEFAULT_SORT[mode] as unknown as SortKey[]}
+      pageSize={10}
+      exportName={`payroll-${mode}`}
+      searchText={(p) => `${p.employerName} ${p.candidateName} ${p.candidateEmail}`}
+      searchPlaceholder="Search employer, candidate, email"
+      empty="No payroll matches."
+      toolbar={
+        <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+          {groups.map((g) => {
+            const pill = (value: string, label: string) => (
+              <button
+                key={value || "all"}
+                type="button"
+                aria-pressed={f[g.key] === value}
+                onClick={() => pick(g.key, value)}
+                className={cn("min-h-8 rounded px-3 whitespace-nowrap transition-colors motion-reduce:transition-none touch:min-h-11", FOCUS, f[g.key] === value ? "bg-[color:var(--admin-panel-2)] font-medium text-foreground" : "text-text-subtle hover:text-foreground")}
+              >
+                {label}
+                <span className="nums ml-1.5 text-xs text-text-subtle">{facets[g.key][value || "all"]}</span>
+              </button>
+            );
+            return (
+              <div key={g.key} role="group" aria-label={g.label} className="inline-flex max-w-full flex-wrap items-center rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
+                <span className="px-2 text-xs text-text-subtle">{g.label}</span>
+                {pill("", "All")}
+                {g.options.map((o) => pill(o.value, o.label))}
+              </div>
+            );
+          })}
+          <label className="inline-flex items-center gap-1.5 text-sm">
+            <span className="sr-only">Employer</span>
+            <select value={f.employerId} onChange={(e) => pick("employerId", e.target.value)} className={FILTER_SELECT}>
+              <option value="">All employers</option>
+              {employers.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
               ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {payrolls.map((p) => {
-              const last = p.lastSalaryPaid;
-              return (
-                <TableRow key={p.id} className="border-[color:var(--admin-rule)] hover:bg-[color:var(--admin-panel-2)]">
-                  <TableCell data-title="" className={CELL}>
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{p.employerName}</p>
-                      <p className="truncate">{p.candidateName}</p>
-                      <p className="truncate text-xs text-text-subtle">{p.candidateEmail}</p>
-                    </div>
-                  </TableCell>
-                  <TableCell data-label="Terms" className={CELL}>
-                    <div className="min-w-0 max-lg:text-right">
-                      <p className="nums font-medium">
-                        {formatMoney(p.annualCtcMinor, p.currency, { zeroLabel: false })}
-                        <span className="font-normal text-text-subtle"> a year · fee {feePct(p.feeBps)}</span>
-                      </p>
-                      <p className="nums text-xs text-text-subtle">
-                        {last ? `Last paid ${formatMoney(last.amountMinor, p.currency, { zeroLabel: false })}, ${last.paidOn ? formatDate(last.paidOn) : monthLabel(last.month)}` : "Last paid: none yet"}
-                      </p>
-                    </div>
-                  </TableCell>
-                  {active ? (
-                    <>
-                      <TableCell data-label="Employer → us" className={CELL}>
-                        <Leg p={p} today={today} leg="employer" />
-                      </TableCell>
-                      <TableCell data-label="Us → candidate" className={CELL}>
-                        <Leg p={p} today={today} leg="candidate" />
-                      </TableCell>
-                    </>
-                  ) : (
-                    <TableCell data-label="Ended" className={CELL}>
-                      <div className="min-w-0 max-lg:text-right">
-                        <p className="nums font-medium">{p.deactivatedAt ? formatDate(p.deactivatedAt) : "—"}</p>
-                        <p className="line-clamp-2 text-xs text-text-subtle">{p.deactivatedReason || "No reason given"}</p>
-                      </div>
-                    </TableCell>
-                  )}
-                  <TableCell data-label="Tenure" className={CELL}>
-                    <TenureBar tenure={p.tenure} ended={!active} />
-                  </TableCell>
-                  <TableCell className={cn(CELL, "lg:text-right")}>
-                    <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                      {canWrite ? <PayrollFormDialog mode="edit" payroll={p} /> : null}
-                      <PayrollMonthsDrawer payroll={p} canWrite={canWrite && active} today={today} />
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-    </Panel>
+            </select>
+          </label>
+          {anyFilter(f) ? (
+            <button type="button" onClick={() => setF(NO_PAYROLL_FILTERS)} className={cn("min-h-8 rounded px-2 text-sm text-text-subtle underline-offset-4 hover:text-foreground hover:underline touch:min-h-11", FOCUS)}>
+              Clear filters
+            </button>
+          ) : null}
+        </div>
+      }
+    />
   );
 }
