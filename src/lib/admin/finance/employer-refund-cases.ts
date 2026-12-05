@@ -319,3 +319,13 @@ export function refundCasesSummary(rows: readonly RefundCase[], today: string): 
 }
 
 export const isRefundStatus = (s: string): s is EmpRefundStatus => (REFUND_STATUSES as readonly string[]).includes(s);
+
+/**
+ * Refunds is one list (owner, 5 Dec 2026: "we dont want other refund cases, make sure they all are at above list or
+ * remove em"): the cases join the hours rows above. A plain paid order with nothing owed and nothing refunded is left
+ * out (nothing to do on it); every other case stays, so no money owed or given back drops off the screen.
+ */
+export const caseInRefundList = (c: Pick<RefundCase, "kind" | "status" | "refundedMinor">): boolean => !(c.kind === "order" && c.status === "not_refundable" && c.refundedMinor === 0);
+
+/** Which status pill of the one list a case sits under: Check with To refund (both need an action), Rolled over with Refunded. */
+export const CASE_LIST_STATE = { to_refund: "refund", check: "refund", refunded: "refunded", credited: "refunded", not_refundable: "none" } as const satisfies Record<EmpRefundStatus, string>;

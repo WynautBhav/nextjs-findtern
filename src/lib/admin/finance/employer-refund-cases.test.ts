@@ -232,3 +232,14 @@ test("one refund is never on two rows: a surplus refund is the surplus row's, an
   for (const o of input.orders) if (o.currency !== "USD") expected += orderRefunds(o).refundedMinor + extraRefundsOf(o.raw).reduce((n, e) => n + e.amountMinor, 0);
   assert.equal(sum, expected);
 });
+
+test("one Refunds list: only plain paid orders with nothing owed or refunded drop out; each status has a pill", async () => {
+  const { caseInRefundList, CASE_LIST_STATE, REFUND_STATUSES } = await import("./employer-refund-cases.ts");
+  assert.equal(caseInRefundList({ kind: "order", status: "not_refundable", refundedMinor: 0 }), false);
+  assert.equal(caseInRefundList({ kind: "order", status: "refunded", refundedMinor: 500 }), true);
+  assert.equal(caseInRefundList({ kind: "order", status: "not_refundable", refundedMinor: 100 }), true);
+  for (const kind of ["duplicate", "mismatch", "not_hired", "month", "surplus"] as const) for (const status of REFUND_STATUSES) assert.equal(caseInRefundList({ kind, status, refundedMinor: 0 }), true, `${kind} ${status}`);
+  assert.deepEqual(Object.keys(CASE_LIST_STATE).sort(), [...REFUND_STATUSES].sort());
+  assert.equal(CASE_LIST_STATE.check, "refund");
+  assert.equal(CASE_LIST_STATE.credited, "refunded");
+});

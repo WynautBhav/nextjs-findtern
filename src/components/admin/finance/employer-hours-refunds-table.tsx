@@ -15,6 +15,9 @@ import { useConfirm } from "@/components/app/use-confirm";
 import { cycleSheet } from "@/lib/admin/finance/employer-stipend";
 import type { SheetView } from "@/lib/admin/finance/stipend-sheets";
 import { useReturnFocus } from "@/components/ui/return-focus";
+import { CASE_TONE, DateCell, RecordDialog } from "@/components/admin/finance/employer-refunds-table";
+import { ReferenceCell } from "@/components/admin/finance/intern-refunds-table";
+import { CASE_LIST_STATE, EMP_REFUND_KIND_LABEL, EMP_REFUND_STATUS_LABEL, type RefundCase } from "@/lib/admin/finance/employer-refund-cases";
 import { hoursRefund, type HoursPlan, type HoursRefundRow, type HoursState } from "@/lib/admin/finance/employer-hours-refund";
 import { csrfFetch } from "@/lib/client-fetch";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -31,6 +34,23 @@ export const HOURS_STATE_LABEL: Record<HoursState, string> = { refund: "To refun
 const TONE: Record<HoursState, StatusTone> = { refund: "warning", if_ended: "info", waiting: "info", none: "neutral", not_paid: "neutral", refunded: "success", not_started: "neutral" };
 const STATES: HoursState[] = ["refund", "if_ended", "waiting", "none", "not_paid", "refunded", "not_started"];
 type Filter = "all" | HoursState;
+
+/** One list (owner, 5 Dec 2026): a hire's month of hours, or a payment case (paid twice, wrong amount, not hired, unused hours of an earlier month, a refunded order). */
+type CaseRow = { case: RefundCase };
+type Row = HoursRefundRow | CaseRow;
+const isCase = (r: Row): r is CaseRow => "case" in r;
+const stateOf = (r: Row): HoursState => (isCase(r) ? CASE_LIST_STATE[r.case.status] : r.state);
+const keyOf = (r: Row) => (isCase(r) ? r.case.key : r.proposalId);
+
+/** An hours column on the one list: a case row shows `c` in it (blank when the column means nothing for a case). */
+function lift(col: SmartColumn<HoursRefundRow>, c?: Partial<Pick<SmartColumn<RefundCase>, "cell" | "sortValue" | "csv">>): SmartColumn<Row> {
+  return {
+    ...col,
+    cell: (r) => (isCase(r) ? (c?.cell ? c.cell(r.case) : NONE) : col.cell(r)),
+    sortValue: col.sortValue ? (r) => (isCase(r) ? (c?.sortValue?.(r.case) ?? null) : col.sortValue!(r)) : undefined,
+    csv: col.csv ? (r) => (isCase(r) ? (c?.csv?.(r.case) ?? "") : col.csv!(r)) : undefined,
+  };
+}
 
 function toMinor(text: string): number | null {
   const t = text.replace(/[,\s₹$]/g, "");
@@ -350,28 +370,32 @@ function ManualDialog({ rows, onClose, onSaved }: { rows: HoursRefundRow[]; onCl
 }
 
 /** Billing › Employers › Refunds (owner sketch, 4 Dec 2026): each running internship's current month, hours against what was paid, and the refund. */
-export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { rows: HoursRefundRow[]; sheets?: Record<string, SheetView[]>; canWrite: boolean }) {
+export function EmployerHoursRefundsTable({ rows, cases = [], sheets = {}, canWrite, today }: { rows: HoursRefundRow[]; cases?: RefundCase[]; sheets?: Record<string, SheetView[]>; canWrite: boolean; today: string }) {
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const [paidBy, setPaidBy] = useState<"all" | HoursPlan>("all");
   const [open, setOpen] = useState<HoursRefundRow | "manual" | null>(null);
+  const [openCase, setOpenCase] = useState<RefundCase | null>(null);
+  const all = useMemo<Row[]>(() => [...rows, ...cases.map((c) => ({ case: c }))], [rows, cases]);
   const [saved, setSaved] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const focus = useReturnFocus();
-  // Paid-type first, then status: each pill counts the rows it would show with the other filter kept.
-  const byPlan = useMemo(() => (paidBy === "all" ? rows : rows.filter((r) => r.plan === paidBy)), [rows, paidBy]);
+  // Paid-type first, then status: each pill counts the rows it would show with the other filter kept. A case has no
+  // paid type, so it is under All only.
+  const byPlan = useMemo(() => (paidBy === "all" ? all : all.filter((r) => !isCase(r) && r.plan === paidBy)), [all, paidBy]);
   const counts = useMemo(() => {
     const c = { all: byPlan.length } as Record<Filter, number>;
     for (const s of STATES) c[s] = 0;
-    for (const r of byPlan) c[r.state] += 1;
+    for (const r of byPlan) c[stateOf(r)] += 1;
     return c;
   }, [byPlan]);
   const planCounts = useMemo(() => {
-    const inState = filter === "all" ? rows : rows.filter((r) => r.state === filter);
-    return { all: inState.length, monthly: inState.filter((r) => r.plan === "monthly").length, upfront: inState.filter((r) => r.plan === "upfront").length };
-  }, [rows, filter]);
-  const list = filter === "all" ? byPlan : byPlan.filter((r) => r.state === filter);
-  const close = () => { setOpen(null); focus.restore(); };
+    const inState = filter === "all" ? all : all.filter((r) => stateOf(r) === filter);
+    const plan = (p: HoursPlan) => inState.filter((r) => !isCase(r) && r.plan === p).length;
+    return { all: inState.length, monthly: plan("monthly"), upfront: plan("upfront") };
+  }, [all, filter]);
+  const list = filter === "all" ? byPlan : byPlan.filter((r) => stateOf(r) === filter);
+  const close = () => { setOpen(null); setOpenCase(null); focus.restore(); };
   const done = (text: string, key: string | null) => {
     close();
     setSaved(text);
@@ -382,7 +406,7 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
     router.refresh();
   };
 
-  const columns: SmartColumn<HoursRefundRow>[] = [
+  const hoursColumns: SmartColumn<HoursRefundRow>[] = [
     {
       key: "company", header: "Company name", fixed: true, sortValue: (r) => r.company, csv: (r) => r.company,
       cell: (r) => <Link href={`/admin/companies/${encodeURIComponent(r.employerId)}?tab=payments`} className="block max-w-[12rem] truncate font-medium underline-offset-2 hover:underline focus-visible:underline" title={r.company}>{r.company}</Link>,
@@ -518,6 +542,63 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
     },
   ];
 
+  const byKey = new Map(hoursColumns.map((c) => [c.key, c]));
+  const col = (key: string, c?: Parameters<typeof lift>[1]) => lift(byKey.get(key)!, c);
+  const money = (minor: number | null, cur: string) => (minor == null ? <span className="text-text-subtle">Unknown</span> : <span className="nums whitespace-nowrap">{m(minor, cur)}</span>);
+  const columns: SmartColumn<Row>[] = [
+    col("company", { cell: (c) => <Link href={`/admin/companies/${encodeURIComponent(c.employerId)}?tab=payments`} className="block max-w-[12rem] truncate font-medium underline-offset-2 hover:underline focus-visible:underline" title={c.company}>{c.company}</Link>, sortValue: (c) => c.company, csv: (c) => c.company }),
+    {
+      key: "case", header: "Refund for", sortValue: (r) => (isCase(r) ? EMP_REFUND_KIND_LABEL[r.case.kind] : "Hours this month"),
+      csv: (r) => (isCase(r) ? `${EMP_REFUND_KIND_LABEL[r.case.kind]}: ${r.case.why}` : r.plan === "upfront" ? "Hours, paid upfront" : `Hours, month ${r.month ?? "-"}`),
+      cell: (r) =>
+        isCase(r) ? (
+          <div className="w-[13rem]">
+            <p className="font-medium">{EMP_REFUND_KIND_LABEL[r.case.kind]}</p>
+            <p className="text-xs text-text-subtle">{r.case.why}</p>
+          </div>
+        ) : (
+          <span className="whitespace-nowrap text-text-subtle">{r.plan === "upfront" ? "Hours, paid upfront" : "Hours this month"}</span>
+        ),
+    },
+    col("fpoc"),
+    col("phone", { cell: (c) => (c.phone ? <a href={`tel:${c.phone.replace(/\s+/g, "")}`} className="nums whitespace-nowrap hover:underline">{c.phone}</a> : NONE), csv: (c) => c.phone ?? "" }),
+    col("email", { cell: (c) => (c.email ? <a href={`mailto:${c.email}`} className="block max-w-[13rem] truncate hover:underline" title={c.email}>{c.email}</a> : NONE), csv: (c) => c.email ?? "" }),
+    col("offer"),
+    col("candidate", { cell: (c) => (c.candidate ? <span className="block max-w-[10rem] truncate" title={c.candidate}>{c.candidate}</span> : NONE), sortValue: (c) => c.candidate, csv: (c) => c.candidate }),
+    col("band"),
+    col("timesheet"),
+    col("paid", { cell: (c) => <div className="flex flex-col items-end">{money(c.paidMinor, c.currency)}<DateCell r={c} today={today} /></div>, sortValue: (c) => c.paidMinor, csv: (c) => (c.paidMinor == null ? "Unknown" : `${c.currency} ${c.paidMinor / 100}`) }),
+    col("promo"),
+    col("cycle"),
+    col("expected"),
+    col("fixedoff"),
+    col("worked"),
+    col("leave"),
+    col("balance"),
+    {
+      ...col("refund", { sortValue: (c) => c.owedMinor, csv: (c) => (c.status === "to_refund" || c.status === "check" ? (c.owedMinor == null ? "Unknown" : `${c.currency} ${c.owedMinor / 100}`) : EMP_REFUND_STATUS_LABEL[c.status]) }),
+      cell: (r) => {
+        if (!isCase(r)) return byKey.get("refund")!.cell(r);
+        const c = r.case;
+        const ref = c.refunds.findLast((x) => x.reference)?.reference;
+        const due = c.status === "to_refund" || c.status === "check";
+        return (
+          <div className={cn("flex flex-col items-end gap-1 rounded-md transition-colors duration-700 motion-reduce:transition-none", flash === c.key && "bg-success-soft")}>
+            {due ? (c.owedMinor == null ? <p className="text-xs whitespace-nowrap text-text-subtle">Amount unknown</p> : c.owedMinor ? <p className="nums whitespace-nowrap font-medium">{m(Math.max(0, c.owedMinor - c.refundedMinor), c.currency)}</p> : null) : null}
+            {due && c.refundedMinor > 0 && c.owedMinor ? <p className="text-xs whitespace-nowrap text-text-subtle nums">{m(c.refundedMinor, c.currency)} of {m(c.owedMinor, c.currency)} back</p> : null}
+            {!due || c.status === "check" ? <StatusBadge tone={CASE_TONE[c.status]} label={EMP_REFUND_STATUS_LABEL[c.status]} /> : null}
+            {ref && !due ? <ReferenceCell reference={ref} /> : null}
+            {canWrite && c.action && due ? (
+              <button type="button" onClick={() => { focus.remember(); setSaved(null); setOpenCase(c); }} className={cn(buttonClass({ variant: "primary", size: "sm" }), "whitespace-nowrap")}>
+                Record refund
+              </button>
+            ) : null}
+          </div>
+        );
+      },
+    },
+  ];
+
   const pill = (key: Filter, label: string) => (
     <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("min-h-8 rounded px-3 whitespace-nowrap transition-colors touch:min-h-11", FOCUS, filter === key ? "bg-[color:var(--admin-panel-2)] font-medium text-foreground" : "text-text-subtle hover:text-foreground")}>
       {label} <span className="nums text-text-subtle">{counts[key].toLocaleString("en-IN")}</span>
@@ -538,15 +619,19 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
       <SmartTable
         columns={columns}
         rows={list}
-        rowKey={(r) => r.proposalId}
-        caption="Employer refunds for hours not worked"
+        rowKey={keyOf}
+        caption="Employer refunds"
         exportName="Employer refunds"
-        storageKey="emp-hours-refunds-v5"
+        storageKey="emp-hours-refunds-v6"
         pageSize={10}
         initialSort={[]}
-        searchText={(r) => `${r.company} ${r.fpoc ?? ""} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate} ${r.role} ${r.band ?? ""}`}
-        searchPlaceholder="Search company, FPOC, candidate"
-        empty={filter === "all" ? "No running internships." : `No rows: ${HOURS_STATE_LABEL[filter as HoursState].toLowerCase()}.`}
+        searchText={(r) =>
+          isCase(r)
+            ? `${r.case.company} ${r.case.email ?? ""} ${r.case.phone ?? ""} ${(r.case.phone ?? "").replace(/\s+/g, "")} ${r.case.candidate} ${EMP_REFUND_KIND_LABEL[r.case.kind]} ${r.case.orderId ?? ""} ${r.case.extraPaymentId ?? ""} ${r.case.refunds.map((x) => x.reference ?? "").join(" ")}`
+            : `${r.company} ${r.fpoc ?? ""} ${r.email ?? ""} ${r.phone ?? ""} ${(r.phone ?? "").replace(/\s+/g, "")} ${r.candidate} ${r.role} ${r.band ?? ""}`
+        }
+        searchPlaceholder="Search company, FPOC, candidate, order"
+        empty={filter === "all" ? "Nothing to refund." : `No rows: ${HOURS_STATE_LABEL[filter as HoursState].toLowerCase()}.`}
         toolbar={
           <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
             <div role="group" aria-label="Paid" className="inline-flex max-w-full flex-wrap rounded-md border border-[color:var(--admin-rule)] p-0.5 text-sm">
@@ -563,6 +648,7 @@ export function EmployerHoursRefundsTable({ rows, sheets = {}, canWrite }: { row
           </div>
         }
       />
+      {openCase ? <RecordDialog r={openCase} today={today} onClose={close} onSaved={(t) => done(t, openCase.key)} /> : null}
       {open === "manual" ? <ManualDialog rows={rows} onClose={close} onSaved={(t) => done(t, null)} /> : open ? <LogDialog r={open} onClose={close} onSaved={(t) => done(t, open.proposalId)} /> : null}
     </div>
   );

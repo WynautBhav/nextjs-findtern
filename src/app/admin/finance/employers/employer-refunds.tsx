@@ -1,6 +1,5 @@
 import { FinanceHeader } from "@/components/admin/finance/finance-header";
 import { EmployerHoursRefundsTable } from "@/components/admin/finance/employer-hours-refunds-table";
-import { EmployerRefundsTable } from "@/components/admin/finance/employer-refunds-table";
 import { ViewTabs } from "@/components/admin/finance/section-view";
 import { AdminLoadError, Panel } from "@/components/admin/panel";
 import { addMoney, formatMoneyTotal, NO_MONEY } from "@/lib/admin/billing/currency";
@@ -8,23 +7,29 @@ import { employerTabItems, financeHref } from "@/lib/admin/finance/contract";
 import type { HoursRefundRow } from "@/lib/admin/finance/employer-hours-refund";
 import { loadEmployerHoursRefunds } from "@/lib/admin/finance/employer-hours-refund-load";
 import { loadEmployerRefundCases } from "@/lib/admin/finance/employer-refund-cases-load";
+import { CASE_LIST_STATE, caseInRefundList, type RefundCase } from "@/lib/admin/finance/employer-refund-cases";
 import { allows } from "@/lib/admin/permissions";
 import { getSession } from "@/lib/auth";
 import { todayIst } from "@/lib/offer";
 
-/** The header's one line: what the hours owe back (₹ and $ apart), and how many months still wait on a timesheet. */
-function finding(rows: HoursRefundRow[]): string {
-  const due = rows.filter((r) => r.state === "refund");
-  const total = due.reduce((m, r) => addMoney(m, r.refundMinor, r.currency), NO_MONEY);
+/** The header's one line: what is owed back (₹ and $ apart) on the rows under To refund, and how many months still wait on a timesheet. */
+function finding(rows: HoursRefundRow[], cases: RefundCase[]): string {
+  const hoursDue = rows.filter((r) => r.state === "refund");
+  const casesDue = cases.filter((c) => CASE_LIST_STATE[c.status] === "refund");
+  const count = hoursDue.length + casesDue.length;
+  let total = NO_MONEY;
+  for (const r of hoursDue) total = addMoney(total, r.refundMinor, r.currency);
+  for (const c of casesDue) if (c.owedMinor != null) total = addMoney(total, Math.max(0, c.owedMinor - c.refundedMinor), c.currency);
+  const unknown = casesDue.filter((c) => c.owedMinor == null).length;
   const waiting = rows.filter((r) => r.state === "waiting").length;
-  const owed = due.length ? `${formatMoneyTotal(total, "split")} to refund on ${due.length} ${due.length === 1 ? "engagement" : "engagements"}` : "Nothing to refund";
+  const owed = count ? `${formatMoneyTotal(total, "split")} to refund on ${count} ${count === 1 ? "row" : "rows"}${unknown ? ` (${unknown} amount unknown)` : ""}` : "Nothing to refund";
   return `${owed}${waiting ? ` · ${waiting} waiting on a timesheet` : ""}.`;
 }
 
 /**
  * Billing › Employers › Refunds (owner sketch, 4 Dec 2026): each running internship's current month, hours worked against
- * hours paid, and the refund, with Log refund and Add a manual refund. Below it, every earlier refund case (duplicate or
- * wrong payments, offers not hired, timesheet credits, refunded orders), unchanged.
+ * hours paid, and the refund, with Log refund and Add a manual refund. The payment cases (paid twice, wrong amount, offers
+ * not hired, unused hours of an earlier month, refunded orders) are rows of the same list (owner, 5 Dec 2026: one list).
  */
 export async function EmployerRefunds() {
   const today = todayIst();
@@ -34,28 +39,15 @@ export async function EmployerRefunds() {
   const retry = financeHref("employers", { view: "refunds" });
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
-      <FinanceHeader section="employers" subtitle={hours ? finding(hours.rows) : undefined} />
+      <FinanceHeader section="employers" subtitle={hours && cases ? finding(hours.rows, cases.filter(caseInRefundList)) : undefined} />
       <ViewTabs label="Employer billing" active="refunds" items={employerTabItems()} />
-      {hours ? (
-        <EmployerHoursRefundsTable rows={hours.rows} sheets={hours.sheets} canWrite={mayWrite} />
+      {hours && cases ? (
+        <EmployerHoursRefundsTable rows={hours.rows} cases={cases.filter(caseInRefundList)} sheets={hours.sheets} canWrite={mayWrite} today={today} />
       ) : (
         <Panel>
           <AdminLoadError what="the refunds" retryHref={retry} />
         </Panel>
       )}
-      <section aria-labelledby="emp-other-refunds" className="space-y-2 pt-2">
-        <div>
-          <h2 id="emp-other-refunds" className="text-base font-semibold">Other refund cases</h2>
-          <p className="text-sm text-text-subtle">Duplicate or wrong payments, offers not hired, timesheet credits and past refunds.</p>
-        </div>
-        {cases ? (
-          <EmployerRefundsTable rows={cases} canWrite={mayWrite} today={today} />
-        ) : (
-          <Panel>
-            <AdminLoadError what="the payment refunds" retryHref={retry} />
-          </Panel>
-        )}
-      </section>
     </div>
   );
 }
