@@ -243,3 +243,20 @@ test("one Refunds list: only plain paid orders with nothing owed or refunded dro
   assert.equal(CASE_LIST_STATE.check, "refund");
   assert.equal(CASE_LIST_STATE.credited, "refunded");
 });
+
+test("an open credit for a month the hours list shows is not listed twice; other months and closed credits stay", async () => {
+  const { coveredByHours } = await import("./employer-refund-cases.ts");
+  const hours = [
+    { proposalId: "p1", plan: "monthly", month: 2, state: "refund" },
+    { proposalId: "p2", plan: "upfront", month: 1, state: "none" },
+    { proposalId: "p4", plan: "monthly", month: 1, state: "waiting" },
+  ];
+  const c = (proposalId: string, month: number, status: "to_refund" | "check" | "refunded" | "credited" | "not_refundable" = "to_refund") => ({ status, hireMonth: { proposalId, month } });
+  assert.equal(coveredByHours(c("p1", 2), hours), true); // same hire, same month
+  assert.equal(coveredByHours(c("p1", 1), hours), false); // an earlier month: still owed, listed
+  assert.equal(coveredByHours(c("p2", 3), hours), true); // upfront: the hours row covers the whole contract
+  assert.equal(coveredByHours(c("p3", 2), hours), false); // a hire not on the hours list
+  assert.equal(coveredByHours(c("p1", 2, "refunded"), hours), false); // history stays
+  assert.equal(coveredByHours({ status: "to_refund", hireMonth: null }, hours), false); // not a credit
+  assert.equal(coveredByHours(c("p4", 1), hours), false); // the hours row still waits on its timesheet: the credit stays
+});

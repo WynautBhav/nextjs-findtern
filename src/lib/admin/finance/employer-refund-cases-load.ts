@@ -42,7 +42,7 @@ export async function loadEmployerRefundCases(): Promise<RefundCase[]> {
         ),
       ),
     db
-      .select({ id: C.id, employerId: C.employerId, status: C.status, monthStart: C.monthStart, monthIndex: C.monthIndex, currency: C.currency, hoursPaid: C.hoursPaid, hoursWorked: C.hoursWorked, amountMinor: C.amountMinor, reason: C.reason, referenceId: C.referenceId, createdAt: C.createdAt, resolvedAt: C.resolvedAt, company: E.companyName, email: E.companyEmail, cc: E.countryCode, phone: E.phoneNumber, firstName: schema.users.firstName, lastName: schema.users.lastName })
+      .select({ id: C.id, employerId: C.employerId, proposalId: C.proposalId, status: C.status, monthStart: C.monthStart, monthIndex: C.monthIndex, currency: C.currency, hoursPaid: C.hoursPaid, hoursWorked: C.hoursWorked, amountMinor: C.amountMinor, reason: C.reason, referenceId: C.referenceId, createdAt: C.createdAt, resolvedAt: C.resolvedAt, company: E.companyName, email: E.companyEmail, cc: E.countryCode, phone: E.phoneNumber, firstName: schema.users.firstName, lastName: schema.users.lastName })
       .from(C)
       .leftJoin(E, eq(E.id, C.employerId))
       .leftJoin(schema.proposals, eq(schema.proposals.id, C.proposalId))
@@ -129,6 +129,8 @@ export async function loadEmployerRefundCases(): Promise<RefundCase[]> {
       referenceId: c.referenceId,
       createdAt: iso(c.createdAt),
       resolvedAt: iso(c.resolvedAt),
+      proposalId: c.proposalId,
+      monthIndex: c.monthIndex,
     })),
   });
 }

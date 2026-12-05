@@ -7,7 +7,7 @@ import { employerTabItems, financeHref } from "@/lib/admin/finance/contract";
 import type { HoursRefundRow } from "@/lib/admin/finance/employer-hours-refund";
 import { loadEmployerHoursRefunds } from "@/lib/admin/finance/employer-hours-refund-load";
 import { loadEmployerRefundCases } from "@/lib/admin/finance/employer-refund-cases-load";
-import { CASE_LIST_STATE, caseInRefundList, type RefundCase } from "@/lib/admin/finance/employer-refund-cases";
+import { CASE_LIST_STATE, caseInRefundList, coveredByHours, type RefundCase } from "@/lib/admin/finance/employer-refund-cases";
 import { allows } from "@/lib/admin/permissions";
 import { getSession } from "@/lib/auth";
 import { todayIst } from "@/lib/offer";
@@ -37,12 +37,13 @@ export async function EmployerRefunds() {
   const [hours, cases, session] = await Promise.all([loadEmployerHoursRefunds().catch(fail("hours refunds")), loadEmployerRefundCases().catch(fail("refund cases")), getSession()]);
   const mayWrite = allows(session?.permissions, ["transactions:write"]);
   const retry = financeHref("employers", { view: "refunds" });
+  const listed = hours && cases ? cases.filter((c) => caseInRefundList(c) && !coveredByHours(c, hours.rows)) : null;
   return (
     <div className="container-page section-y space-y-[var(--admin-gap)]">
-      <FinanceHeader section="employers" subtitle={hours && cases ? finding(hours.rows, cases.filter(caseInRefundList)) : undefined} />
+      <FinanceHeader section="employers" subtitle={hours && listed ? finding(hours.rows, listed) : undefined} />
       <ViewTabs label="Employer billing" active="refunds" items={employerTabItems()} />
-      {hours && cases ? (
-        <EmployerHoursRefundsTable rows={hours.rows} cases={cases.filter(caseInRefundList)} sheets={hours.sheets} canWrite={mayWrite} today={today} />
+      {hours && listed ? (
+        <EmployerHoursRefundsTable rows={hours.rows} cases={listed} sheets={hours.sheets} canWrite={mayWrite} today={today} />
       ) : (
         <Panel>
           <AdminLoadError what="the refunds" retryHref={retry} />

@@ -79,6 +79,9 @@ export type CaseCredit = {
   referenceId: string | null;
   createdAt: string | null;
   resolvedAt: string | null;
+  /** The hire and engagement month the credit is for (one credit per month). */
+  proposalId?: string;
+  monthIndex?: number;
 };
 export type RefundCasesInput = { orders: readonly CaseOrder[]; proposals: ReadonlyMap<string, CaseProposal>; credits: readonly CaseCredit[] };
 
@@ -112,6 +115,8 @@ export type RefundCase = {
   creditId: string | null;
   /** How Record refund records it; null when nothing can be recorded. */
   action: "order" | "extra" | "surplus" | null;
+  /** A timesheet credit's hire and month, so the one list can tell when the hours row already covers it. */
+  hireMonth?: { proposalId: string; month: number } | null;
 };
 
 const cur = (c: string | null | undefined): "INR" | "USD" => (String(c ?? "").toUpperCase() === "USD" ? "USD" : "INR");
@@ -283,6 +288,7 @@ export function refundCases(input: RefundCasesInput): RefundCase[] {
       extraPaymentId: null,
       creditId: c.id,
       action: s === "pending" ? "surplus" : null,
+      hireMonth: c.proposalId && c.monthIndex != null ? { proposalId: c.proposalId, month: c.monthIndex } : null,
     });
   }
 
@@ -326,6 +332,19 @@ export const isRefundStatus = (s: string): s is EmpRefundStatus => (REFUND_STATU
  * out (nothing to do on it); every other case stays, so no money owed or given back drops off the screen.
  */
 export const caseInRefundList = (c: Pick<RefundCase, "kind" | "status" | "refundedMinor">): boolean => !(c.kind === "order" && c.status === "not_refundable" && c.refundedMinor === 0);
+
+/**
+ * An open timesheet credit for a month the hours list already shows (that hire's current month, or any month of a contract
+ * paid upfront, which the hours row covers whole) once that row has worked the month out: the hours row is the one to act
+ * on, so the credit is not listed again and the month is not counted twice. The server already refuses to give one month back twice. Closed credits stay as history.
+ */
+export function coveredByHours(c: Pick<RefundCase, "status" | "hireMonth">, hours: readonly { proposalId: string; plan: string; month: number | null; state: string }[]): boolean {
+  const hm = c.hireMonth;
+  if (!hm || (c.status !== "to_refund" && c.status !== "check")) return false;
+  // Only when the hours row has worked the month out; while it waits (timesheet, payment, start) the credit stays listed.
+  return hours.some((h) => h.proposalId === hm.proposalId && (h.plan === "upfront" || h.month === hm.month) && DECIDED.has(h.state));
+}
+const DECIDED = new Set(["refund", "if_ended", "refunded", "none"]);
 
 /** Which status pill of the one list a case sits under: Check with To refund (both need an action), Rolled over with Refunded. */
 export const CASE_LIST_STATE = { to_refund: "refund", check: "refund", refunded: "refunded", credited: "refunded", not_refundable: "none" } as const satisfies Record<EmpRefundStatus, string>;
