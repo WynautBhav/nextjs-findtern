@@ -2,10 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Download } from "lucide-react";
 
 import { DateInput } from "@/components/admin/date-input";
 import { StatusBadge, type StatusTone } from "@/components/admin/status-badge";
-import { SmartTable, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { SmartTable, ViewDocButton, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { NEW_TAB_ATTRS, NEW_TAB_HINT } from "@/components/ui/new-tab";
+import { documentHref } from "@/lib/admin/finance/documents";
 import { buttonClass } from "@/components/ui/button";
 import { useReturnFocus } from "@/components/ui/return-focus";
 import { announce, GrantDialog, RevokeDialog, SubscriptionNotice } from "@/app/admin/subscriptions/subscription-actions";
@@ -29,6 +32,19 @@ import { cn } from "@/lib/utils";
 
 const NONE = <span className="text-text-subtle">—</span>;
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
+type ProInvoice = NonNullable<ProTableRow["invoices"]>[number];
+/** One line per invoice, stacked the same way in every invoice column so a row's date, number and buttons line up. */
+function invoiceLines(r: ProTableRow, line: (i: ProInvoice) => React.ReactNode) {
+  if (!r.invoices?.length) return <span className="whitespace-nowrap text-text-subtle">{r.source === "manual" ? "Granted, no invoice" : "No invoice"}</span>;
+  return (
+    <ul className="space-y-1">
+      {r.invoices.map((i) => (
+        <li key={i.paymentId} className="flex min-h-8 items-center whitespace-nowrap">{line(i)}</li>
+      ))}
+    </ul>
+  );
+}
 const DATE = "h-9 rounded-md border border-ink-300 bg-transparent px-2 text-sm nums outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 touch:h-11";
 const TONE: Record<ProStatus, StatusTone> = { active: "success", expired: "neutral", revoked: "danger" };
 const m = (minor: number, cur: string | null) => formatMoney(minor, cur ?? "INR", { zeroLabel: false, decimals: 2 });
@@ -143,7 +159,32 @@ export function EmployerProTable({ rows, today, canWrite }: { rows: ProTableRow[
           </div>
         ),
     },
-    { key: "currency", header: "Currency", sortValue: (r) => cur(r), csv: (r) => cur(r), cell: (r) => <span className="font-medium">{cur(r) === "USD" ? "USD ($)" : "INR (₹)"}</span> },
+    { key: "currency", header: "Currency", sortValue: (r) => cur(r), csv: (r) => cur(r), cell: (r) => <span className="font-medium">{cur(r) === "USD" ? "USD ($)" : "INR (₹)"}</span> },    // Every Pro invoice the company was billed (renewals add one), newest first, one line each across these three columns:
+    // date, number, then view in a window or download (owner, 5 Dec 2026). The invoice date is the day the order settled.
+    {
+      key: "invoiceDate", header: "Invoice date", sortValue: (r) => r.invoices?.[0]?.paidAt ?? null, csv: (r) => (r.invoices ?? []).map((i) => (i.paidAt ? day(i.paidAt) : "")).join("; "),
+      cell: (r) => invoiceLines(r, (i) => <span className="nums">{i.paidAt ? day(i.paidAt) : "-"}</span>),
+    },
+    {
+      key: "invoiceNo", header: "Invoice no.", sortValue: (r) => r.invoices?.[0]?.number ?? null, csv: (r) => (r.invoices ?? []).map((i) => i.number).join("; "),
+      cell: (r) => invoiceLines(r, (i) => <span className="nums font-medium">{i.number}</span>),
+    },
+    {
+      key: "invoice", header: "Invoice",
+      cell: (r) =>
+        invoiceLines(r, (i) => {
+          const href = documentHref("invoice", i.paymentId, "employer");
+          return (
+            <span className="flex items-center gap-3">
+              <ViewDocButton view={{ label: "View", href, title: `Findtern Pro invoice ${i.number} · ${r.company}` }}>View</ViewDocButton>
+              <a href={href} {...NEW_TAB_ATTRS} aria-label={`Download invoice ${i.number}${NEW_TAB_HINT}`} className={cn("inline-flex min-h-8 items-center gap-1 rounded-sm text-sm font-medium text-foreground underline-offset-4 hover:underline touch:min-h-11", FOCUS)}>
+                <Download className="size-3.5" aria-hidden />
+                Download
+              </a>
+            </span>
+          );
+        }),
+    },
   ];
   if (canWrite) {
     columns.push({

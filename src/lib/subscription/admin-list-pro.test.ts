@@ -143,3 +143,16 @@ test("the CSV adds CGST, SGST, IGST, GST type and the promo audit after the old 
   const at = (h: string) => body[head.indexOf(h)];
   assert.deepEqual([at("CGST"), at("IGST"), at("GST type"), at("Code applied"), at("Discount"), at("Net payable")], ["0.00", "808.47", "IGST", "PRO10", "600.00", "5300.00"]);
 });
+
+test("invoices: every billed Pro order of the company, newest first; a waived order (no number) is left out", () => {
+  const list = [
+    pay("p1", "a", { paidAt: ago(400), invoiceNumber: "011125-10" }),
+    pay("p2", "a", { paidAt: ago(30), invoiceNumber: "011126-20" }),
+    pay("p3", "a", { paidAt: ago(10), gateway: "promo_full_waiver", amountMinor: 0, invoiceNumber: null }),
+  ];
+  const [row] = buildSubscriptionRows({ employers, payments: list, overrides: {}, config: SUBSCRIPTION_DEFAULTS, now: NOW });
+  assert.deepEqual(row.invoices?.map((i) => [i.paymentId, i.number]), [["p2", "011126-20"], ["p1", "011125-10"]]);
+  assert.equal(row.invoices?.[0].paidAt, ago(30).toISOString());
+  const [granted] = buildSubscriptionRows({ employers, payments: [], overrides: { b: { grantedUntil: "2027-06-01T00:00:00.000Z", grantedAt: ago(5).toISOString(), note: "" } } as never, config: SUBSCRIPTION_DEFAULTS, now: NOW });
+  assert.deepEqual(granted.invoices, []);
+});

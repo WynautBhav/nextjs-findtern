@@ -15,7 +15,7 @@ export async function loadSubscriptionRows(now: Date = new Date()): Promise<{ ro
   const db = getDb();
   const [settled, config, overrides] = await Promise.all([
     db
-      .select({ id: schema.employerPayments.id, employerId: schema.employerPayments.employerId, orderId: schema.employerPayments.orderId, gateway: schema.employerPayments.gateway, status: schema.employerPayments.status, amountMinor: schema.employerPayments.amountMinor, currency: schema.employerPayments.currency, paidAt: schema.employerPayments.paidAt, raw: schema.employerPayments.raw })
+      .select({ id: schema.employerPayments.id, employerId: schema.employerPayments.employerId, orderId: schema.employerPayments.orderId, gateway: schema.employerPayments.gateway, status: schema.employerPayments.status, amountMinor: schema.employerPayments.amountMinor, currency: schema.employerPayments.currency, paidAt: schema.employerPayments.paidAt, raw: schema.employerPayments.raw, invoiceNumber: schema.employerPayments.invoiceNumber })
       .from(schema.employerPayments)
       .where(and(inArray(schema.employerPayments.status, SETTLED_STATUSES), sql`${schema.employerPayments.raw}->>'kind' = 'employer_subscription'`))
       .limit(MAX_PAYMENTS),

@@ -37,6 +37,8 @@ export type SubscriptionPaymentInput = {
   currency: string;
   paidAt: Date | null;
   raw: unknown;
+  /** The GST invoice number, assigned when the order settled; null for a waived order (nothing was billed). */
+  invoiceNumber?: string | null;
 };
 /** The company's profile: its state (or GSTIN, PIN, country) is the place of supply of every Pro order it pays, unless the order froze its own buyer. */
 export type EmployerInput = { id: string; name: string | null; companyEmail: string | null; gstNumber?: string | null; state?: string | null; country?: string | null; city?: string | null; billingPincode?: string | null };
@@ -76,6 +78,8 @@ export type SubscriptionRow = {
    * The newest Pro payment as it was charged, kept even when a later manual grant sets the end date (the fields above then
    * read "manual"): Billing › Employers › Findtern Pro shows its GST and currency on every row. Null with no payment.
    */
+  /** Every Pro invoice this company was billed (renewals add one each), newest first: Billing › Employers › Findtern Pro views and downloads them. */
+  invoices?: { paymentId: string; number: string; paidAt: string | null; amountMinor: number; currency: string }[];
   lastPayment?: { amountMinor: number; exGstMinor: number; gstMinor: number; cgstMinor: number; sgstMinor: number; igstMinor: number; currency: string } | null;
 };
 
@@ -152,6 +156,10 @@ export function buildSubscriptionRows(i: {
       orderRef: latest?.orderId ?? null,
       note: override?.note ?? "",
       revokedAt: override?.revokedAt ?? null,
+      invoices: payments
+        .filter((p) => !!p.invoiceNumber)
+        .map((p) => ({ paymentId: p.id, number: p.invoiceNumber!, paidAt: p.paidAt ? p.paidAt.toISOString() : null, amountMinor: p.amountMinor, currency: p.currency }))
+        .reverse(),
       lastPayment:
         latest && lastFee
           ? { amountMinor: latest.amountMinor, exGstMinor: lastFee.exGstMinor, gstMinor: lastFee.gstMinor ?? 0, cgstMinor: lastFee.cgstMinor ?? 0, sgstMinor: lastFee.sgstMinor ?? 0, igstMinor: lastFee.igstMinor ?? 0, currency: latest.currency }
