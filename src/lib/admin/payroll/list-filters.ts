@@ -1,5 +1,6 @@
 import type { SortValue } from "../finance/multi-sort.ts";
 import type { LegStatus, PayrollCurrency, PayrollDto, PayrollMonthDto } from "./contract.ts";
+import { payrollHeat } from "./heat.ts";
 
 /**
  * Filters, facets and sort values of the Billing › Employers › Payroll list (owner, 5 Dec 2026). Pure, no React.
@@ -79,7 +80,7 @@ export const anyFilter = (f: PayrollFilters) => Object.values(f).some(Boolean);
 const LEG_RANK: Record<LegStatus, number> = { overdue: 3, pending: 2, paid: 1 };
 const CURRENCY_ORDER: Record<PayrollCurrency, number> = { INR: 0, USD: 1 };
 
-export type PayrollSortKey = "employer" | "candidate" | "ctc" | "fee" | "lastPaid" | "employerLeg" | "candidateLeg" | "tenure" | "start" | "ended";
+export type PayrollSortKey = "heat" | "employer" | "candidate" | "ctc" | "fee" | "lastPaid" | "employerLeg" | "candidateLeg" | "tenure" | "start" | "ended";
 
 /** One value per sortable column. CTC sorts currency first, then amount (₹ and $ are never compared raw). */
 export function payrollSortValues(today: string): Record<PayrollSortKey, (p: PayrollDto) => SortValue> {
@@ -88,6 +89,7 @@ export function payrollSortValues(today: string): Record<PayrollSortKey, (p: Pay
     return v ? LEG_RANK[v.status] : 0;
   };
   return {
+    heat: (p) => payrollHeat(p, today)?.score ?? -1,
     employer: (p) => p.employerName.toLowerCase(),
     candidate: (p) => p.candidateName.toLowerCase(),
     ctc: (p) => CURRENCY_ORDER[p.currency] * 1e14 + p.annualCtcMinor,
@@ -101,8 +103,9 @@ export function payrollSortValues(today: string): Record<PayrollSortKey, (p: Pay
   };
 }
 
-/** Default order: Active = worst employer leg first, then employer name; Past = latest ended first. */
+/** Default order: Active = hottest first (heat.ts), then employer name; Past = latest ended first. */
 export const DEFAULT_SORT = {
-  active: [{ key: "employerLeg", dir: "desc" }, { key: "employer", dir: "asc" }],
+  // Hottest first (lib/admin/payroll/heat.ts), then by employer.
+  active: [{ key: "heat", dir: "desc" }, { key: "employer", dir: "asc" }],
   past: [{ key: "ended", dir: "desc" }],
 } as const;

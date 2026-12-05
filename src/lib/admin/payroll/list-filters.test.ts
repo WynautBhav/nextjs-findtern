@@ -89,7 +89,7 @@ test("employers present, by name", () => {
   assert.deepEqual(list.map((e) => e.name), [...list.map((e) => e.name)].sort());
 });
 
-test("sort: CTC runs currency first then amount; legs rank Overdue > Pending > Paid; default is worst leg then employer", () => {
+test("sort: CTC runs currency first then amount; legs rank Overdue > Pending > Paid; default is hottest first then employer", () => {
   const v = payrollSortValues(TODAY);
   const byCtc = sortRows(ROWS, [{ key: "ctc", dir: "asc" }], (r, k) => v[k as keyof typeof v](r));
   const firstUsd = byCtc.findIndex((p) => p.currency === "USD");
@@ -98,11 +98,11 @@ test("sort: CTC runs currency first then amount; legs rank Overdue > Pending > P
   assert.deepEqual(inr, [...inr].sort((a, b) => a - b));
 
   const sorted = sortRows(ROWS, DEFAULT_SORT.active as unknown as SortKey[], (r, k) => v[k as keyof typeof v](r));
-  const ranks = sorted.map((p) => v.employerLeg(p) as number);
-  assert.deepEqual(ranks, [...ranks].sort((a, b) => b - a));
-  assert.equal(v.employerLeg(sorted[0]), 3);
-  // inside one rank, employer names ascend
-  const top = sorted.filter((p) => v.employerLeg(p) === 3).map((p) => p.employerName.toLowerCase());
+  const heats = sorted.map((p) => v.heat(p) as number);
+  assert.deepEqual(heats, [...heats].sort((a, b) => b - a));
+  // inside one heat score, employer names ascend
+  const topScore = heats[0];
+  const top = sorted.filter((p) => v.heat(p) === topScore).map((p) => p.employerName.toLowerCase());
   assert.deepEqual(top, [...top].sort());
 
   const past = ROWS.map((p, i) => ({ ...p, deactivatedAt: `2026-0${1 + (i % 9)}-15` }));

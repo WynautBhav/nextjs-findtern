@@ -6,6 +6,9 @@ import { Banknote } from "lucide-react";
 
 import { FILTER_SELECT } from "@/components/admin/filter-controls";
 import { SmartTable, type SmartColumn } from "@/components/admin/finance/smart-table";
+import { HeatGuide } from "@/components/admin/heat/heat-guide";
+import { HeatMark } from "@/components/admin/heat/heat-mark";
+import { PAYROLL_HEAT_GUIDE, payrollHeat } from "@/lib/admin/payroll/heat";
 import { AdminEmpty, Panel } from "@/components/admin/panel";
 import { PayrollFormDialog } from "@/components/admin/payroll/payroll-form-dialog";
 import { PayrollMonthsDrawer } from "@/components/admin/payroll/payroll-months-drawer";
@@ -116,16 +119,26 @@ function PayrollTable({ payrolls, mode, canWrite, today }: { payrolls: PayrollDt
 
   const columns = useMemo<SmartColumn<PayrollDto>[]>(() => {
     const cols: SmartColumn<PayrollDto>[] = [
+      // Heat (owner, 5 Dec 2026): which payroll needs an admin first, the shared Hot / Warm / Calm scale. Active only.
+      ...(active
+        ? [{
+            key: "heat",
+            header: "Heat",
+            sortValue: sortValue.heat,
+            csv: (p: PayrollDto) => { const h = payrollHeat(p, today); return h ? `${h.level} ${h.score}: ${h.why}` : ""; },
+            cell: (p: PayrollDto) => { const h = payrollHeat(p, today); return h ? <HeatMark heat={h} id={p.id} compact /> : <span className="text-text-subtle">—</span>; },
+          } satisfies SmartColumn<PayrollDto>]
+        : []),
       // Employer, candidate and email each in their own column (owner, 5 Dec 2026), each sortable and in the CSV.
-      { key: "employer", header: "Employer", fixed: true, sortValue: sortValue.employer, csv: (p) => p.employerName, cell: (p) => <Link href={`/admin/companies/${encodeURIComponent(p.employerId)}?tab=payments`} className={cn("block max-w-[10rem] truncate font-medium underline-offset-2 hover:underline", FOCUS)} title={p.employerName}>{p.employerName}</Link> },
-      { key: "candidate", header: "Candidate", sortValue: sortValue.candidate, csv: (p) => p.candidateName, cell: (p) => <Link href={`/admin/interns/${encodeURIComponent(p.candidateId)}`} className={cn("block max-w-[10rem] truncate underline-offset-2 hover:underline", FOCUS)} title={p.candidateName}>{p.candidateName}</Link> },
+      { key: "employer", header: "Employer", fixed: true, sortValue: sortValue.employer, csv: (p) => p.employerName, cell: (p) => <Link href={`/admin/companies/${encodeURIComponent(p.employerId)}?tab=payments`} className={cn("block max-w-[8rem] truncate font-medium underline-offset-2 hover:underline", FOCUS)} title={p.employerName}>{p.employerName}</Link> },
+      { key: "candidate", header: "Candidate", sortValue: sortValue.candidate, csv: (p) => p.candidateName, cell: (p) => <Link href={`/admin/interns/${encodeURIComponent(p.candidateId)}`} className={cn("block max-w-[8rem] truncate underline-offset-2 hover:underline", FOCUS)} title={p.candidateName}>{p.candidateName}</Link> },
       {
         key: "email",
         header: "Email",
         sortValue: (p) => p.candidateEmail.toLowerCase(),
         csv: (p) => p.candidateEmail,
         cell: (p) => (
-          <a href={`mailto:${p.candidateEmail}`} className="block max-w-[11rem] truncate text-text-subtle hover:text-foreground hover:underline" title={p.candidateEmail}>
+          <a href={`mailto:${p.candidateEmail}`} className="block max-w-[8rem] truncate text-text-subtle hover:text-foreground hover:underline" title={p.candidateEmail}>
             {p.candidateEmail}
           </a>
         ),
@@ -226,6 +239,7 @@ function PayrollTable({ payrolls, mode, canWrite, today }: { payrolls: PayrollDt
       empty="No payroll matches."
       toolbar={
         <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+          {active ? <HeatGuide guide={PAYROLL_HEAT_GUIDE} /> : null}
           {groups.map((g) => {
             const pill = (value: string, label: string) => (
               <button
