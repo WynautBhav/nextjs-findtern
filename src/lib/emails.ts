@@ -481,6 +481,17 @@ export const emails = templatedSet("", {
   }),
 
   /** Monthly payroll invoice for a company (Billing > Employers > Payroll). The invoice is attached; no candidate name or pay detail in the mail. */
+  /** Admin › Invoices & billing › Send invoice: the invoice attached, to any party (company, candidate or college). */
+  invoiceSent: (o: { name: string; invoiceNumber: string; amount: string }): EmailContent => ({
+    subject: `Your Findtern invoice ${o.invoiceNumber}`,
+    preheader: `Invoice ${o.invoiceNumber} for ${o.amount} is attached.`,
+    heading: "Your invoice",
+    greeting: hi(o.name),
+    lines: ["Your Findtern invoice is attached to this email. Open it in your browser to view, print or save it as a PDF."],
+    facts: [["Invoice number", o.invoiceNumber], ["Amount", o.amount]],
+    reason: "You’re receiving this because Findtern issued this invoice to you.",
+  }),
+
   payrollInvoiceIssued: (o: { employerName: string; invoiceNumber: string; month: string; amount: string; dueOn: string }): EmailContent => ({
     subject: `Findtern invoice ${o.invoiceNumber} for ${o.month}`,
     preheader: `Invoice ${o.invoiceNumber} for ${o.amount} is due on ${o.dueOn}.`,

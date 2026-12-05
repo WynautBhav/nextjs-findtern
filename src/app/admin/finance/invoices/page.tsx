@@ -1,9 +1,16 @@
 import type { Metadata } from "next";
 
-import { NONE, pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
+import { BillingInvoicesTable } from "@/components/admin/finance/billing-invoices-table";
+import { FinanceHeader } from "@/components/admin/finance/finance-header";
+import { NONE, pillRow, SectionView, ViewTabs, type WorkLink } from "@/components/admin/finance/section-view";
+import { AdminLoadError, Panel } from "@/components/admin/panel";
 import { StatusBadge } from "@/components/admin/status-badge";
 import type { Column } from "@/components/admin/data-table";
-import { FILTERS, VIEWS } from "@/lib/admin/finance/contract";
+import { billingTotals, type BillingInvoiceRow } from "@/lib/admin/finance/billing-invoices";
+import { loadBillingInvoices } from "@/lib/admin/finance/billing-invoices-load";
+import { FILTERS, financeHref, VIEW_LABEL, VIEWS } from "@/lib/admin/finance/contract";
+import { allows } from "@/lib/admin/permissions";
+import { getSession } from "@/lib/auth";
 import type { DocumentRow } from "@/lib/admin/finance/documents";
 import { listFinanceDocuments } from "@/lib/admin/finance/documents-load";
 import { flattenParams, parsePageRequest, type RawSearchParams } from "@/lib/admin/params";
@@ -39,12 +46,39 @@ const COLUMNS: Column<DocumentRow>[] = [
   { header: "Date", cell: (r) => formatDate(r.date) },
 ];
 
-/** Invoices & billing: every document Finance issues (tax invoices, manual invoices, credit notes, advice, vouchers), one list. */
+const FIXED_DOC = { manual: "manual", "credit-notes": "credit-note", advice: "advice" } as const;
+
+/**
+ * The notebook list (owner, 5 Dec 2026): every issued invoice with number, date, invoice to, total, currency, CGST+SGST,
+ * IGST, status and category, and per row view, download and Send invoice.
+ */
+async function InvoicesView() {
+  const [rows, session] = await Promise.all([loadBillingInvoices().catch((e) => (console.error("[finance/invoices] billing load", e), null)), getSession()]);
+  const t = rows ? billingTotals(rows) : null;
+  const tabs = VIEWS.invoices.map((k) => ({ key: k as string, label: VIEW_LABEL[k] ?? k, href: financeHref("invoices", { view: k }), count: k === "all" && rows ? rows.length : undefined }));
+  const sub = t ? [`${t.count.toLocaleString("en-IN")} invoices`, t.INR ? `${m(t.INR, "INR")} in ₹` : "", t.USD ? `${m(t.USD, "USD")} in $` : ""].filter(Boolean).join(" · ") : undefined;
+  return (
+    <div className="container-page section-y space-y-[var(--admin-gap)]">
+      <FinanceHeader section="invoices" view="all" subtitle={sub} />
+      <ViewTabs label="Invoices & billing" active="all" items={tabs} />
+      {rows ? (
+        <BillingInvoicesTable rows={rows as BillingInvoiceRow[]} canSend={allows(session?.permissions, ["transactions:write"])} />
+      ) : (
+        <Panel>
+          <AdminLoadError what="the invoices" retryHref={financeHref("invoices")} />
+        </Panel>
+      )}
+    </div>
+  );
+}
+
+/** Invoices & billing: the notebook invoice list, then manual invoices, credit notes and payment advice as their own views. */
 export default async function FinanceInvoicesPage({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
   const view: View = (VIEWS.invoices as readonly string[]).includes(params.view) ? (params.view as View) : "all";
+  if (view === "all") return <InvoicesView />;
   const req = parsePageRequest(params);
-  const fixedDoc = view === "manual" ? "manual" : view === "credit-notes" ? "credit-note" : null;
+  const fixedDoc = FIXED_DOC[view];
   const doc = fixedDoc ?? (params.doc && params.doc in FILTERS.doc ? params.doc : null);
   const currency = params.currency === "INR" || params.currency === "USD" ? params.currency : null;
 
@@ -65,7 +99,7 @@ export default async function FinanceInvoicesPage({ searchParams }: { searchPara
     <SectionView
       section="invoices"
       view={view}
-      views={VIEWS.invoices.map((k) => ({ key: k, count: all ? (k === "all" ? all.length : all.filter((r) => r.kind === (k === "manual" ? "manual" : "credit-note")).length) : undefined }))}
+      views={VIEWS.invoices.map((k) => ({ key: k, count: all && k !== "all" ? all.filter((r) => r.kind === FIXED_DOC[k]).length : undefined }))}
       params={params}
       pills={[...(fixedDoc ? [] : [pillRow("doc", "Document", docCounts)]), pillRow("currency", "Currency", curCounts)]}
       stats={

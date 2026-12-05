@@ -37,7 +37,8 @@ export const VIEWS = {
   // but still open from older links (overview cards, dashboard queues, emails). `payments` stays the default view.
   employers: ["invoices", "promo", "stipend", "payroll", "refunds", "pro", "conversion", "payments", "surplus", "companies"],
   colleges: ["orders", "bonuses", "requests"],
-  invoices: ["all", "manual", "credit-notes"],
+  // `all` is the notebook list of every issued invoice (owner, 5 Dec 2026); payment advice keeps its own view.
+  invoices: ["all", "manual", "credit-notes", "advice"],
 } as const satisfies Record<Exclude<FinanceSection, "overview">, readonly string[]>;
 export type FinanceView<S extends keyof typeof VIEWS> = (typeof VIEWS)[S][number];
 
@@ -61,7 +62,8 @@ export const VIEW_LABEL: Record<string, string> = {
   conversion: "Full-time conversion",
   orders: "Seat orders",
   requests: "Rollover & withdrawals",
-  all: "All documents",
+  all: "Invoices",
+  advice: "Payment advice",
   manual: "Manual invoices",
   "credit-notes": "Credit notes",
 };

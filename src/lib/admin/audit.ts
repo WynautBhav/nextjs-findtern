@@ -58,6 +58,7 @@ export const AUDIT_ACTIONS = {
   "college.billing_update": "Edited a college's billing details",
   "college.payout_paid": "Marked a college payout paid",
   "college.bonus_paid": "Logged a college bonus payment",
+  "invoice.sent": "Sent an invoice to its customer",
   "mail_template.update": "Edited the words of an automated email",
   "mail_template.reset": "Reset an automated email to its default words",
   "college.payout_reject": "Rejected a college payout request",
