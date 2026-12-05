@@ -123,7 +123,7 @@ function PayrollTable({ payrolls, mode, canWrite, today }: { payrolls: PayrollDt
         sortValue: sortValue.employer,
         csv: (p) => `${p.employerName} — ${p.candidateName} <${p.candidateEmail}>`,
         cell: (p) => (
-          <span className="block min-w-0 max-w-[15rem]">
+          <span className="block min-w-0 max-w-[12rem]">
             <span className="block truncate font-medium">{p.employerName}</span>
             <span className="block truncate">{p.candidateName}</span>
             <span className="block truncate text-xs text-text-subtle">{p.candidateEmail}</span>

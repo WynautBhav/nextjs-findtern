@@ -21,7 +21,7 @@ export function TenureBar({ tenure, ended = false, className }: { tenure: Tenure
       <span aria-hidden className="nums text-xs font-medium text-text-subtle">
         Year {year}
       </span>
-      <span aria-hidden className="flex gap-[3px]">
+      <span aria-hidden className="flex gap-[2px]">
         {Array.from({ length: 12 }, (_, i) => {
           const done = i < completedInYear;
           const running = !ended && i + 1 === monthIndex && !done;
@@ -30,7 +30,7 @@ export function TenureBar({ tenure, ended = false, className }: { tenure: Tenure
               key={i}
               style={done ? ({ "--i": i } as React.CSSProperties) : undefined}
               className={cn(
-                "h-3 w-3 rounded-[3px]",
+                "h-3 w-2.5 rounded-[3px]",
                 done ? "ft-tenure-fill bg-success" : "bg-[color:var(--admin-rule)]",
                 running && "bg-success-soft ring-2 ring-success ring-offset-1 ring-offset-[color:var(--admin-panel)]",
               )}

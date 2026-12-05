@@ -92,13 +92,13 @@ export function PayrollMonthsDrawer({ payroll, canWrite, today }: { payroll: Pay
       <SheetTrigger asChild>
         <button
           type="button"
-          className={PILL_TONAL}
+          className={cn(PILL_TONAL, "shrink-0 whitespace-nowrap")}
           ref={(el) => {
             const t = el?.closest("[data-admin-theme]")?.getAttribute("data-admin-theme");
             if (t === "dark" || t === "light") setTheme((cur) => (cur === t ? cur : t));
           }}
         >
-          <CalendarClock className="size-3.5" aria-hidden />
+          <CalendarClock className="size-3.5 shrink-0" aria-hidden />
           Months &amp; invoices
         </button>
       </SheetTrigger>
