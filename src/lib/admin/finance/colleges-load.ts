@@ -1,10 +1,10 @@
-import { isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
-import { collegeMoneySummary } from "@/lib/admin/college-orders";
 import type { CollegePayoutRow } from "@/lib/admin/college-payouts";
 import { allWalletEntries } from "@/lib/college/balance-read";
 import { getDb, schema } from "@/lib/db";
-import { bonusRows, collegeOrderViews, collegeVoucher, filterRows, pillCounts, requestRows, withdrawalNotice, type ListFilter } from "./colleges";
+import { bonusCollegeRows, collegeBillingSummary, invoiceRows, withdrawalRows } from "./college-billing";
+import { collegeOrderViews, collegeVoucher, requestRows, withdrawalNotice } from "./colleges";
 
 /**
  * Finance > Colleges data. One read of the colleges, their seat batches / drive orders, wallets and withdrawals; the
@@ -28,39 +28,6 @@ async function readOrders() {
   return { batches, orders, codes: new Map(codes.map((r) => [String(r.collegeId), { code: r.code }])) };
 }
 
-/** Seat orders: fee paid, seats bought / issued / redeemed, pending, GST split, college-code audit. */
-export async function loadCollegeOrdersView(f: ListFilter) {
-  const [colleges, o] = await Promise.all([readColleges(), readOrders()]);
-  const all = collegeOrderViews({ ...o, colleges });
-  const rows = filterRows(all, f);
-  return {
-    rows,
-    counts: pillCounts(all, f),
-    totals: {
-      feePaidMinor: rows.reduce((s, r) => s + r.feePaidMinor, 0),
-      pendingMinor: rows.reduce((s, r) => s + r.pendingMinor, 0),
-      seatsBought: rows.reduce((s, r) => s + r.seatsBought, 0),
-      seatsIssued: rows.reduce((s, r) => s + r.seatsIssued, 0),
-      seatsRedeemed: rows.reduce((s, r) => s + r.seatsRedeemed, 0),
-    },
-  };
-}
-
-/** Per-intern completion bonus ledger across colleges, with each college's earned / withdrawn / rolled over / balance / owed / net. */
-export async function loadCollegeBonusesView(f: ListFilter) {
-  const [colleges, o, entries] = await Promise.all([readColleges(), readOrders(), allWalletEntries()]);
-  const { rows: all, totals } = bonusRows(
-    [...colleges].map(([collegeId, c]) => ({
-      collegeId, collegeName: c.name, entries: entries.get(collegeId) ?? [],
-      owesFindternMinor: collegeMoneySummary({ batches: o.batches, orders: o.orders, collegeId, college: c }).pendingMinor,
-    })),
-  );
-  const rows = filterRows(all, f);
-  const shown = new Set(rows.map((r) => r.collegeId));
-  // A name search keeps the colleges it matched; otherwise the college pick (or every college) decides.
-  return { rows, counts: pillCounts(all, f), totals: totals.filter((t) => (f.college ? t.collegeId === f.college : f.q ? shown.has(t.collegeId) : true)) };
-}
-
 async function readRequests() {
   const p = schema.collegePayouts;
   const [colleges, entries, payouts] = await Promise.all([
@@ -71,13 +38,6 @@ async function readRequests() {
   const withNames: CollegePayoutRow[] = payouts.map((r) => ({ ...r, collegeName: colleges.get(r.collegeId)?.name ?? "College" }));
   const all = requestRows({ payouts: withNames, entries, names: new Map([...colleges].map(([id, c]) => [id, c.name])) });
   return { colleges, all };
-}
-
-/** Rollover and withdrawal requests, each with its per-intern breakdown. */
-export async function loadCollegeRequestsView(f: ListFilter) {
-  const { all } = await readRequests();
-  const rows = filterRows(all, f);
-  return { rows, counts: pillCounts(all, f), pendingMinor: rows.filter((r) => r.state === "pending").reduce((s, r) => s + r.amountMinor, 0) };
 }
 
 /** Everything the settlement voucher PDF for one withdrawal needs (W10 renders it); null when there is no such payout. */
@@ -115,3 +75,32 @@ export async function notifyAdminsOfWithdrawal(payoutId: string): Promise<void> 
     console.error("[college withdrawal] admin notification failed", err);
   }
 }
+
+/**
+ * Billing › College (owner notebook, 5 Dec 2026): the summary bar and the three tabs' rows from one read. Candidates:
+ * every intern account, and those linked to a college (a current membership).
+ */
+export async function loadCollegeBilling() {
+  const db = getDb();
+  const p = schema.collegePayouts;
+  const u = schema.users;
+  const m = schema.collegeMemberships;
+  const [colleges, o, entries, payouts, [cand], [linked]] = await Promise.all([
+    readColleges(),
+    readOrders(),
+    allWalletEntries(),
+    db.select({ id: p.id, collegeId: p.collegeId, amountMinor: p.amountMinor, status: p.status, requestedBy: p.requestedBy, referenceId: p.referenceId, notes: p.notes, paidAt: p.paidAt, createdAt: p.createdAt }).from(p),
+    db.select({ n: sql<number>`count(*)::int` }).from(u).where(eq(u.role, "intern")),
+    db.select({ n: sql<number>`count(distinct ${m.userId})::int` }).from(m).innerJoin(u, eq(u.id, m.userId)).where(and(eq(u.role, "intern"), isNull(m.leftAt))),
+  ]);
+  const invoices = invoiceRows(collegeOrderViews({ ...o, colleges }));
+  const list = [...colleges].map(([id, c]) => ({ id, name: c.name })).sort((a, z) => a.name.localeCompare(z.name));
+  return {
+    summary: collegeBillingSummary({ colleges: colleges.size, invoices, candidates: Number(cand?.n ?? 0), collegeCandidates: Number(linked?.n ?? 0) }),
+    colleges: list,
+    invoices,
+    bonus: bonusCollegeRows({ colleges: list, entries, invoices, payouts }),
+    withdrawals: withdrawalRows({ payouts, names: new Map(list.map((c) => [c.id, c.name])), entries }),
+  };
+}
+export type CollegeBilling = Awaited<ReturnType<typeof loadCollegeBilling>>;

@@ -17,6 +17,8 @@ export type WalletEntry = {
   bandId: string | null;
   /** When the intern's internship was completed (proposals.completion_bonus_at); the entry's time when unknown. */
   completedAt: Date | null;
+  /** The college_payouts row a payout debit settles. */
+  payoutId?: string | null;
 };
 
 export type BonusLine = { id: string; internId: string | null; name: string; role: string | null; bandId: string | null; completedAt: Date; bonusMinor: number };

@@ -1,4 +1,4 @@
-import { FILTERS, FINANCE_BASE, SECTION_LABEL, SECTION_PATH, VIEW_LABEL, financeHref, type FilterKey, type FinanceSection } from "./contract.ts";
+import { COLLEGE_TAB_LABEL, FILTERS, FINANCE_BASE, SECTION_LABEL, SECTION_PATH, VIEW_LABEL, financeHref, type FilterKey, type FinanceSection } from "./contract.ts";
 import type { QueueCounts } from "../queue-counts.ts";
 
 /** The sidebar's "Billing & payments" group, in order (owner, 2 Dec 2026: Promo codes and Reports live inside Intern). `badge` names the section whose queue count (financeBadges) shows on it. */
@@ -47,9 +47,10 @@ export function financeCrumbs(section: FinanceSection, view?: string, filters: P
   if (section === "overview") return crumbs;
   crumbs.push({ label: SECTION_LABEL[section], href: SECTION_PATH[section] });
   const params: Partial<Record<"view" | FilterKey, string>> = {};
-  if (view && VIEW_LABEL[view]) {
+  const viewLabel = view ? ((section === "colleges" ? COLLEGE_TAB_LABEL[view] : undefined) ?? VIEW_LABEL[view]) : undefined;
+  if (view && viewLabel) {
     params.view = view;
-    crumbs.push({ label: VIEW_LABEL[view], href: financeHref(section, params) });
+    crumbs.push({ label: viewLabel, href: financeHref(section, params) });
   }
   for (const key of Object.keys(FILTERS) as FilterKey[]) {
     const value = filters[key];

@@ -41,6 +41,9 @@ export const VIEWS = {
 } as const satisfies Record<Exclude<FinanceSection, "overview">, readonly string[]>;
 export type FinanceView<S extends keyof typeof VIEWS> = (typeof VIEWS)[S][number];
 
+/** Billing › College's three tabs (owner notebook, 5 Dec 2026); the view keys stay, so older links still open them. */
+export const COLLEGE_TAB_LABEL: Record<string, string> = { orders: "Invoices", bonuses: "College Bonus", requests: "College Bonus Withdrawals" };
+
 export const VIEW_LABEL: Record<string, string> = {
   fees: "Activation fees",
   payouts: "Stipend payouts",

@@ -16,7 +16,7 @@ async function readEntries(collegeId?: string): Promise<(WalletEntry & { college
   const w = schema.collegeWalletEntries;
   const rows = await getDb()
     .select({
-      id: w.id, collegeId: w.collegeId, kind: w.kind, amountMinor: w.amountMinor, at: w.createdAt, internId: w.internId, bandId: w.bandId,
+      id: w.id, collegeId: w.collegeId, kind: w.kind, amountMinor: w.amountMinor, at: w.createdAt, internId: w.internId, bandId: w.bandId, payoutId: w.payoutId,
       first: schema.users.firstName, last: schema.users.lastName,
       role: sql<string | null>`${schema.proposals.offerDetails}->>'roleTitle'`,
       completedAt: schema.proposals.completionBonusAt,
@@ -29,6 +29,7 @@ async function readEntries(collegeId?: string): Promise<(WalletEntry & { college
     id: r.id, collegeId: r.collegeId, kind: r.kind, amountMinor: r.amountMinor, at: r.at, internId: r.internId, bandId: r.bandId, role: r.role,
     internName: r.kind === "incentive" ? `${r.first ?? ""} ${r.last ?? ""}`.trim() || "Student" : null,
     completedAt: r.completedAt,
+    payoutId: r.payoutId,
   }));
 }
 

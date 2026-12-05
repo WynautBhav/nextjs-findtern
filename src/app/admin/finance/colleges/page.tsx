@@ -1,102 +1,92 @@
 import type { Metadata } from "next";
 
-import { NONE, pillRow, SectionView, type WorkLink } from "@/components/admin/finance/section-view";
-import { StatusBadge } from "@/components/admin/status-badge";
-import type { Column } from "@/components/admin/data-table";
-import { VIEWS } from "@/lib/admin/finance/contract";
-import type { BonusRow, CollegeOrderView, ListFilter, RequestRow } from "@/lib/admin/finance/colleges";
-import { loadCollegeBonusesView, loadCollegeOrdersView, loadCollegeRequestsView } from "@/lib/admin/finance/colleges-load";
-import { flattenParams, parsePageRequest, type RawSearchParams } from "@/lib/admin/params";
-import { formatDate, formatMoney } from "@/lib/format";
+import { CollegeBonusTable, CollegeInvoicesTable, CollegeWithdrawalsTable } from "@/components/admin/finance/college-billing-tables";
+import { FinanceHeader } from "@/components/admin/finance/finance-header";
+import { ViewTabs } from "@/components/admin/finance/section-view";
+import { AdminLoadError, Panel } from "@/components/admin/panel";
+import type { CollegeBillingSummary } from "@/lib/admin/finance/college-billing";
+import { loadCollegeBilling } from "@/lib/admin/finance/colleges-load";
+import { COLLEGE_TAB_LABEL, financeHref, VIEWS } from "@/lib/admin/finance/contract";
+import { allows } from "@/lib/admin/permissions";
+import { flattenParams, type RawSearchParams } from "@/lib/admin/params";
+import { getSession } from "@/lib/auth";
+import { formatMoney } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Colleges · Finance · Admin" };
 export const dynamic = "force-dynamic";
 
 type View = (typeof VIEWS.colleges)[number];
-const inr = (m: number) => formatMoney(m, "INR", { zeroLabel: false });
-const STATUS = { pending: "Pending", completed: "Completed" };
-const who = (name: string, sub?: string | null) => (
-  <span className="block min-w-0">
-    <span className="block truncate text-sm font-medium text-foreground">{name}</span>
-    {sub ? <span className="block truncate text-xs text-text-subtle">{sub}</span> : null}
-  </span>
-);
-const state = (s: string) => <StatusBadge tone={s === "completed" ? "success" : s === "pending" ? "warning" : "neutral"} label={(STATUS as Record<string, string>)[s] ?? "Other"} />;
+const inr = (m: number) => formatMoney(m, "INR", { zeroLabel: false }) || "₹0";
+const n = (v: number) => v.toLocaleString("en-IN");
 
-const WORK: Record<View, WorkLink[]> = {
-  orders: [{ label: "College billing", href: "/admin/billing?tab=college" }],
-  bonuses: [{ label: "College payouts", href: "/admin/payouts?tab=college" }],
-  requests: [{ label: "Pay a withdrawal", href: "/admin/payouts?tab=college" }],
-};
+/**
+ * The summary bar over every tab (owner notebook, 5 Dec 2026). Its one detail of its own: the candidates as one line,
+ * the college-linked part filled, so the split reads at a glance.
+ */
+function Summary({ s }: { s: CollegeBillingSummary }) {
+  const share = s.candidates ? Math.round((s.collegeCandidates / s.candidates) * 100) : 0;
+  const tiles: { label: string; value: string; sub?: string; attention?: boolean }[] = [
+    { label: "Total colleges", value: n(s.colleges) },
+    { label: "Total paid", value: inr(s.paidMinor), sub: "Seat fees, GST included" },
+    { label: "Pending", value: inr(s.pendingMinor), sub: s.pendingMinor ? "Invoices not paid yet" : "Nothing unpaid", attention: s.pendingMinor > 0 },
+    { label: "Seats purchased", value: n(s.seatsPurchased) },
+  ];
+  return (
+    <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-admin-card)] bg-[color:var(--admin-rule)] shadow-[var(--admin-shadow)] lg:grid-cols-[repeat(4,minmax(0,1fr))_minmax(0,1.6fr)]">
+      {tiles.map((t) => (
+        <div key={t.label} className="min-w-0 bg-[color:var(--admin-panel)] px-[var(--admin-pad-panel)] py-4">
+          <dt className="flex items-center gap-1.5 text-sm text-text-subtle">
+            {t.attention ? <span aria-hidden className="size-1.5 rounded-full bg-warning" /> : null}
+            {t.label}
+          </dt>
+          <dd className="nums mt-1 text-xl font-semibold tabular-nums tracking-[-0.01em] text-foreground sm:text-2xl">{t.value}</dd>
+          {t.sub ? <dd className="mt-0.5 truncate text-xs text-text-subtle">{t.sub}</dd> : null}
+        </div>
+      ))}
+      <div className="col-span-2 min-w-0 bg-[color:var(--admin-panel)] px-[var(--admin-pad-panel)] py-4 lg:col-span-1">
+        <dt className="text-sm text-text-subtle">Candidates from colleges</dt>
+        <dd className="nums mt-1 text-xl font-semibold tabular-nums tracking-[-0.01em] text-foreground sm:text-2xl">
+          {n(s.collegeCandidates)} <span className="text-base font-normal text-text-subtle">of {n(s.candidates)} onboarded</span>
+        </dd>
+        <dd className="mt-2">
+          <span className="flex h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--admin-panel-2)]" role="img" aria-label={`${share}% of onboarded candidates are linked to a college`}>
+            <span className="h-full rounded-full bg-[color:var(--admin-tile)] transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${share}%` }} />
+          </span>
+          <span className="mt-1 flex justify-between text-xs text-text-subtle nums">
+            <span>{share}% college</span>
+            <span>{n(s.candidates - s.collegeCandidates)} signed up on their own</span>
+          </span>
+        </dd>
+      </div>
+    </dl>
+  );
+}
 
-const ORDERS: Column<CollegeOrderView>[] = [
-  { header: "College", cell: (r) => who(r.collegeName, r.invoiceNumber ? `Invoice ${r.invoiceNumber}` : null) },
-  { header: "Seats bought / issued / used", numeric: true, cell: (r) => `${r.seatsBought} / ${r.seatsIssued} / ${r.seatsRedeemed}` },
-  { header: "Paid", numeric: true, cell: (r) => (r.feePaidMinor ? inr(r.feePaidMinor) : NONE) },
-  { header: "Pending", numeric: true, cell: (r) => (r.pendingMinor ? inr(r.pendingMinor) : NONE) },
-  { header: "GST", numeric: true, cell: (r) => (r.gst.igstMinor ? `IGST ${inr(r.gst.igstMinor)}` : r.gst.cgstMinor ? `CGST+SGST ${inr(r.gst.cgstMinor + r.gst.sgstMinor)}` : NONE) },
-  { header: "College code", cell: (r) => (r.codeAudit.codeLabel ? `${r.codeAudit.codeLabel} · ${r.codeAudit.unredeemed} unused` : NONE) },
-  { header: "Status", cell: (r) => state(r.state) },
-  { header: "Date", cell: (r) => formatDate(r.paidAt ?? r.createdAt) },
-];
-const BONUSES: Column<BonusRow>[] = [
-  { header: "Intern", cell: (r) => who(r.internName, r.role) },
-  { header: "College", cell: (r) => r.collegeName },
-  { header: "Bonus", numeric: true, cell: (r) => inr(r.bonusMinor) },
-  { header: "Completed", cell: (r) => formatDate(r.completedAt) },
-  { header: "Where it is", cell: (r) => r.status },
-];
-const REQUESTS: Column<RequestRow>[] = [
-  { header: "College", cell: (r) => who(r.collegeName, r.lines.length ? `${r.lines.length} ${r.lines.length === 1 ? "intern" : "interns"}` : null) },
-  { header: "Kind", cell: (r) => (r.kind === "withdrawal" ? "Withdrawal" : "Rollover") },
-  { header: "Amount", numeric: true, cell: (r) => inr(r.amountMinor) },
-  { header: "Made of", cell: (r) => <span className="text-xs text-text-subtle">{r.lines.map((l) => `${l.name} ${inr(l.allocatedMinor)}`).join(", ") || NONE}</span> },
-  { header: "Reference", cell: (r) => r.referenceId ?? NONE },
-  { header: "Status", cell: (r) => state(r.state) },
-  { header: "Asked", cell: (r) => formatDate(r.requestedAt) },
-];
-
-/** Colleges: seat orders, the per-intern completion bonus ledger, and rollover vs withdrawal requests. ₹ only. */
+/**
+ * Billing & payments › College (owner notebook, 5 Dec 2026): the summary bar, then Invoices (default), College Bonus and
+ * College Bonus Withdrawals. The view keys are the old ones (orders, bonuses, requests) so earlier links still land.
+ */
 export default async function FinanceCollegesPage({ searchParams }: { searchParams?: Promise<RawSearchParams> }) {
   const params = flattenParams(await searchParams);
   const view: View = (VIEWS.colleges as readonly string[]).includes(params.view) ? (params.view as View) : "orders";
-  const f: ListFilter = { status: params.status === "pending" || params.status === "completed" ? params.status : undefined, college: params.college || undefined, q: params.q };
-  const req = parsePageRequest(params);
-  const page = <T,>(rows: T[]) => rows.slice(req.offset, req.offset + req.perPage);
-  const fail = (e: unknown) => (console.error("[finance/colleges] load", e), null);
-  const pills = (c?: { pending: number; completed: number }) => [pillRow("status", "Status", c ? { pending: c.pending, completed: c.completed } : undefined, STATUS)];
-  const common = { section: "colleges" as const, view, views: VIEWS.colleges.map((k) => ({ key: k })), params, page: req.page, perPage: req.perPage, work: WORK[view] };
+  const [data, session] = await Promise.all([loadCollegeBilling().catch((e) => (console.error("[finance/colleges] load", e), null)), getSession()]);
+  const canWrite = allows(session?.permissions, ["transactions:write"]);
+  const waiting = data ? data.bonus.filter((r) => r.request).length : 0;
+  const tabs = VIEWS.colleges.map((k) => ({ key: k as string, label: COLLEGE_TAB_LABEL[k], href: financeHref("colleges", { view: k }), count: k === "bonuses" && waiting ? waiting : undefined }));
 
-  if (view === "bonuses") {
-    const r = await loadCollegeBonusesView(f).catch(fail);
-    const sum = r?.rows.reduce((s, x) => s + x.bonusMinor, 0) ?? 0;
-    return <SectionView {...common} failed={!r} pills={pills(r?.counts)} stats={r ? [{ label: "Bonuses", value: r.rows.length.toLocaleString("en-IN") }, { label: "Total", value: inr(sum) }] : undefined} noun="bonuses" columns={BONUSES} rows={page(r?.rows ?? [])} total={r?.rows.length ?? 0} rowKey={(x) => x.id} />;
-  }
-  if (view === "requests") {
-    const r = await loadCollegeRequestsView(f).catch(fail);
-    return <SectionView {...common} failed={!r} pills={pills(r?.counts)} stats={r ? [{ label: "Waiting", value: r.counts.pending.toLocaleString("en-IN"), attention: r.counts.pending > 0 }, { label: "To pay", value: inr(r.pendingMinor) }] : undefined} noun="requests" columns={REQUESTS} rows={page(r?.rows ?? [])} total={r?.rows.length ?? 0} rowKey={(x) => x.id} />;
-  }
-  const r = await loadCollegeOrdersView(f).catch(fail);
   return (
-    <SectionView
-      {...common}
-      failed={!r}
-      pills={pills(r?.counts)}
-      stats={
-        r
-          ? [
-              { label: "Orders", value: r.rows.length.toLocaleString("en-IN") },
-              { label: "Paid", value: inr(r.totals.feePaidMinor) },
-              { label: "Pending", value: inr(r.totals.pendingMinor), attention: r.totals.pendingMinor > 0 },
-              { label: "Seats bought", value: r.totals.seatsBought.toLocaleString("en-IN"), sub: `${r.totals.seatsRedeemed.toLocaleString("en-IN")} used` },
-            ]
-          : undefined
-      }
-      noun="seat orders"
-      columns={ORDERS}
-      rows={page(r?.rows ?? [])}
-      total={r?.rows.length ?? 0}
-      rowKey={(x) => x.id}
-    />
+    <div className="container-page section-y space-y-[var(--admin-gap)]">
+      <FinanceHeader section="colleges" view={view} subtitle={data ? `${n(data.summary.colleges)} colleges · ${inr(data.summary.paidMinor)} paid${waiting ? ` · ${waiting} ${waiting === 1 ? "withdrawal" : "withdrawals"} waiting` : ""}` : undefined} />
+      {data ? <Summary s={data.summary} /> : null}
+      <ViewTabs label="College billing" active={view} items={tabs} />
+      {data && view === "orders" ? <CollegeInvoicesTable rows={data.invoices} colleges={data.colleges} /> : null}
+      {data && view === "bonuses" ? <CollegeBonusTable rows={data.bonus} colleges={data.colleges} canWrite={canWrite} /> : null}
+      {data && view === "requests" ? <CollegeWithdrawalsTable rows={data.withdrawals} colleges={data.colleges} /> : null}
+      {!data ? (
+        <Panel>
+          <AdminLoadError what="college billing" retryHref={financeHref("colleges")} />
+        </Panel>
+      ) : null}
+    </div>
   );
 }

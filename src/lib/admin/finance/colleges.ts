@@ -47,6 +47,9 @@ export type CollegeOrderView = Listed & {
   gst: GstSplit;
   /** The college's code and how many of its student codes were handed out but not used. */
   codeAudit: { codeLabel: string | null; issued: number; redeemed: number; unredeemed: number };
+  /** Seats on the order (paid or not), and the seat batch its tax invoice is filed under. */
+  seats: number;
+  invoiceBatchId: string | null;
 };
 
 export function collegeOrderViews(input: {
@@ -81,6 +84,8 @@ export function collegeOrderViews(input: {
         codeLabel: promoAudit({ code: input.codes.get(r.partyId)?.code ?? null, discountMinor: 0, amountMinor: r.amountMinor, collegePromo: true }).codeLabel,
         issued, redeemed, unredeemed: issued - redeemed,
       },
+      seats: r.seats ?? 0,
+      invoiceBatchId: r.invoiceBatchId ?? null,
     };
   });
 }
