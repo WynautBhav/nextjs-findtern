@@ -35,8 +35,9 @@ const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 type ProInvoice = NonNullable<ProTableRow["invoices"]>[number];
 /** One line per invoice, stacked the same way in every invoice column so a row's date, number and buttons line up. */
-function invoiceLines(r: ProTableRow, line: (i: ProInvoice) => React.ReactNode) {
-  if (!r.invoices?.length) return <span className="whitespace-nowrap text-text-subtle">{r.source === "manual" ? "Granted, no invoice" : "No invoice"}</span>;
+function invoiceLines(r: ProTableRow, line: (i: ProInvoice) => React.ReactNode, explain = false) {
+  // Without an invoice only the last column says why (once); the date and number columns show a dash.
+  if (!r.invoices?.length) return explain ? <span className="whitespace-nowrap text-text-subtle">{r.source === "manual" || !r.amountMinor ? "Granted, no invoice" : "No invoice"}</span> : <span className="text-text-subtle">—</span>;
   return (
     <ul className="space-y-1">
       {r.invoices.map((i) => (
@@ -183,7 +184,7 @@ export function EmployerProTable({ rows, today, canWrite }: { rows: ProTableRow[
               </a>
             </span>
           );
-        }),
+        }, true),
     },
   ];
   if (canWrite) {
