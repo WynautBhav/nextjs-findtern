@@ -1,8 +1,9 @@
 import { CircleAlert, Clock, Info, type LucideIcon } from "lucide-react";
 
 import { Panel, PanelBody, PanelHeader } from "@/components/admin/panel";
-import type { PayrollAlert, PayrollCurrency, PayrollOverview, SlaSummary } from "@/lib/admin/payroll/contract";
-import { payrollInsightNumbers, slaDecided } from "@/lib/admin/payroll/insights";
+import { SlaBreakdown } from "@/components/admin/payroll/sla-breakdown";
+import type { PayrollAlert, PayrollCurrency, PayrollOverview, SlaStatus } from "@/lib/admin/payroll/contract";
+import { payrollInsightNumbers, slaDecided, slaMonths, type SlaMonthRow } from "@/lib/admin/payroll/insights";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -14,14 +15,6 @@ const day = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.sl
 const whole = (minor: number, cur: PayrollCurrency) => formatMoney(Math.round(minor / 100) * 100, cur, { zeroLabel: false });
 
 const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-
-/** Four outcomes, four existing status tokens; the legend and the sr-only list carry the same words, so colour is never alone. */
-const SEGMENTS = [
-  { key: "early", label: "Early", tone: "bg-success", pick: (s: SlaSummary) => s.early },
-  { key: "onTime", label: "On time", tone: "bg-info", pick: (s: SlaSummary) => s.onTime },
-  { key: "delayed", label: "Delayed", tone: "bg-warning", pick: (s: SlaSummary) => s.delayed },
-  { key: "missed", label: "Missed", tone: "bg-danger", pick: (s: SlaSummary) => s.missed },
-] as const;
 
 /* ------------------------------------------------------------------ summary strip */
 
@@ -141,54 +134,20 @@ function Alerts({ alerts }: { alerts: PayrollAlert[] }) {
 
 /* ------------------------------------------------------------------ timesheet SLA */
 
-function SlaBar({ title, s }: { title: string; s: SlaSummary }) {
-  const decided = slaDecided(s);
-  const good = s.early + s.onTime;
-  const pct = decided === 0 ? null : Math.round((good / decided) * 100);
-  const summary = SEGMENTS.map((g) => `${g.label} ${g.pick(s)}`).join(", ");
-  return (
-    <div className="min-w-0">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 className="text-sm font-medium text-foreground">{title}</h3>
-        <p className="nums text-sm tabular-nums text-text-subtle">
-          {pct === null ? "None decided yet" : `${pct}% on time or early · ${n(decided)} ${decided === 1 ? "timesheet" : "timesheets"}`}
-        </p>
-      </div>
-      {/* The bar is the picture; the sr-only list below is its text. Segments are the true share, a zero draws nothing. */}
-      <div aria-hidden className="mt-2.5 flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-[color:var(--admin-panel-2)]">
-        {decided > 0
-          ? SEGMENTS.map((g) =>
-              g.pick(s) > 0 ? <span key={g.key} className={cn("h-full first:rounded-l-full last:rounded-r-full", g.tone)} style={{ width: `${(g.pick(s) / decided) * 100}%`, minWidth: 4 }} /> : null,
-            )
-          : null}
-      </div>
-      <ul aria-hidden className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5">
-        {SEGMENTS.map((g) => (
-          <li key={g.key} className="flex items-center gap-2 text-sm text-text-subtle">
-            <span className={cn("size-2 shrink-0 rounded-full", g.tone)} />
-            {g.label}
-            <span className="nums tabular-nums text-foreground">{n(g.pick(s))}</span>
-          </li>
-        ))}
-      </ul>
-      <ul className="sr-only">
-        <li>{`${title} timesheets: ${summary}, of ${decided} decided.`}</li>
-        <li>{`${s.pending} pending, not counted.`}</li>
-      </ul>
-      <p className="mt-2 text-xs text-text-subtle">
-        <span className="nums tabular-nums">{n(s.pending)}</span> pending, not counted
-      </p>
-    </div>
-  );
-}
+const STATUSES: SlaStatus[] = ["early", "on_time", "delayed", "missed", "pending"];
 
-function SlaBlock({ sla }: { sla: PayrollOverview["sla"] }) {
+function SlaBlock({ overview, x }: { overview: PayrollOverview; x: ReturnType<typeof payrollInsightNumbers> }) {
+  // The rows behind every segment come from the same months as the counts (`slaMonths`), so a click lists exactly the number shown.
+  const rowsFor = (scope: "active" | "past") => Object.fromEntries(STATUSES.map((st) => [st, slaMonths(overview, scope, st)])) as Record<SlaStatus, SlaMonthRow[]>;
   return (
     <Panel aria-labelledby="payroll-sla">
       <PanelHeader title={<span id="payroll-sla">Timesheet SLA</span>} description="Months by when the timesheet came in" />
       <PanelBody className="grid gap-6 pt-3 lg:grid-cols-2 lg:gap-10">
-        <SlaBar title="Active" s={sla.active} />
-        <SlaBar title="Past" s={sla.past} />
+        <SlaBreakdown
+          sla={x.sla}
+          decided={{ active: slaDecided(x.sla.active), past: slaDecided(x.sla.past) }}
+          rows={{ active: rowsFor("active"), past: rowsFor("past") }}
+        />
       </PanelBody>
     </Panel>
   );
@@ -202,7 +161,7 @@ export function PayrollInsights({ overview }: { overview: PayrollOverview }) {
     <div className="flex flex-col gap-[var(--admin-gap)]">
       <SummaryStrip x={x} />
       <Alerts alerts={overview.alerts} />
-      <SlaBlock sla={x.sla} />
+      <SlaBlock overview={overview} x={x} />
     </div>
   );
 }

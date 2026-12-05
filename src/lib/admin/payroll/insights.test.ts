@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { LegStatus, PayrollCurrency, PayrollDto, PayrollMonthDto, SlaStatus } from "./contract.ts";
-import { payrollInsightNumbers, slaDecided } from "./insights.ts";
+import { payrollInsightNumbers, slaDecided, slaMonths } from "./insights.ts";
 
 const month = (i: number, sla: SlaStatus, employer: LegStatus, candidate: LegStatus): PayrollMonthDto => ({
   month: `2026-${String(i).padStart(2, "0")}-01`,
@@ -88,4 +88,38 @@ test("nothing decided gives a null SLA percentage, not 0% or NaN", () => {
   assert.equal(x.slaOnTimePct, null);
   assert.deepEqual(x.sla.past, { early: 0, onTime: 0, delayed: 0, missed: 0, pending: 0 });
   assert.deepEqual(payrollInsightNumbers({ active: [], past: [] }).billingMinor, { INR: 0, USD: 0 });
+});
+
+test("slaMonths: every bucket's list length equals the summary count, for active and past", () => {
+  const overview = { active, past, today: "2026-04-02" };
+  const x = payrollInsightNumbers(overview);
+  const buckets = [
+    ["early", "early"],
+    ["on_time", "onTime"],
+    ["delayed", "delayed"],
+    ["missed", "missed"],
+    ["pending", "pending"],
+  ] as const;
+  for (const scope of ["active", "past"] as const) {
+    let total = 0;
+    for (const [status, key] of buckets) {
+      const rows = slaMonths(overview, scope, status);
+      assert.equal(rows.length, x.sla[scope][key], `${scope} ${status}`);
+      assert.equal(new Set(rows.map((r) => r.id)).size, rows.length);
+      assert.ok(rows.every((r) => r.scope === scope));
+      total += rows.length;
+    }
+    assert.equal(total, overview[scope].flatMap((p) => p.months).length);
+  }
+  assert.ok(slaMonths(overview, "active", "delayed").length >= 4);
+});
+
+test("slaMonths days: early is negative, late positive, an unsubmitted month counts from today", () => {
+  const m = (sla: SlaStatus, submitted: string | null) => ({ ...month(3, sla, "paid", "paid"), timesheetSubmittedOn: submitted });
+  const p = payroll(1, "INR", "active", [m("early", "2026-03-03"), m("delayed", "2026-03-08"), m("on_time", "2026-03-05"), m("missed", null)]);
+  const o = { active: [p], past: [], today: "2026-03-09" };
+  assert.equal(slaMonths(o, "active", "early")[0].days, -2);
+  assert.equal(slaMonths(o, "active", "delayed")[0].days, 3);
+  assert.equal(slaMonths(o, "active", "on_time")[0].days, 0);
+  assert.equal(slaMonths(o, "active", "missed")[0].days, 4);
 });
